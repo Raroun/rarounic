@@ -3,9 +3,13 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pasteboard/pasteboard.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
@@ -79,6 +83,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _cwCtrl;
   late final TextEditingController _bodyCtrl;
+  late final FocusNode _bodyFocusNode;
 
   String _visibility = 'public';
   bool _sensitive = false;
@@ -86,6 +91,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   bool _showAcl = false;
   bool _posting = false;
   bool _uploading = false;
+  String? _uploadStatusText;
   DateTime? _scheduledAt;
 
   final List<MediaAttachment> _uploadedMedia = [];
@@ -106,6 +112,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     _bodyCtrl = TextEditingController(
       text: widget.editStatus?.plainText ?? widget.draft?.body ?? widget.initialText,
     );
+    _bodyFocusNode = FocusNode(onKeyEvent: _handleBodyKeyEvent);
     if (widget.editStatus != null) {
       _visibility = widget.editStatus!.visibility;
       _sensitive = widget.editStatus!.sensitive;
@@ -132,7 +139,150 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     _titleCtrl.dispose();
     _cwCtrl.dispose();
     _bodyCtrl.dispose();
+    _bodyFocusNode.dispose();
     super.dispose();
+  }
+
+  static const _imageExtensions = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'};
+
+  KeyEventResult _handleBodyKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyV &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed) &&
+        !HardwareKeyboard.instance.isAltPressed) {
+      _handleSmartPaste();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _insertTextAtCursor(String insertion) {
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= 0 ? sel.end : text.length;
+    final updated = text.replaceRange(start, end, insertion);
+    _bodyCtrl.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + insertion.length),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// Smart paste (`Ctrl+V` / `Cmd+V`):
+  /// - If clipboard holds an image or copied image file(s), uploads to Friendica
+  ///   and inserts `[img]<url>[/img]` directly at the cursor position.
+  /// - Otherwise pastes plain text normally.
+  Future<void> _handleSmartPaste() async {
+    if (_uploading) return;
+    final handledImage = await _pasteImageFromClipboard(showEmptyMessage: false);
+    if (handledImage) return;
+
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final plain = data?.text;
+    if (plain != null && plain.isNotEmpty) {
+      _insertTextAtCursor(plain);
+    }
+  }
+
+  Future<bool> _pasteImageFromClipboard({bool showEmptyMessage = true}) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || _uploading) return false;
+
+    final filesToUpload = <({File file, bool deleteAfter})>[];
+
+    try {
+      // 1. Check copied image files (e.g. Ctrl+C on an image in Explorer/Finder)
+      final clipFiles = await Pasteboard.files();
+      for (final path in clipFiles) {
+        final ext = p.extension(path).toLowerCase();
+        if (_imageExtensions.contains(ext)) {
+          final f = File(path);
+          if (await f.exists()) {
+            filesToUpload.add((file: f, deleteAfter: false));
+          }
+        }
+      }
+
+      // 2. Check raw clipboard image bytes (e.g. Win+Shift+S screenshot, browser "Copy Image")
+      if (filesToUpload.isEmpty) {
+        final bytes = await Pasteboard.image;
+        if (bytes != null && bytes.isNotEmpty) {
+          final tmpDir = await getTemporaryDirectory();
+          final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
+          final tmpFile = File(p.join(tmpDir.path, 'clipboard_$stamp.png'));
+          await tmpFile.writeAsBytes(bytes, flush: true);
+          filesToUpload.add((file: tmpFile, deleteAfter: true));
+        }
+      }
+    } catch (_) {
+      // Ignore clipboard probe errors and fall back to text paste
+    }
+
+    if (filesToUpload.isEmpty) {
+      if (showEmptyMessage && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Kein Bild in der Zwischenablage gefunden.')),
+        );
+      }
+      return false;
+    }
+
+    setState(() {
+      _uploading = true;
+      _uploadStatusText = filesToUpload.length == 1
+          ? 'Bild aus Zwischenablage wird hochgeladen…'
+          : '${filesToUpload.length} Bilder aus Zwischenablage werden hochgeladen…';
+    });
+
+    int insertedCount = 0;
+    try {
+      for (final item in filesToUpload) {
+        final media = await client.uploadMedia(item.file);
+        if (media.url.isNotEmpty) {
+          final needsLeadingSpace =
+              _bodyCtrl.text.isNotEmpty && !_bodyCtrl.text.endsWith('\n') && !_bodyCtrl.text.endsWith(' ');
+          _insertTextAtCursor('${needsLeadingSpace ? '\n' : ''}[img]${media.url}[/img]\n');
+          insertedCount++;
+        } else if (mounted) {
+          setState(() => _uploadedMedia.add(media));
+          insertedCount++;
+        }
+      }
+      if (mounted && insertedCount > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              insertedCount == 1
+                  ? 'Bild hochgeladen und als [img]-Tag eingefügt.'
+                  : '$insertedCount Bilder hochgeladen und als [img]-Tags eingefügt.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bild-Upload fehlgeschlagen: $e')),
+        );
+      }
+    } finally {
+      for (final item in filesToUpload) {
+        if (item.deleteAfter) {
+          try {
+            if (await item.file.exists()) await item.file.delete();
+          } catch (_) {}
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _uploading = false;
+          _uploadStatusText = null;
+        });
+      }
+    }
+    return true;
   }
 
   void _wrapSelection(String prefix, String suffix, {String placeholder = 'Text'}) {
@@ -502,6 +652,11 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       onTap: _uploading ? () {} : _pickAndUploadMedia,
                     ),
                     _FmtBtn(
+                      icon: Icons.content_paste_go_rounded,
+                      tip: 'Bild aus Zwischenablage einfügen (Strg+V)',
+                      onTap: _uploading ? () {} : () => _pasteImageFromClipboard(),
+                    ),
+                    _FmtBtn(
                       icon: Icons.warning_amber_rounded,
                       tip: 'Inhaltswarnung (CW) ein/aus',
                       active: _showCw,
@@ -517,16 +672,18 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 ),
                 const SizedBox(height: 8),
 
-                // Main Body Editor
+                // Main Body Editor (supports Ctrl+V / Cmd+V image paste -> upload -> [img])
                 TextField(
                   controller: _bodyCtrl,
+                  focusNode: _bodyFocusNode,
                   minLines: 6,
                   maxLines: 14,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     hintText: 'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
                     border: const OutlineInputBorder(),
-                    helperText: '${_bodyCtrl.text.length} / $maxChars Zeichen',
+                    helperText:
+                        '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder direkt per Strg+V einfügen',
                   ),
                 ),
 
@@ -543,9 +700,24 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
 
                 // Uploaded Media Chips
                 if (_uploading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: LinearProgressIndicator(),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const LinearProgressIndicator(),
+                        if (_uploadStatusText != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            _uploadStatusText!,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: cs.primary),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 if (_uploadedMedia.isNotEmpty) ...[
                   const SizedBox(height: 8),
