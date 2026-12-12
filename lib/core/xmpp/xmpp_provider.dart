@@ -20,6 +20,7 @@ class XmppState {
     this.pendingSubscriptions = const [],
     this.activeChatJid,
     this.isPanelOpen = false,
+    this.diagnosticLogs = const [],
   });
 
   final XmppConnectionStatus status;
@@ -31,6 +32,7 @@ class XmppState {
   final List<String> pendingSubscriptions;
   final String? activeChatJid;
   final bool isPanelOpen;
+  final List<String> diagnosticLogs;
 
   int get totalUnread =>
       contacts.values.fold<int>(0, (sum, c) => sum + c.unreadCount) + pendingSubscriptions.length;
@@ -65,6 +67,7 @@ class XmppState {
     String? activeChatJid,
     bool clearActiveChat = false,
     bool? isPanelOpen,
+    List<String>? diagnosticLogs,
   }) =>
       XmppState(
         status: status ?? this.status,
@@ -76,6 +79,7 @@ class XmppState {
         pendingSubscriptions: pendingSubscriptions ?? this.pendingSubscriptions,
         activeChatJid: clearActiveChat ? null : (activeChatJid ?? this.activeChatJid),
         isPanelOpen: isPanelOpen ?? this.isPanelOpen,
+        diagnosticLogs: diagnosticLogs ?? this.diagnosticLogs,
       );
 }
 
@@ -150,6 +154,7 @@ class XmppNotifier extends Notifier<XmppState> {
       onSubscriptionRequest: _onSubscriptionRequest,
       onBookmarksReceived: _onBookmarksReceived,
       onBookmarkRetracted: _onBookmarkRetracted,
+      onDiagnosticLog: _onDiagnosticLog,
     );
 
     await _client!.connect(config, password);
@@ -387,6 +392,14 @@ class XmppNotifier extends Notifier<XmppState> {
       updated[bareJid] = prev.copyWith(presence: presence, statusText: statusText);
       state = state.copyWith(contacts: updated);
     }
+  }
+
+  void _onDiagnosticLog(String line) {
+    final now = DateTime.now();
+    final ts =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+    final next = ['[$ts] $line', ...state.diagnosticLogs];
+    state = state.copyWith(diagnosticLogs: next.take(40).toList());
   }
 
   void _onBookmarksReceived(List<XmppBookmark> bookmarks) {

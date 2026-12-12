@@ -28,6 +28,7 @@ class XmppClient {
     required this.onSubscriptionRequest,
     this.onBookmarksReceived,
     this.onBookmarkRetracted,
+    this.onDiagnosticLog,
   });
 
   final void Function(XmppConnectionStatus status, {String? error}) onStatusChanged;
@@ -39,6 +40,7 @@ class XmppClient {
   final void Function(String fromBareJid) onSubscriptionRequest;
   final void Function(List<XmppBookmark> bookmarks)? onBookmarksReceived;
   final void Function(String roomBareJid)? onBookmarkRetracted;
+  final void Function(String line)? onDiagnosticLog;
 
   Socket? _socket;
   StreamSubscription<Uint8List>? _sub;
@@ -403,15 +405,38 @@ class XmppClient {
       return;
     }
 
-    // XEP-0402 / XEP-0048 Bookmarks IQ responses
-    if (type == 'result' &&
-        (id.startsWith('bm2_') ||
-            id.startsWith('bm0_') ||
-            id.startsWith('bm1_pep_') ||
-            id.startsWith('bm1_priv_'))) {
-      final parsed = parseBookmarksFromElement(iq);
-      if (parsed.isNotEmpty) {
-        onBookmarksReceived?.call(parsed);
+    // XEP-0402 / XEP-0048 Bookmarks & PEP disco#items IQ responses
+    if (id.startsWith('bm2_') ||
+        id.startsWith('bm0_') ||
+        id.startsWith('bm1_pep_') ||
+        id.startsWith('bm1_priv_') ||
+        id.startsWith('pep_disco_')) {
+      if (type == 'result') {
+        if (id.startsWith('pep_disco_')) {
+          final nodes = iq.descendants
+              .whereType<XmlElement>()
+              .where((e) => e.name.local == 'item')
+              .map((e) => e.getAttribute('node') ?? e.getAttribute('jid') ?? '')
+              .where((s) => s.isNotEmpty)
+              .toList();
+          onDiagnosticLog?.call('PEP Nodes ($id): ${nodes.isEmpty ? "(keine)" : nodes.join(", ")}');
+        } else {
+          final parsed = parseBookmarksFromElement(iq);
+          onDiagnosticLog?.call(
+            'Bookmarks ($id): ${parsed.length} gefunden'
+            '${parsed.isNotEmpty ? " -> ${parsed.map((b) => "${b.roomJid} [autojoin=${b.autojoin}]").join(", ")}" : ""}',
+          );
+          if (parsed.isNotEmpty) {
+            onBookmarksReceived?.call(parsed);
+          }
+        }
+      } else {
+        final err = iq.descendants
+            .whereType<XmlElement>()
+            .where((e) => e.name.local == 'error')
+            .map((e) => e.childElements.map((c) => c.name.local).join('/'))
+            .join(', ');
+        onDiagnosticLog?.call('IQ $type ($id): ${err.isEmpty ? iq.toXmlString() : err}');
       }
       return;
     }
@@ -737,6 +762,12 @@ class XmppClient {
       '<query xmlns="jabber:iq:private">'
       '<storage xmlns="storage:bookmarks"/>'
       '</query>'
+      '</iq>',
+    );
+    // Also discover PEP nodes on the user's account for diagnostics
+    _sendRaw(
+      '<iq type="get" to="$toSelf" id="pep_disco_${_iqSeq++}">'
+      '<query xmlns="http://jabber.org/protocol/disco#items"/>'
       '</iq>',
     );
   }

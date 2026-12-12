@@ -189,6 +189,41 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     }
   }
 
+  void _showDiagnosticsDialog() {
+    ref.read(xmppProvider.notifier).syncBookmarks();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          final logs = ref.watch(xmppProvider).diagnosticLogs;
+          return AlertDialog(
+            title: const Text('XMPP-Diagnose (Bookmarks & PEP)'),
+            content: SizedBox(
+              width: 520,
+              height: 320,
+              child: logs.isEmpty
+                  ? const Center(child: Text('Warte auf Server-Antworten…'))
+                  : SelectableText(
+                      logs.join('\n\n'),
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => ref.read(xmppProvider.notifier).syncBookmarks(),
+                child: const Text('Neu abfragen'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Schließen'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _confirmLeaveMuc(XmppContact muc) async {
     bool deleteHistory = true;
     final ok = await showDialog<bool>(
@@ -394,6 +429,9 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                             ),
                           );
                           break;
+                        case 'diagnostics':
+                          _showDiagnosticsDialog();
+                          break;
                         case 'disconnect':
                           ref.read(xmppProvider.notifier).disconnect();
                           break;
@@ -408,6 +446,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                       PopupMenuItem(
                         value: 'sync_bookmarks',
                         child: Text('Gruppenräume (Bookmarks) synchronisieren'),
+                      ),
+                      PopupMenuItem(
+                        value: 'diagnostics',
+                        child: Text('XMPP-Diagnose (Bookmarks & PEP)'),
                       ),
                       PopupMenuDivider(),
                       PopupMenuItem(value: 'disconnect', child: Text('Verbindung trennen')),
