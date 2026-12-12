@@ -2,6 +2,7 @@
 
 import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../timeline/widgets/friendica_html_body.dart';
+import 'bbcode_preview.dart';
+
+enum _ComposerViewMode { write, split, preview }
 
 Future<FriendicaStatus?> showComposerDialog(
   BuildContext context, {
@@ -29,7 +34,7 @@ Future<FriendicaStatus?> showComposerDialog(
       builder: (_) => Dialog(
         insetPadding: const EdgeInsets.all(24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 780, maxHeight: 740),
+          constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 780),
           child: ComposerSheet(
             replyTo: replyTo,
             quoteStatus: quoteStatus,
@@ -93,6 +98,12 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   bool _uploading = false;
   String? _uploadStatusText;
   DateTime? _scheduledAt;
+  _ComposerViewMode _viewMode = _ComposerViewMode.write;
+  bool _previewCwExpanded = true;
+
+  // Memoized auth header map for private inline image previews
+  String? _cachedAuthHeader;
+  Map<String, String>? _cachedImageHeaders;
 
   final List<MediaAttachment> _uploadedMedia = [];
   final Set<int> _allowGids = {};
@@ -578,6 +589,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 if (widget.replyTo == null) ...[
                   TextField(
                     controller: _titleCtrl,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Beitragstitel (optional — Friendica-nativ, KEINE CW)',
                       prefixIcon: Icon(Icons.title_rounded),
@@ -591,6 +603,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 if (_showCw) ...[
                   TextField(
                     controller: _cwCtrl,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Inhaltswarnung / Content Warning (CW)',
                       prefixIcon: Icon(Icons.warning_amber_rounded),
@@ -668,24 +681,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       active: _scheduledAt != null,
                       onTap: _pickSchedule,
                     ),
+                    const SizedBox(width: 8),
+                    _buildViewModeToggle(context),
                   ],
                 ),
                 const SizedBox(height: 8),
 
-                // Main Body Editor (supports Ctrl+V / Cmd+V image paste -> upload -> [img])
-                TextField(
-                  controller: _bodyCtrl,
-                  focusNode: _bodyFocusNode,
-                  minLines: 6,
-                  maxLines: 14,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
-                    border: const OutlineInputBorder(),
-                    helperText:
-                        '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder direkt per Strg+V einfügen',
-                  ),
-                ),
+                // Main Body Editor / Live-Split / Live-Preview
+                _buildEditorOrPreview(context, maxChars),
 
                 if (_scheduledAt != null) ...[
                   const SizedBox(height: 8),
@@ -896,6 +899,312 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           ),
         ),
       ],
+    );
+  }
+
+  Map<String, String>? _authImageHeaders() {
+    final hdr = ref.read(accountsProvider).activeAuthHeader;
+    if (hdr == null) {
+      _cachedAuthHeader = null;
+      _cachedImageHeaders = null;
+      return null;
+    }
+    if (hdr != _cachedAuthHeader) {
+      _cachedAuthHeader = hdr;
+      _cachedImageHeaders = Map.unmodifiable({'Authorization': hdr});
+    }
+    return _cachedImageHeaders;
+  }
+
+  Widget _buildViewModeToggle(BuildContext context) {
+    final canSplit = MediaQuery.sizeOf(context).width >= 860;
+    final effectiveMode =
+        (!canSplit && _viewMode == _ComposerViewMode.split) ? _ComposerViewMode.preview : _viewMode;
+
+    return SegmentedButton<_ComposerViewMode>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      segments: [
+        const ButtonSegment(
+          value: _ComposerViewMode.write,
+          icon: Icon(Icons.edit_outlined, size: 15),
+          label: Text('Schreiben', style: TextStyle(fontSize: 12)),
+        ),
+        if (canSplit)
+          const ButtonSegment(
+            value: _ComposerViewMode.split,
+            icon: Icon(Icons.vertical_split_rounded, size: 15),
+            label: Text('Split', style: TextStyle(fontSize: 12)),
+          ),
+        const ButtonSegment(
+          value: _ComposerViewMode.preview,
+          icon: Icon(Icons.visibility_outlined, size: 15),
+          label: Text('Vorschau', style: TextStyle(fontSize: 12)),
+        ),
+      ],
+      selected: {effectiveMode},
+      onSelectionChanged: (s) => setState(() => _viewMode = s.first),
+    );
+  }
+
+  Widget _buildEditorOrPreview(BuildContext context, int maxChars) {
+    final canSplit = MediaQuery.sizeOf(context).width >= 860;
+    final effectiveMode =
+        (!canSplit && _viewMode == _ComposerViewMode.split) ? _ComposerViewMode.preview : _viewMode;
+
+    final editor = TextField(
+      controller: _bodyCtrl,
+      focusNode: _bodyFocusNode,
+      minLines: effectiveMode == _ComposerViewMode.split ? 10 : 6,
+      maxLines: 16,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        hintText: 'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
+        border: const OutlineInputBorder(),
+        helperText:
+            '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder direkt per Strg+V einfügen',
+      ),
+    );
+
+    if (effectiveMode == _ComposerViewMode.write) {
+      return editor;
+    }
+
+    final previewCard = _buildLivePreviewCard(context);
+
+    if (effectiveMode == _ComposerViewMode.preview) {
+      return previewCard;
+    }
+
+    // Live Split View: Editor (Left) + Real Card Preview (Right)
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: editor),
+        const SizedBox(width: 14),
+        Expanded(child: previewCard),
+      ],
+    );
+  }
+
+  Widget _buildLivePreviewCard(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final active = ref.watch(accountsProvider).activeAccount;
+    final title = _titleCtrl.text.trim();
+    final cw = _showCw ? _cwCtrl.text.trim() : '';
+    final rawBody = _bodyCtrl.text;
+    final previewHtml = FriendicaBbcodePreview.toHtml(rawBody);
+    final tags = FriendicaBbcodePreview.extractHashtags(rawBody);
+    final headers = _authImageHeaders();
+
+    final hasCustomAcl = _allowGids.isNotEmpty ||
+        _allowCids.isNotEmpty ||
+        _denyGids.isNotEmpty ||
+        _denyCids.isNotEmpty;
+    final visIcon = hasCustomAcl
+        ? Icons.shield_outlined
+        : switch (_visibility) {
+            'public' => Icons.public_rounded,
+            'unlisted' => Icons.lock_open_rounded,
+            'private' => Icons.group_rounded,
+            _ => Icons.mail_outline_rounded,
+          };
+    final visLabel = hasCustomAcl
+        ? '4-Wege-ACL'
+        : switch (_visibility) {
+            'public' => 'Öffentlich',
+            'unlisted' => 'Nicht gelistet',
+            'private' => 'Nur Kontakte',
+            _ => 'Direkt',
+          };
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 220),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardTheme.color ?? cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Live Preview Header (matches real StatusCard look)
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: cs.primaryContainer,
+                backgroundImage: (active?.avatarUrl.isNotEmpty == true)
+                    ? CachedNetworkImageProvider(active!.avatarUrl)
+                    : null,
+                child: (active?.avatarUrl.isEmpty ?? true)
+                    ? Icon(Icons.person_rounded, size: 18, color: cs.onPrimaryContainer)
+                    : null,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      active?.displayName ?? 'Vorschau',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      '${active?.fullHandle ?? ''} • Gerade eben',
+                      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(visIcon, size: 13, color: cs.primary),
+                    const SizedBox(width: 4),
+                    Text(
+                      visLabel,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
+          // Optional CW Banner
+          if (cw.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: cs.errorContainer.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: cs.error.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, size: 16, color: cs.error),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'CW: $cw',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _previewCwExpanded = !_previewCwExpanded),
+                    child: Text(_previewCwExpanded ? 'Verbergen' : 'Anzeigen'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+
+          if (cw.isEmpty || _previewCwExpanded) ...[
+            // Optional Friendica Post Title
+            if (title.isNotEmpty) ...[
+              Text(
+                title,
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+            ],
+
+            if (previewHtml.isEmpty && _uploadedMedia.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text(
+                    'Deine Live-Beitragsvorschau erscheint hier automatisch beim Tippen…',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+                  ),
+                ),
+              )
+            else if (previewHtml.isNotEmpty)
+              FriendicaHtmlBody(
+                html: previewHtml,
+                imageHeaders: headers,
+              ),
+
+            // Attached media thumbnails (when uploaded via paperclip)
+            if (_uploadedMedia.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _uploadedMedia
+                    .where((m) => m.url.isNotEmpty)
+                    .map(
+                      (m) => ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: CachedNetworkImage(
+                          imageUrl: m.previewUrl?.isNotEmpty == true ? m.previewUrl! : m.url,
+                          httpHeaders: headers,
+                          width: 140,
+                          height: 100,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+
+            // Detected Hashtag Pills
+            if (tags.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: tags
+                    .take(10)
+                    .map(
+                      (t) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+                        ),
+                        child: Text(
+                          '#$t',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: cs.primary,
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+          ],
+        ],
+      ),
     );
   }
 }

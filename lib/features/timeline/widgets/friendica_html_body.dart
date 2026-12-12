@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -13,11 +14,13 @@ class FriendicaHtmlBody extends StatelessWidget {
     required this.html,
     this.onHashtagTap,
     this.textStyle,
+    this.imageHeaders,
   });
 
   final String html;
   final ValueChanged<String>? onHashtagTap;
   final TextStyle? textStyle;
+  final Map<String, String>? imageHeaders;
 
   @override
   Widget build(BuildContext context) {
@@ -94,6 +97,47 @@ class FriendicaHtmlBody extends StatelessWidget {
         // Render Friendica `[spoiler]` blockquotes as native collapsible Flutter widgets!
         if (element.localName == 'blockquote' && element.classes.contains('spoiler')) {
           return _InlineSpoilerWidget(htmlContent: element.innerHtml);
+        }
+        // Render inline `<img>` cleanly with optional auth headers (essential for private photo previews!)
+        if (element.localName == 'img') {
+          final src = element.attributes['src']?.trim() ?? '';
+          if (src.startsWith('http://') || src.startsWith('https://')) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
+                  child: CachedNetworkImage(
+                    imageUrl: src,
+                    httpHeaders: imageHeaders,
+                    fit: BoxFit.contain,
+                    fadeInDuration: Duration.zero,
+                    fadeOutDuration: Duration.zero,
+                    placeholder: (_, _) => Container(
+                      height: 120,
+                      color: cs.surfaceContainerHighest,
+                      child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                    ),
+                    errorWidget: (_, _, _) => Container(
+                      padding: const EdgeInsets.all(12),
+                      color: cs.surfaceContainerHighest,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.broken_image_outlined, size: 18),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(src, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
         }
         return null;
       },

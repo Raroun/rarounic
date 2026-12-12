@@ -9,6 +9,7 @@ import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
+import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/core/xmpp/xmpp_scram.dart';
 
 void main() {
@@ -265,5 +266,19 @@ void main() {
     expect(restored.title, 'Kreis: Friendica');
     expect(restored.param, '42');
     expect(restored, equals(spec));
+  });
+
+  test('FriendicaBbcodePreview converts BBCode, inline [img], spoilers, and extracts hashtags', () {
+    const raw = 'Hallo [b]Welt[/b]!\n'
+        '[img]https://example.org/photo/123-0.png[/img]\n'
+        '[spoiler=Geheim]Versteckt[/spoiler]\n'
+        '[code][b]nicht fett[/b][/code]\n'
+        '#friendica #Rarounic';
+    final html = FriendicaBbcodePreview.toHtml(raw);
+    expect(html, contains('<strong>Welt</strong>'));
+    expect(html, contains('<img src="https://example.org/photo/123-0.png" />'));
+    expect(html, contains('<blockquote class="spoiler">'));
+    expect(html, contains('<pre><code>[b]nicht fett[/b]</code></pre>'));
+    expect(FriendicaBbcodePreview.extractHashtags(raw), ['friendica', 'Rarounic']);
   });
 }
