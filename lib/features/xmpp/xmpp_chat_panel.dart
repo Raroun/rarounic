@@ -386,6 +386,14 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         case 'muc':
                           _joinMucDialog();
                           break;
+                        case 'sync_bookmarks':
+                          ref.read(xmppProvider.notifier).syncBookmarks();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Synchronisiere gespeicherte Gruppenräume (Bookmarks)…'),
+                            ),
+                          );
+                          break;
                         case 'disconnect':
                           ref.read(xmppProvider.notifier).disconnect();
                           break;
@@ -397,6 +405,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                     itemBuilder: (_) => const [
                       PopupMenuItem(value: 'add', child: Text('Kontakt hinzufügen')),
                       PopupMenuItem(value: 'muc', child: Text('Gruppenraum (MUC) beitreten')),
+                      PopupMenuItem(
+                        value: 'sync_bookmarks',
+                        child: Text('Gruppenräume (Bookmarks) synchronisieren'),
+                      ),
                       PopupMenuDivider(),
                       PopupMenuItem(value: 'disconnect', child: Text('Verbindung trennen')),
                       PopupMenuItem(value: 'forget', child: Text('XMPP-Daten löschen')),

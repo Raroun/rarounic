@@ -166,6 +166,10 @@ class XmppNotifier extends Notifier<XmppState> {
     state = XmppState(isPanelOpen: state.isPanelOpen);
   }
 
+  void syncBookmarks() {
+    _client?.requestBookmarks();
+  }
+
   Future<void> selectChat(String? bareJid) async {
     if (bareJid == null) {
       state = state.copyWith(clearActiveChat: true);
@@ -174,7 +178,20 @@ class XmppNotifier extends Notifier<XmppState> {
     final clean = bareJid.toLowerCase();
     final updatedContacts = Map<String, XmppContact>.from(state.contacts);
     final existing = updatedContacts[clean] ?? XmppContact(bareJid: clean);
-    updatedContacts[clean] = existing.copyWith(unreadCount: 0);
+    // If the user taps a bookmarked MUC room that wasn't auto-joined yet, join it now!
+    if (existing.isMuc && existing.presence == XmppPresenceState.offline) {
+      final nick = existing.mucNick.isNotEmpty
+          ? existing.mucNick
+          : (state.config?.localPart ?? 'rarounic');
+      _client?.joinMucRoom(clean, nick);
+      updatedContacts[clean] = existing.copyWith(
+        unreadCount: 0,
+        presence: XmppPresenceState.online,
+        mucNick: nick,
+      );
+    } else {
+      updatedContacts[clean] = existing.copyWith(unreadCount: 0);
+    }
 
     state = state.copyWith(activeChatJid: clean, contacts: updatedContacts);
 
@@ -391,6 +408,13 @@ class XmppNotifier extends Notifier<XmppState> {
           isMuc: true,
           mucNick: nick,
           presence: XmppPresenceState.online,
+        );
+      } else {
+        // Still list non-autojoin bookmarked rooms so 1 tap joins them!
+        updated[clean] = (prev ?? XmppContact(bareJid: clean)).copyWith(
+          name: b.name.trim().isNotEmpty ? b.name.trim() : prev?.name,
+          isMuc: true,
+          mucNick: nick,
         );
       }
     }

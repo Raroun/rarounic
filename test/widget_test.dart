@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xml/xml.dart';
 import 'package:rarounic/core/api/link_header_parser.dart';
 import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
@@ -211,6 +212,48 @@ void main() {
       // server-final: v=rmF9pqV8S7suAoZWja4dJRkFsKQ=
       const sFinalB64 = 'dj1ybUY5cHFWOFM3c3VBb1pXamE0ZEpSa0ZzS1E9';
       expect(scram.verifyServerFinalBase64(sFinalB64), isTrue);
+    });
+
+    test('XEP-0402 and XEP-0048 Bookmark parser extracts Conversations rooms', () {
+      final xep402Doc = XmlDocument.parse('''
+        <iq type="result" id="bm2_5">
+          <pubsub xmlns="http://jabber.org/protocol/pubsub">
+            <items node="urn:xmpp:bookmarks:1">
+              <item id="privat@conference.example.org">
+                <conference xmlns="urn:xmpp:bookmarks:1" name="Privater Chat" autojoin="true">
+                  <nick>alice</nick>
+                </conference>
+              </item>
+            </items>
+          </pubsub>
+        </iq>
+      ''');
+      final b402 = XmppClient.parseBookmarksFromElement(xep402Doc.rootElement);
+      expect(b402, hasLength(1));
+      expect(b402.first.roomJid, 'privat@conference.example.org');
+      expect(b402.first.name, 'Privater Chat');
+      expect(b402.first.nick, 'alice');
+      expect(b402.first.autojoin, isTrue);
+
+      final xep48Doc = XmlDocument.parse('''
+        <iq type="result" id="bm1_pep_6">
+          <pubsub xmlns="http://jabber.org/protocol/pubsub">
+            <items node="storage:bookmarks">
+              <item id="current">
+                <storage xmlns="storage:bookmarks">
+                  <conference jid="team@conference.example.org" name="Team" autojoin="1">
+                    <nick>alice</nick>
+                  </conference>
+                </storage>
+              </item>
+            </items>
+          </pubsub>
+        </iq>
+      ''');
+      final b48 = XmppClient.parseBookmarksFromElement(xep48Doc.rootElement);
+      expect(b48, hasLength(1));
+      expect(b48.first.roomJid, 'team@conference.example.org');
+      expect(b48.first.autojoin, isTrue);
     });
   });
 }

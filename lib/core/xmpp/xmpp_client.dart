@@ -394,28 +394,9 @@ class XmppClient {
         '<enable xmlns="urn:xmpp:carbons:2"/>'
         '</iq>',
       );
-      // Fetch synced MUC bookmarks: XEP-0402 (`urn:xmpp:bookmarks:1`) + XEP-0048 fallbacks
-      _sendRaw(
-        '<iq type="get" id="bm2_${_iqSeq++}">'
-        '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
-        '<items node="urn:xmpp:bookmarks:1"/>'
-        '</pubsub>'
-        '</iq>',
-      );
-      _sendRaw(
-        '<iq type="get" id="bm1_pep_${_iqSeq++}">'
-        '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
-        '<items node="storage:bookmarks"/>'
-        '</pubsub>'
-        '</iq>',
-      );
-      _sendRaw(
-        '<iq type="get" id="bm1_priv_${_iqSeq++}">'
-        '<query xmlns="jabber:iq:private">'
-        '<storage xmlns="storage:bookmarks"/>'
-        '</query>'
-        '</iq>',
-      );
+      // Fetch synced MUC bookmarks across all XMPP standards:
+      // XEP-0402 (`urn:xmpp:bookmarks:1` & `:0`) + XEP-0048 (`storage:bookmarks` PEP & private)
+      requestBookmarks();
       setOwnPresence(XmppPresenceState.online);
       _startPingTimer();
       onStatusChanged(XmppConnectionStatus.connected);
@@ -424,8 +405,11 @@ class XmppClient {
 
     // XEP-0402 / XEP-0048 Bookmarks IQ responses
     if (type == 'result' &&
-        (id.startsWith('bm2_') || id.startsWith('bm1_pep_') || id.startsWith('bm1_priv_'))) {
-      final parsed = _parseBookmarksFromElement(iq);
+        (id.startsWith('bm2_') ||
+            id.startsWith('bm0_') ||
+            id.startsWith('bm1_pep_') ||
+            id.startsWith('bm1_priv_'))) {
+      final parsed = parseBookmarksFromElement(iq);
       if (parsed.isNotEmpty) {
         onBookmarksReceived?.call(parsed);
       }
@@ -469,6 +453,20 @@ class XmppClient {
       return;
     }
 
+    // For MUC rooms (presences containing MUC user namespace), never mark the whole room
+    // offline when another participant leaves!
+    final isMucPresence = p.childElements.any(
+      (e) =>
+          e.name.local == 'x' &&
+          (e.getAttribute('xmlns')?.startsWith('http://jabber.org/protocol/muc') ?? false),
+    );
+    if (isMucPresence) {
+      if (type == null || type == 'available') {
+        onPresenceReceived(bare, XmppPresenceState.online, '');
+      }
+      return;
+    }
+
     final show = p.childElements
         .where((e) => e.name.local == 'show')
         .map((e) => e.innerText.trim())
@@ -492,8 +490,10 @@ class XmppClient {
     if (pepEvent != null) {
       final itemsEl = pepEvent.childElements.where((e) => e.name.local == 'items').firstOrNull;
       final node = itemsEl?.getAttribute('node') ?? '';
-      if (node == 'urn:xmpp:bookmarks:1' || node == 'storage:bookmarks') {
-        final parsed = _parseBookmarksFromElement(itemsEl!);
+      if (node == 'urn:xmpp:bookmarks:1' ||
+          node == 'urn:xmpp:bookmarks:0' ||
+          node == 'storage:bookmarks') {
+        final parsed = parseBookmarksFromElement(itemsEl!);
         if (parsed.isNotEmpty) {
           onBookmarksReceived?.call(parsed);
         }
@@ -706,6 +706,41 @@ class XmppClient {
     );
   }
 
+  /// Queries all XMPP MUC bookmark stores on the server (`urn:xmpp:bookmarks:1`,
+  /// `urn:xmpp:bookmarks:0`, PEP `storage:bookmarks`, and `jabber:iq:private`).
+  void requestBookmarks() {
+    if (!isConnected || _config == null) return;
+    final toSelf = _xmlEscape(_config!.bareJid);
+    _sendRaw(
+      '<iq type="get" to="$toSelf" id="bm2_${_iqSeq++}">'
+      '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+      '<items node="urn:xmpp:bookmarks:1"/>'
+      '</pubsub>'
+      '</iq>',
+    );
+    _sendRaw(
+      '<iq type="get" to="$toSelf" id="bm0_${_iqSeq++}">'
+      '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+      '<items node="urn:xmpp:bookmarks:0"/>'
+      '</pubsub>'
+      '</iq>',
+    );
+    _sendRaw(
+      '<iq type="get" to="$toSelf" id="bm1_pep_${_iqSeq++}">'
+      '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+      '<items node="storage:bookmarks"/>'
+      '</pubsub>'
+      '</iq>',
+    );
+    _sendRaw(
+      '<iq type="get" id="bm1_priv_${_iqSeq++}">'
+      '<query xmlns="jabber:iq:private">'
+      '<storage xmlns="storage:bookmarks"/>'
+      '</query>'
+      '</iq>',
+    );
+  }
+
   /// Publishes/updates a XEP-0402 (`urn:xmpp:bookmarks:1`) MUC bookmark on the server
   /// so Conversations and other XMPP clients stay in sync.
   void publishMucBookmark({
@@ -715,13 +750,14 @@ class XmppClient {
     bool autojoin = true,
     String password = '',
   }) {
-    if (!isConnected) return;
+    if (!isConnected || _config == null) return;
     final clean = _bareJid(roomBareJid);
+    final toSelf = _xmlEscape(_config!.bareJid);
     final nameAttr = name.trim().isNotEmpty ? ' name="${_xmlEscape(name.trim())}"' : '';
     final passTag =
         password.isNotEmpty ? '<password>${_xmlEscape(password)}</password>' : '';
     _sendRaw(
-      '<iq type="set" id="bm2_pub_${_iqSeq++}">'
+      '<iq type="set" to="$toSelf" id="bm2_pub_${_iqSeq++}">'
       '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
       '<publish node="urn:xmpp:bookmarks:1">'
       '<item id="${_xmlEscape(clean)}">'
@@ -738,10 +774,11 @@ class XmppClient {
 
   /// Retracts a XEP-0402 MUC bookmark when the user leaves a room.
   void retractMucBookmark(String roomBareJid) {
-    if (!isConnected) return;
+    if (!isConnected || _config == null) return;
     final clean = _bareJid(roomBareJid);
+    final toSelf = _xmlEscape(_config!.bareJid);
     _sendRaw(
-      '<iq type="set" id="bm2_del_${_iqSeq++}">'
+      '<iq type="set" to="$toSelf" id="bm2_del_${_iqSeq++}">'
       '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
       '<retract node="urn:xmpp:bookmarks:1" notify="true">'
       '<item id="${_xmlEscape(clean)}"/>'
@@ -751,7 +788,7 @@ class XmppClient {
     );
   }
 
-  List<XmppBookmark> _parseBookmarksFromElement(XmlElement container) {
+  static List<XmppBookmark> parseBookmarksFromElement(XmlElement container) {
     final result = <XmppBookmark>[];
     final seen = <String>{};
 
