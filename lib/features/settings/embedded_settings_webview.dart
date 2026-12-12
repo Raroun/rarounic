@@ -64,7 +64,7 @@ class _EmbeddedSettingsWebViewState extends State<EmbeddedSettingsWebView> {
   bool _canGoForward = false;
 
   bool get _isWindows => Platform.isWindows;
-  bool get _isMobile => Platform.isAndroid || Platform.isIOS;
+  bool get _isMobile => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 
   @override
   void initState() {

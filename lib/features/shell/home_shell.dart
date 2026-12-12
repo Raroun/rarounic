@@ -263,6 +263,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     return CallbackShortcuts(
       bindings: {
+        // Windows / Linux (Ctrl)
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): _openComposer,
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
             _openCommandPalette(isDesktop, hasSplitPane),
@@ -274,6 +275,20 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           }
         },
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
+          setState(() => _section = _Section.settings);
+        },
+        // macOS (Cmd / Meta)
+        const SingleActivator(LogicalKeyboardKey.keyN, meta: true): _openComposer,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+            _openCommandPalette(isDesktop, hasSplitPane),
+        const SingleActivator(LogicalKeyboardKey.keyM, meta: true): toggleXmppChat,
+        const SingleActivator(LogicalKeyboardKey.keyD, meta: true): () {
+          if (isDesktop) {
+            ref.read(deckModeProvider.notifier).toggle();
+            setState(() => _section = _Section.timeline);
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () {
           setState(() => _section = _Section.settings);
         },
       },

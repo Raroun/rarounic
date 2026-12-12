@@ -1,6 +1,6 @@
 # Rarounic
 
-Nativer, plattformübergreifender **Friendica**-Client für **Windows, Linux, iOS und Android** (Flutter / Dart, Lizenz: **AGPL-3.0-or-later**).
+Nativer, plattformübergreifender **Friendica**-Client für **Windows, macOS, Linux, iOS und Android** (Flutter / Dart, Lizenz: **AGPL-3.0-or-later**).
 
 Im Gegensatz zu Mastodon-Clients nutzt Rarounic die nativen Friendica-API-Erweiterungen und Endpunkte direkt aus dem Friendica-Quellcode:
 

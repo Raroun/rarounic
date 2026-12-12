@@ -47,12 +47,17 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Local secrets / test credentials / local databases
+# Local secrets / test credentials / local databases / signing keys
 .env
 .env.*
 *.local.json
 *.db
 *vault*.json
+android/key.properties
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
 windows/flutter/ephemeral/
 linux/flutter/ephemeral/
 ios/Flutter/ephemeral/
