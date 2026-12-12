@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/models/friendica_models.dart';
+import '../../core/state/app_providers.dart';
+import '../timeline/widgets/friendica_html_body.dart';
+import '../timeline/widgets/status_card.dart';
+
+/// Opens a rich Friendica user/forum/page profile modal (Dialog on Desktop, Page on Mobile).
+Future<void> showAccountProfile(
+  BuildContext context,
+  FriendicaAccount account, {
+  ValueChanged<FriendicaStatus>? onSelectStatus,
+  ValueChanged<String>? onOpenHashtag,
+}) {
+  final isWide = MediaQuery.of(context).size.width >= 780;
+  if (isWide) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 780, maxHeight: 780),
+          child: AccountProfileView(
+            initialAccount: account,
+            onSelectStatus: onSelectStatus,
+            onOpenHashtag: onOpenHashtag,
+            isDialog: true,
+          ),
+        ),
+      ),
+    );
+  }
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => Scaffold(
+        body: SafeArea(
+          child: AccountProfileView(
+            initialAccount: account,
+            onSelectStatus: onSelectStatus,
+            onOpenHashtag: onOpenHashtag,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class AccountProfileView extends ConsumerStatefulWidget {
+  const AccountProfileView({
+    super.key,
+    required this.initialAccount,
+    this.onSelectStatus,
+    this.onOpenHashtag,
+    this.isDialog = false,
+  });
+
+  final FriendicaAccount initialAccount;
+  final ValueChanged<FriendicaStatus>? onSelectStatus;
+  final ValueChanged<String>? onOpenHashtag;
+  final bool isDialog;
+
+  @override
+  ConsumerState<AccountProfileView> createState() => _AccountProfileViewState();
+}
+
+class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
+  late FriendicaAccount _account;
+  Map<String, dynamic> _relationship = const {};
+  List<FriendicaStatus> _statuses = [];
+  Set<String> _memberCircleIds = {};
+  bool _loading = true;
+  bool _busy = false;
+  final _noteCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _account = widget.initialAccount;
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || _account.id.isEmpty) {
+      setState(() => _loading = false);
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      final results = await Future.wait([
+        client.getAccount(_account.id).catchError((_) => _account),
+        client.getRelationship(_account.id).catchError((_) => const <String, dynamic>{}),
+        client
+            .getAccountStatuses(_account.id, order: TimelineOrder.created, limit: 20)
+            .catchError((_) => const PageResult<FriendicaStatus>(items: [])),
+        client.getAccountLists(_account.id).catchError((_) => const <FriendicaList>[]),
+      ]);
+      if (!mounted) return;
+      final rel = results[1] as Map<String, dynamic>;
+      final lists = results[3] as List<FriendicaList>;
+      setState(() {
+        _account = results[0] as FriendicaAccount;
+        _relationship = rel;
+        _noteCtrl.text = rel['note']?.toString() ?? '';
+        _statuses = (results[2] as PageResult<FriendicaStatus>).items;
+        _memberCircleIds =
+            lists.where((l) => l.kind == FriendicaListKind.circle).map((l) => l.id).toSet();
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _toggleFollow() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final following = _relationship['following'] == true;
+    setState(() => _busy = true);
+    try {
+      final rel = following
+          ? await client.unfollowAccount(_account.id)
+          : await client.followAccount(_account.id);
+      if (mounted) setState(() => _relationship = rel);
+    } catch (e) {
+      _toast('Fehler: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final muting = _relationship['muting'] == true;
+    setState(() => _busy = true);
+    try {
+      final rel = muting
+          ? await client.unmuteAccount(_account.id)
+          : await client.muteAccount(_account.id);
+      if (mounted) setState(() => _relationship = rel);
+      _toast(muting ? 'Stummschaltung aufgehoben.' : 'Konto stummgeschaltet.');
+    } catch (e) {
+      _toast('Fehler: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleBlock() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final blocking = _relationship['blocking'] == true;
+    setState(() => _busy = true);
+    try {
+      final rel = blocking
+          ? await client.unblockAccount(_account.id)
+          : await client.blockAccount(_account.id);
+      if (mounted) setState(() => _relationship = rel);
+      _toast(blocking ? 'Blockierung aufgehoben.' : 'Konto blockiert.');
+    } catch (e) {
+      _toast('Fehler: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleCircle(FriendicaList circle) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final inCircle = _memberCircleIds.contains(circle.id);
+    try {
+      if (inCircle) {
+        await client.removeAccountsFromCircle(circle.id, [_account.id]);
+        setState(() => _memberCircleIds.remove(circle.id));
+      } else {
+        await client.addAccountsToCircle(circle.id, [_account.id]);
+        setState(() => _memberCircleIds.add(circle.id));
+      }
+      ref.invalidate(circlesWithMembersProvider);
+    } catch (e) {
+      _toast('Kreis-Änderung fehlgeschlagen: $e');
+    }
+  }
+
+  Future<void> _saveNote() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    try {
+      await client.updateAccountNote(_account.id, _noteCtrl.text.trim());
+      _toast('Private Notiz gespeichert.');
+    } catch (e) {
+      _toast('Fehler: $e');
+    }
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final following = _relationship['following'] == true;
+    final followedBy = _relationship['followed_by'] == true;
+    final muting = _relationship['muting'] == true;
+    final blocking = _relationship['blocking'] == true;
+    final listsAsync = ref.watch(listsProvider);
+    final circles = (listsAsync.asData?.value ?? const <FriendicaList>[])
+        .where((l) => l.kind == FriendicaListKind.circle)
+        .toList();
+
+    return Column(
+      children: [
+        // Top Header + Banner
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            SizedBox(
+              height: 135,
+              width: double.infinity,
+              child: _account.header.isNotEmpty
+                  ? CachedNetworkImage(
+                      imageUrl: _account.header,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, _, _) => Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(colors: [cs.primary, cs.secondary]),
+                        ),
+                      ),
+                    )
+                  : Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [cs.primary, cs.secondary]),
+                      ),
+                    ),
+            ),
+            Positioned(
+              right: 10,
+              top: 10,
+              child: Row(
+                children: [
+                  if (_account.url.isNotEmpty)
+                    IconButton.filledTonal(
+                      tooltip: 'Im Browser öffnen',
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      onPressed: () =>
+                          launchUrl(Uri.parse(_account.url), mode: LaunchMode.externalApplication),
+                    ),
+                  const SizedBox(width: 6),
+                  IconButton.filledTonal(
+                    tooltip: 'Schließen',
+                    icon: const Icon(Icons.close_rounded, size: 19),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 20,
+              bottom: -36,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Theme.of(context).cardTheme.color,
+                ),
+                child: CircleAvatar(
+                  radius: 38,
+                  backgroundImage: _account.avatar.isNotEmpty
+                      ? CachedNetworkImageProvider(_account.avatar)
+                      : null,
+                  child: _account.avatar.isEmpty ? const Icon(Icons.person, size: 34) : null,
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        // Identity + Actions
+        Padding(
+          padding: const EdgeInsets.fromLTRB(112, 10, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _account.effectiveName,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (_account.group) ...[
+                          const SizedBox(width: 6),
+                          Chip(
+                            label: const Text('Forum/Gruppe', style: TextStyle(fontSize: 10.5)),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                        if (followedBy) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: cs.primary.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Folgt dir',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: cs.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      '@${_account.acct} • ${_account.statusesCount} Beiträge • ${_account.followersCount} Follower',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _busy ? null : _toggleFollow,
+                style: following
+                    ? FilledButton.styleFrom(
+                        backgroundColor: cs.surfaceContainerHighest,
+                        foregroundColor: cs.onSurface,
+                      )
+                    : null,
+                icon: Icon(following ? Icons.person_remove_outlined : Icons.person_add_alt_1_rounded,
+                    size: 17),
+                label: Text(following ? 'Entfolgen' : 'Folgen'),
+              ),
+              const SizedBox(width: 4),
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'mute') _toggleMute();
+                  if (v == 'block') _toggleBlock();
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'mute',
+                    child: Text(muting ? 'Stummschaltung aufheben' : 'Stummschalten'),
+                  ),
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text(blocking ? 'Blockierung aufheben' : 'Blockieren'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+
+        // Scrollable Body: Bio + Circles Assignment + Private Note + Posts
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    if (_account.note.trim().isNotEmpty) ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: FriendicaHtmlBody(
+                            html: _account.note,
+                            onHashtagTap: (t) {
+                              Navigator.of(context).pop();
+                              widget.onOpenHashtag?.call(t);
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+
+                    // Native Friendica Circle Membership Chips!
+                    if (following && circles.isNotEmpty) ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Kreis-Zuordnung',
+                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: circles
+                                    .map(
+                                      (c) => FilterChip(
+                                        label: Text(c.title, style: const TextStyle(fontSize: 12)),
+                                        selected: _memberCircleIds.contains(c.id),
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: (_) => _toggleCircle(c),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+
+                    // Private Contact Note
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _noteCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Private Notiz zu diesem Kontakt',
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.tonal(
+                              onPressed: _saveNote,
+                              child: const Text('Speichern'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Recent Posts
+                    Text(
+                      'Beiträge (${_statuses.length})',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    for (final s in _statuses)
+                      StatusCard(
+                        status: s,
+                        isCompact: true,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onSelectStatus?.call(s);
+                        },
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}

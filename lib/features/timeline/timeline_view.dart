@@ -1,0 +1,853 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/models/friendica_models.dart';
+import '../../core/state/app_providers.dart';
+import '../composer/composer_dialog.dart';
+import '../profile/account_profile_dialog.dart';
+import 'widgets/status_card.dart';
+
+class TimelineView extends ConsumerStatefulWidget {
+  const TimelineView({
+    super.key,
+    required this.spec,
+    required this.onSelectStatus,
+    this.selectedStatusId,
+    this.onOpenHashtag,
+    this.onOpenAccount,
+    this.onSwitchStream,
+    this.isDeckColumn = false,
+    this.onRemoveDeckColumn,
+  });
+
+  final TimelineSpec spec;
+  final ValueChanged<FriendicaStatus> onSelectStatus;
+  final String? selectedStatusId;
+  final ValueChanged<String>? onOpenHashtag;
+  final ValueChanged<FriendicaAccount>? onOpenAccount;
+  final ValueChanged<TimelineSpec>? onSwitchStream;
+  final bool isDeckColumn;
+  final VoidCallback? onRemoveDeckColumn;
+
+  @override
+  ConsumerState<TimelineView> createState() => _TimelineViewState();
+}
+
+class _TimelineViewState extends ConsumerState<TimelineView> {
+  final _scrollController = ScrollController();
+
+  List<FriendicaStatus> _statuses = [];
+  String? _nextCursor;
+  bool _loading = false;
+  bool _loadingMore = false;
+  bool _showingCacheOnly = false;
+  String? _error;
+
+  bool _onlyMedia = false;
+  bool _excludeReplies = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+    _loadInitial();
+  }
+
+  @override
+  void didUpdateWidget(covariant TimelineView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.spec != widget.spec) {
+      _statuses = [];
+      _nextCursor = null;
+      _loadInitial();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 400 &&
+        !_loadingMore &&
+        !_loading &&
+        _nextCursor != null) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _loadInitial() async {
+    final account = ref.read(accountsProvider).activeAccount;
+    final db = ref.read(localDatabaseProvider);
+    if (account != null) {
+      final cached = await db.loadCachedStatuses(
+        accountId: account.id,
+        streamKey: widget.spec.cacheKey,
+      );
+      if (mounted && cached.isNotEmpty) {
+        setState(() {
+          _statuses = cached;
+          _showingCacheOnly = true;
+        });
+      }
+    }
+    await _refreshFromServer();
+  }
+
+  Future<void> _refreshFromServer() async {
+    final client = ref.read(apiClientProvider);
+    final account = ref.read(accountsProvider).activeAccount;
+    if (client == null || account == null) return;
+
+    final order = ref.read(timelineOrderProvider);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final page = await _fetchPage(client, order: order);
+      if (!mounted) return;
+      setState(() {
+        _statuses = page.items;
+        _nextCursor = page.nextCursor;
+        _showingCacheOnly = false;
+      });
+      await ref.read(localDatabaseProvider).cacheStatuses(
+            accountId: account.id,
+            streamKey: widget.spec.cacheKey,
+            statuses: page.items,
+            replaceStream: true,
+          );
+      if (widget.spec.kind == 'home' && page.items.isNotEmpty) {
+        client.saveMarker(timeline: 'home', lastReadId: page.items.first.id);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final client = ref.read(apiClientProvider);
+    final account = ref.read(accountsProvider).activeAccount;
+    if (client == null || account == null || _nextCursor == null) return;
+
+    final order = ref.read(timelineOrderProvider);
+    setState(() => _loadingMore = true);
+    try {
+      final page = await _fetchPage(client, order: order, maxId: _nextCursor);
+      if (!mounted) return;
+      final existingIds = _statuses.map((s) => s.id).toSet();
+      final merged = [
+        ..._statuses,
+        ...page.items.where((s) => !existingIds.contains(s.id)),
+      ];
+      setState(() {
+        _statuses = merged;
+        _nextCursor = page.items.isEmpty ? null : page.nextCursor;
+      });
+      await ref.read(localDatabaseProvider).cacheStatuses(
+            accountId: account.id,
+            streamKey: widget.spec.cacheKey,
+            statuses: page.items,
+          );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Weitere Beiträge konnten nicht geladen werden: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  Future<PageResult<FriendicaStatus>> _fetchPage(
+    dynamic client, {
+    required TimelineOrder order,
+    String? maxId,
+  }) async {
+    switch (widget.spec.kind) {
+      case 'home':
+        return client.getHomeTimeline(
+          order: order,
+          maxId: maxId,
+          excludeReplies: _excludeReplies,
+          onlyMedia: _onlyMedia,
+        );
+      case 'personal':
+        return client.getPersonalTimeline(maxId: maxId);
+      case 'local':
+        return client.getPublicTimeline(
+          order: order,
+          local: true,
+          maxId: maxId,
+          excludeReplies: _excludeReplies,
+          onlyMedia: _onlyMedia,
+        );
+      case 'federated':
+        return client.getPublicTimeline(
+          order: order,
+          local: false,
+          maxId: maxId,
+          excludeReplies: _excludeReplies,
+          onlyMedia: _onlyMedia,
+        );
+      case 'list':
+        return client.getListTimeline(
+          widget.spec.param ?? '',
+          order: order,
+          maxId: maxId,
+          excludeReplies: _excludeReplies,
+          onlyMedia: _onlyMedia,
+        );
+      case 'tag':
+        return client.getTagTimeline(widget.spec.param ?? '', maxId: maxId);
+      case 'bookmarks':
+        return client.getBookmarks(maxId: maxId);
+      default:
+        return client.getHomeTimeline(order: order, maxId: maxId);
+    }
+  }
+
+  void _replaceStatusInList(FriendicaStatus updated) {
+    setState(() {
+      _statuses = _statuses.map((s) {
+        if (s.id == updated.id) return updated;
+        if (s.reblog?.id == updated.id) return s.copyWith(reblog: updated);
+        return s;
+      }).toList();
+    });
+  }
+
+  Future<void> _toggleFavourite(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleFavourite(target.id, favourite: !target.favourited);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleDislike(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    final currentlyDisliked = target.friendica?.disliked ?? false;
+    try {
+      final updated = await client.toggleDislike(target.id, dislike: !currentlyDisliked);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleReblog(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleReblog(target.id, reblog: !target.reblogged);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleBookmark(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleBookmark(target.id, bookmark: !target.bookmarked);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _togglePin(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.togglePin(target.id, pin: !target.pinned);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleMute(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleMuteConversation(target.id, mute: !target.muted);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _showReactionsDialog(FriendicaStatus target) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => FutureBuilder<List<List<FriendicaAccount>>>(
+        future: Future.wait([
+          client.getFavouritedBy(target.id).catchError((_) => const <FriendicaAccount>[]),
+          client.getDislikedBy(target.id).catchError((_) => const <FriendicaAccount>[]),
+          client.getRebloggedBy(target.id).catchError((_) => const <FriendicaAccount>[]),
+        ]),
+        builder: (ctx, snap) {
+          return AlertDialog(
+            title: const Text('Reaktionen auf diesen Beitrag'),
+            content: SizedBox(
+              width: 420,
+              height: 360,
+              child: !snap.hasData
+                  ? const Center(child: CircularProgressIndicator())
+                  : DefaultTabController(
+                      length: 3,
+                      child: Column(
+                        children: [
+                          TabBar(
+                            tabs: [
+                              Tab(text: 'Likes (${snap.data![0].length})'),
+                              Tab(text: 'Dislikes (${snap.data![1].length})'),
+                              Tab(text: 'Geteilt (${snap.data![2].length})'),
+                            ],
+                          ),
+                          Expanded(
+                            child: TabBarView(
+                              children: [
+                                for (final list in snap.data!)
+                                  list.isEmpty
+                                      ? const Center(child: Text('Keine Einträge'))
+                                      : ListView.builder(
+                                          itemCount: list.length,
+                                          itemBuilder: (_, i) {
+                                            final a = list[i];
+                                            return ListTile(
+                                              dense: true,
+                                              leading: CircleAvatar(
+                                                radius: 16,
+                                                backgroundImage: a.avatar.isNotEmpty
+                                                    ? CachedNetworkImageProvider(a.avatar)
+                                                    : null,
+                                              ),
+                                              title: Text(a.effectiveName),
+                                              subtitle: Text('@${a.acct}'),
+                                              onTap: () {
+                                                Navigator.pop(ctx);
+                                                _handleAccountTap(a);
+                                              },
+                                            );
+                                          },
+                                        ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Schließen')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _deleteStatus(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Beitrag löschen?'),
+        content: const Text('Dieser Beitrag wird dauerhaft auf dem Server gelöscht.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Löschen')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await client.deleteStatus(outer.displayStatus.id);
+      setState(() => _statuses.removeWhere((s) => s.id == outer.id));
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  void _handleAccountTap(FriendicaAccount account) {
+    if (widget.onOpenAccount != null) {
+      widget.onOpenAccount!(account);
+    } else {
+      showAccountProfile(
+        context,
+        account,
+        onSelectStatus: widget.onSelectStatus,
+        onOpenHashtag: widget.onOpenHashtag,
+      );
+    }
+  }
+
+  bool _matchesProtocolAndType(FriendicaStatus outer, String proto, String accType) {
+    final s = outer.displayStatus;
+    if (proto != 'all') {
+      final net = '${s.friendica?.network ?? ''} ${s.friendica?.platform ?? ''}'.toLowerCase();
+      final match = switch (proto) {
+        'activitypub' => net.contains('activitypub') || net.contains('mastodon') || net.contains('ap'),
+        'dfrn' => net.contains('dfrn') || net.contains('friendica'),
+        'at' => net.contains('bluesky') || net.contains('bsky') || net.contains('at'),
+        'diaspora' => net.contains('diaspora'),
+        'mail' => net.contains('mail'),
+        'feed' => net.contains('feed') || net.contains('rss') || net.contains('atom'),
+        _ => true,
+      };
+      if (!match) return false;
+    }
+    if (accType != 'all') {
+      final match = switch (accType) {
+        'group' => s.account.group,
+        'bot' => s.account.bot,
+        'person' => !s.account.group && !s.account.bot,
+        _ => true,
+      };
+      if (!match) return false;
+    }
+    return true;
+  }
+
+  void _showErr(Object e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final order = ref.watch(timelineOrderProvider);
+    final filters = ref.watch(localFiltersProvider);
+    final protoFilter = ref.watch(protocolFilterProvider);
+    final accTypeFilter = ref.watch(accountTypeFilterProvider);
+    final activeAcc = ref.watch(accountsProvider).activeAccount;
+    final followedTags = ref.watch(followedTagsProvider).asData?.value ?? const <String>[];
+
+    final visibleStatuses = _statuses.where((s) {
+      if (!_matchesProtocolAndType(s, protoFilter, accTypeFilter)) return false;
+      for (final rule in filters) {
+        if (rule.matches(s)) return false;
+      }
+      return true;
+    }).toList();
+    final hiddenCount = _statuses.length - visibleStatuses.length;
+
+    final supportsSort = widget.spec.kind == 'home' ||
+        widget.spec.kind == 'local' ||
+        widget.spec.kind == 'federated' ||
+        (widget.spec.kind == 'list' && !(widget.spec.param?.startsWith('channel:') ?? false));
+
+    final isHomeFamily = widget.spec.kind == 'home' ||
+        widget.spec.kind == 'personal' ||
+        widget.spec.kind == 'bookmarks';
+    final isTagView = widget.spec.kind == 'tag' && (widget.spec.param?.isNotEmpty ?? false);
+    final isFollowingTag = isTagView &&
+        followedTags.any((t) => t.toLowerCase() == widget.spec.param!.toLowerCase());
+
+    return Column(
+      children: [
+        // Modern Frio-inspired Top Stream Bar with 1-Click Tabs!
+        Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.isDeckColumn ? 12 : 18,
+            vertical: widget.isDeckColumn ? 8 : 11,
+          ),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color,
+            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      isTagView ? Icons.tag_rounded : Icons.dynamic_feed_rounded,
+                      color: cs.primary,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.spec.title,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isTagView)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          final client = ref.read(apiClientProvider);
+                          if (client == null) return;
+                          if (isFollowingTag) {
+                            await client.unfollowTag(widget.spec.param!);
+                          } else {
+                            await client.followTag(widget.spec.param!);
+                          }
+                          ref.invalidate(followedTagsProvider);
+                        },
+                        icon: Icon(
+                          isFollowingTag ? Icons.check_rounded : Icons.add_rounded,
+                          size: 16,
+                        ),
+                        label: Text(isFollowingTag ? 'Gefolgt' : 'Hashtag folgen'),
+                      ),
+                    ),
+                  if (_showingCacheOnly)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 6),
+                      child: Tooltip(
+                        message: 'Offline-Cache wird angezeigt',
+                        child: Icon(Icons.offline_bolt_outlined, size: 18),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Aktualisieren',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _loading ? null : _refreshFromServer,
+                    icon: _loading
+                        ? const SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 20),
+                  ),
+                  if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
+                    IconButton(
+                      tooltip: 'Spalte entfernen',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: widget.onRemoveDeckColumn,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
+                ],
+              ),
+
+              // Frio-style 1-Click Stream & Sort Tabs!
+              if (!widget.isDeckColumn && (isHomeFamily || supportsSort)) ...[
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      if (isHomeFamily && widget.onSwitchStream != null) ...[
+                        _StreamTabPill(
+                          label: 'Aktivität',
+                          icon: Icons.forum_outlined,
+                          selected:
+                              widget.spec.kind == 'home' && order == TimelineOrder.commented,
+                          onTap: () async {
+                            await ref
+                                .read(timelineOrderProvider.notifier)
+                                .setOrder(TimelineOrder.commented);
+                            if (widget.spec.kind != 'home') {
+                              widget.onSwitchStream!(
+                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                              );
+                            } else {
+                              _refreshFromServer();
+                            }
+                          },
+                        ),
+                        _StreamTabPill(
+                          label: 'Empfangen',
+                          icon: Icons.move_to_inbox_outlined,
+                          selected:
+                              widget.spec.kind == 'home' && order == TimelineOrder.received,
+                          onTap: () async {
+                            await ref
+                                .read(timelineOrderProvider.notifier)
+                                .setOrder(TimelineOrder.received);
+                            if (widget.spec.kind != 'home') {
+                              widget.onSwitchStream!(
+                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                              );
+                            } else {
+                              _refreshFromServer();
+                            }
+                          },
+                        ),
+                        _StreamTabPill(
+                          label: 'Erstellt',
+                          icon: Icons.schedule_rounded,
+                          selected:
+                              widget.spec.kind == 'home' && order == TimelineOrder.created,
+                          onTap: () async {
+                            await ref
+                                .read(timelineOrderProvider.notifier)
+                                .setOrder(TimelineOrder.created);
+                            if (widget.spec.kind != 'home') {
+                              widget.onSwitchStream!(
+                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                              );
+                            } else {
+                              _refreshFromServer();
+                            }
+                          },
+                        ),
+                        _StreamTabPill(
+                          label: 'Persönlich',
+                          icon: Icons.alternate_email_rounded,
+                          selected: widget.spec.kind == 'personal',
+                          onTap: () => widget.onSwitchStream!(
+                            const TimelineSpec(kind: 'personal', title: 'Persönlich'),
+                          ),
+                        ),
+                        _StreamTabPill(
+                          label: 'Lesezeichen',
+                          icon: Icons.bookmark_border_rounded,
+                          selected: widget.spec.kind == 'bookmarks',
+                          onTap: () => widget.onSwitchStream!(
+                            const TimelineSpec(kind: 'bookmarks', title: 'Lesezeichen'),
+                          ),
+                        ),
+                      ] else if (supportsSort) ...[
+                        for (final o in const [
+                          TimelineOrder.commented,
+                          TimelineOrder.received,
+                          TimelineOrder.created,
+                        ])
+                          _StreamTabPill(
+                            label: o.label,
+                            selected: order == o,
+                            onTap: () async {
+                              await ref.read(timelineOrderProvider.notifier).setOrder(o);
+                              _refreshFromServer();
+                            },
+                          ),
+                      ],
+                      if (supportsSort) ...[
+                        const SizedBox(width: 6),
+                        FilterChip(
+                          label: const Text('Medien', style: TextStyle(fontSize: 11.5)),
+                          selected: _onlyMedia,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) {
+                            setState(() => _onlyMedia = v);
+                            _refreshFromServer();
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                        FilterChip(
+                          label: const Text('Threads', style: TextStyle(fontSize: 11.5)),
+                          selected: _excludeReplies,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) {
+                            setState(() => _excludeReplies = v);
+                            _refreshFromServer();
+                          },
+                        ),
+                      ],
+                      if (protoFilter != 'all' || accTypeFilter != 'all' || hiddenCount > 0) ...[
+                        const SizedBox(width: 6),
+                        InputChip(
+                          avatar: const Icon(Icons.filter_alt_rounded, size: 14),
+                          label: Text(
+                            [
+                              if (protoFilter != 'all') 'Protokoll: $protoFilter',
+                              if (accTypeFilter != 'all') 'Typ: $accTypeFilter',
+                              if (hiddenCount > 0) '$hiddenCount ausgeblendet',
+                            ].join(' • '),
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onDeleted: (protoFilter != 'all' || accTypeFilter != 'all')
+                              ? () {
+                                  ref.read(protocolFilterProvider.notifier).set('all');
+                                  ref.read(accountTypeFilterProvider.notifier).set('all');
+                                }
+                              : null,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (_error != null)
+          MaterialBanner(
+            backgroundColor: cs.errorContainer,
+            content: Text(_error!, style: TextStyle(color: cs.onErrorContainer)),
+            actions: [
+              TextButton(onPressed: _refreshFromServer, child: const Text('Erneut versuchen')),
+            ],
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _refreshFromServer,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: widget.isDeckColumn ? double.infinity : 840),
+                child: visibleStatuses.isEmpty && !_loading
+                    ? ListView(
+                        children: [
+                          const SizedBox(height: 80),
+                          Icon(Icons.inbox_outlined, size: 48, color: cs.onSurfaceVariant),
+                          const SizedBox(height: 12),
+                          Center(
+                            child: Text(
+                              hiddenCount > 0
+                                  ? 'Alle $hiddenCount Beiträge durch aktive Filter ausgeblendet.'
+                                  : 'Keine Beiträge in diesem Stream.',
+                              style: TextStyle(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.only(top: 10, bottom: 90),
+                        itemCount: visibleStatuses.length + (_loadingMore ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (index >= visibleStatuses.length) {
+                            return const Padding(
+                              padding: EdgeInsets.all(20),
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+                          final status = visibleStatuses[index];
+                          final display = status.displayStatus;
+                          final isOwn =
+                              activeAcc != null && display.account.id == activeAcc.accountId;
+
+                          return StatusCard(
+                            status: status,
+                            isCompact: widget.isDeckColumn,
+                            isSelected: widget.selectedStatusId == display.id,
+                            onTap: () => widget.onSelectStatus(display),
+                            onReply: () async {
+                              final posted = await showComposerDialog(context, replyTo: display);
+                              if (posted != null) _refreshFromServer();
+                            },
+                            onQuote: () async {
+                              final posted =
+                                  await showComposerDialog(context, quoteStatus: display);
+                              if (posted != null) _refreshFromServer();
+                            },
+                            onToggleFavourite: () => _toggleFavourite(status),
+                            onToggleDislike: () => _toggleDislike(status),
+                            onToggleReblog: () => _toggleReblog(status),
+                            onToggleBookmark: () => _toggleBookmark(status),
+                            onTogglePin: isOwn ? () => _togglePin(status) : null,
+                            onToggleMute: () => _toggleMute(status),
+                            onShowReactions: () => _showReactionsDialog(display),
+                            onEdit: isOwn
+                                ? () async {
+                                    final edited = await showComposerDialog(
+                                      context,
+                                      editStatus: display,
+                                    );
+                                    if (edited != null) _replaceStatusInList(edited);
+                                  }
+                                : null,
+                            onHashtagTap: widget.onOpenHashtag,
+                            onAccountTap: _handleAccountTap,
+                            onDelete: isOwn ? () => _deleteStatus(status) : null,
+                          );
+                        },
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StreamTabPill extends StatelessWidget {
+  const _StreamTabPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? cs.primary.withValues(alpha: 0.16) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? cs.primary : cs.outlineVariant.withValues(alpha: 0.55),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 14, color: selected ? cs.primary : cs.onSurfaceVariant),
+                const SizedBox(width: 5),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? cs.primary : cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

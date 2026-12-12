@@ -1,0 +1,1470 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/theme.dart';
+import '../../core/models/friendica_models.dart';
+import '../../core/state/app_providers.dart';
+import '../../core/xmpp/xmpp_models.dart';
+import '../../core/xmpp/xmpp_provider.dart';
+import '../auth/login_screen.dart';
+import '../composer/composer_dialog.dart';
+import '../modules/contacts_circles_view.dart';
+import '../modules/events_view.dart';
+import '../modules/messages_view.dart';
+import '../modules/notifications_view.dart';
+import '../modules/photos_view.dart';
+import '../modules/search_filters_view.dart';
+import '../profile/profile_view.dart';
+import '../settings/settings_center_view.dart';
+import '../thread/thread_view.dart';
+import '../timeline/timeline_view.dart';
+import '../xmpp/xmpp_chat_panel.dart';
+import 'command_palette.dart';
+
+enum _Section {
+  timeline,
+  notifications,
+  messages,
+  events,
+  photos,
+  contacts,
+  search,
+  profile,
+  settings,
+}
+
+class HomeShell extends ConsumerStatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  ConsumerState<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<HomeShell> {
+  _Section _section = _Section.timeline;
+  TimelineSpec _activeStream = const TimelineSpec(kind: 'home', title: 'Netzwerk');
+
+  void _openStream(TimelineSpec spec) {
+    setState(() {
+      _section = _Section.timeline;
+      _activeStream = spec;
+    });
+  }
+
+  void _openHashtag(String tag) {
+    final clean = tag.replaceFirst('#', '');
+    _openStream(TimelineSpec(kind: 'tag', title: '#$clean', param: clean));
+  }
+
+  void _selectStatus(FriendicaStatus status, bool hasSplitPane) {
+    if (hasSplitPane) {
+      ref.read(selectedThreadProvider.notifier).select(status);
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            body: SafeArea(
+              child: ThreadView(
+                rootStatus: status,
+                showCloseButton: true,
+                onClose: () => Navigator.of(context).pop(),
+                onOpenHashtag: (tag) {
+                  Navigator.of(context).pop();
+                  _openHashtag(tag);
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openComposer() async {
+    await showComposerDialog(context);
+  }
+
+  void _openCommandPalette(bool isDesktop, bool hasSplitPane) {
+    final lists = ref.read(listsProvider).asData?.value ?? const <FriendicaList>[];
+    final followedTags = ref.read(followedTagsProvider).asData?.value ?? const <String>[];
+    final actions = <PaletteAction>[
+      PaletteAction(
+        title: 'Neuer Beitrag',
+        subtitle: 'Composer mit Titel, BBCode, 4-Wege-ACL & Medien öffnen',
+        icon: Icons.edit_rounded,
+        badge: 'Strg+N',
+        onRun: _openComposer,
+      ),
+      PaletteAction(
+        title: 'XMPP Chat ein-/ausblenden',
+        subtitle: 'Direktes Chat-Seitenpanel öffnen oder schließen',
+        icon: Icons.chat_rounded,
+        badge: 'Strg+M',
+        onRun: () => ref.read(xmppProvider.notifier).togglePanel(),
+      ),
+      if (isDesktop)
+        PaletteAction(
+          title: 'Multi-Spalten Deck-Modus umschalten',
+          subtitle: 'Mehrere Friendica-Streams nebeneinander anzeigen',
+          icon: Icons.view_column_rounded,
+          badge: 'Strg+D',
+          onRun: () {
+            ref.read(deckModeProvider.notifier).toggle();
+            setState(() => _section = _Section.timeline);
+          },
+        ),
+      PaletteAction(
+        title: 'Netzwerk (Home)',
+        subtitle: 'Persönliche Friendica-Timeline',
+        icon: Icons.dynamic_feed_rounded,
+        onRun: () => _openStream(const TimelineSpec(kind: 'home', title: 'Netzwerk')),
+      ),
+      PaletteAction(
+        title: 'Persönlich',
+        subtitle: 'Erwähnungen und persönliche Interaktionen',
+        icon: Icons.alternate_email_rounded,
+        onRun: () => _openStream(const TimelineSpec(kind: 'personal', title: 'Persönlich')),
+      ),
+      PaletteAction(
+        title: 'Kreise, Kontakte & Geplante Posts',
+        subtitle: 'Kreise verwalten, Verzeichnis & geplante Beiträge',
+        icon: Icons.groups_rounded,
+        onRun: () => setState(() => _section = _Section.contacts),
+      ),
+      PaletteAction(
+        title: 'Kalender & Events',
+        subtitle: 'Monatskalender, Geburtstage & Termine',
+        icon: Icons.calendar_month_rounded,
+        onRun: () => setState(() => _section = _Section.events),
+      ),
+      PaletteAction(
+        title: 'Private Nachrichten',
+        subtitle: 'Gruppierte Direktnachrichten',
+        icon: Icons.forum_rounded,
+        onRun: () => setState(() => _section = _Section.messages),
+      ),
+      PaletteAction(
+        title: 'Fotos & Fotoalben',
+        subtitle: 'Eigene Alben, Uploads & Galerie',
+        icon: Icons.photo_library_rounded,
+        onRun: () => setState(() => _section = _Section.photos),
+      ),
+      PaletteAction(
+        title: 'Mein Profil',
+        subtitle: 'Profilbild, Titelbild, Bio & eigene Beiträge',
+        icon: Icons.account_circle_rounded,
+        onRun: () => setState(() => _section = _Section.profile),
+      ),
+      PaletteAction(
+        title: 'Einstellungen (Server, Addons & App)',
+        subtitle: 'Alle Friendica-Einstellungen (WebView), 2FA, Addons, Blockliste & Design',
+        icon: Icons.tune_rounded,
+        badge: 'Strg+,',
+        onRun: () => setState(() => _section = _Section.settings),
+      ),
+      for (final l in lists)
+        PaletteAction(
+          title: l.title,
+          subtitle: switch (l.kind) {
+            FriendicaListKind.circle => 'Kreis-Stream öffnen',
+            FriendicaListKind.channel => 'Kanal-Stream öffnen',
+            FriendicaListKind.group => 'Forum/Gruppe öffnen',
+          },
+          icon: switch (l.kind) {
+            FriendicaListKind.circle => Icons.donut_large_rounded,
+            FriendicaListKind.channel => Icons.auto_awesome_rounded,
+            FriendicaListKind.group => Icons.forum_outlined,
+          },
+          onRun: () => _openStream(TimelineSpec(kind: 'list', title: l.title, param: l.id)),
+        ),
+      for (final tag in followedTags)
+        PaletteAction(
+          title: '#$tag',
+          subtitle: 'Gefolgter Hashtag',
+          icon: Icons.tag_rounded,
+          onRun: () => _openHashtag(tag),
+        ),
+    ];
+
+    showCommandPalette(
+      context,
+      actions: actions,
+      onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+    );
+  }
+
+  Future<void> _addDeckColumnDialog() async {
+    final lists = ref.read(listsProvider).asData?.value ?? const <FriendicaList>[];
+    final choices = <TimelineSpec>[
+      const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+      const TimelineSpec(kind: 'personal', title: 'Persönlich'),
+      const TimelineSpec(kind: 'local', title: 'Lokale Community'),
+      const TimelineSpec(kind: 'federated', title: 'Globales Fediverse'),
+      const TimelineSpec(kind: 'bookmarks', title: 'Lesezeichen'),
+      for (final l in lists) TimelineSpec(kind: 'list', title: l.title, param: l.id),
+    ];
+
+    final picked = await showDialog<TimelineSpec>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Deck-Spalte hinzufügen'),
+        content: SizedBox(
+          width: 380,
+          height: 420,
+          child: ListView.builder(
+            itemCount: choices.length,
+            itemBuilder: (_, i) {
+              final spec = choices[i];
+              return ListTile(
+                dense: true,
+                leading: const Icon(Icons.view_column_outlined),
+                title: Text(spec.title),
+                onTap: () => Navigator.pop(ctx, spec),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (picked != null) {
+      ref.read(deckColumnsProvider.notifier).addColumn(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final isDesktop = width >= 960;
+    final hasSplitPane = width >= 1240;
+    final selectedThread = ref.watch(selectedThreadProvider);
+    final unreadCount = ref.watch(unreadNotificationCountProvider).asData?.value ?? 0;
+    final xmppState = ref.watch(xmppProvider);
+    final deckMode = isDesktop && ref.watch(deckModeProvider);
+
+    void toggleXmppChat() {
+      if (isDesktop) {
+        ref.read(xmppProvider.notifier).togglePanel();
+      } else {
+        showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (ctx) => SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.85,
+            child: XmppChatPanel(onClose: () => Navigator.of(ctx).pop()),
+          ),
+        );
+      }
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): _openComposer,
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+            _openCommandPalette(isDesktop, hasSplitPane),
+        const SingleActivator(LogicalKeyboardKey.keyM, control: true): toggleXmppChat,
+        const SingleActivator(LogicalKeyboardKey.keyD, control: true): () {
+          if (isDesktop) {
+            ref.read(deckModeProvider.notifier).toggle();
+            setState(() => _section = _Section.timeline);
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
+          setState(() => _section = _Section.settings);
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: isDesktop
+              ? null
+              : AppBar(
+                  title: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(7),
+                        child: Image.asset(
+                          'assets/icon/rarounic_logo.png',
+                          width: 24,
+                          height: 24,
+                        ),
+                      ),
+                      const SizedBox(width: 9),
+                      Flexible(
+                        child: Text(
+                          _mobileTitle(),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: 'XMPP Chat einblenden',
+                      icon: Badge(
+                        isLabelVisible: xmppState.totalUnread > 0,
+                        label: Text('${xmppState.totalUnread}'),
+                        child: Icon(
+                          Icons.chat_rounded,
+                          color: xmppState.status == XmppConnectionStatus.connected
+                              ? xmppState.ownPresence.color
+                              : null,
+                        ),
+                      ),
+                      onPressed: toggleXmppChat,
+                    ),
+                    IconButton(
+                      tooltip: 'Schnellstart & Suche',
+                      icon: const Icon(Icons.search_rounded),
+                      onPressed: () => _openCommandPalette(isDesktop, hasSplitPane),
+                    ),
+                    IconButton(
+                      tooltip: 'Neuer Beitrag',
+                      icon: const Icon(Icons.edit_note_rounded),
+                      onPressed: _openComposer,
+                    ),
+                  ],
+                ),
+          drawer: isDesktop
+              ? null
+              : Drawer(
+                  backgroundColor: RarounicTheme.sidebarBg,
+                  child: SafeArea(
+                    child: _buildSidebar(
+                      context,
+                      unreadCount,
+                      isDesktop: false,
+                      hasSplitPane: false,
+                      closeDrawerOnTap: true,
+                    ),
+                  ),
+                ),
+          floatingActionButton: isDesktop
+              ? null
+              : FloatingActionButton(
+                  onPressed: _openComposer,
+                  tooltip: 'Neuer Beitrag',
+                  child: const Icon(Icons.edit_rounded),
+                ),
+          bottomNavigationBar: isDesktop
+              ? null
+              : NavigationBar(
+                  selectedIndex: _mobileNavIndex(),
+                  onDestinationSelected: (idx) {
+                    setState(() {
+                      switch (idx) {
+                        case 0:
+                          _section = _Section.timeline;
+                          break;
+                        case 1:
+                          _section = _Section.notifications;
+                          break;
+                        case 2:
+                          _section = _Section.messages;
+                          break;
+                        case 3:
+                          _section = _Section.events;
+                          break;
+                        case 4:
+                          _section = _Section.photos;
+                          break;
+                      }
+                    });
+                  },
+                  destinations: [
+                    const NavigationDestination(
+                      icon: Icon(Icons.dynamic_feed_outlined),
+                      selectedIcon: Icon(Icons.dynamic_feed),
+                      label: 'Stream',
+                    ),
+                    NavigationDestination(
+                      icon: Badge(
+                        isLabelVisible: unreadCount > 0,
+                        label: Text('$unreadCount'),
+                        child: const Icon(Icons.notifications_outlined),
+                      ),
+                      label: 'Hinweise',
+                    ),
+                    const NavigationDestination(
+                      icon: Icon(Icons.mail_outline),
+                      label: 'DMs',
+                    ),
+                    const NavigationDestination(
+                      icon: Icon(Icons.calendar_month_outlined),
+                      label: 'Events',
+                    ),
+                    const NavigationDestination(
+                      icon: Icon(Icons.photo_library_outlined),
+                      label: 'Fotos',
+                    ),
+                  ],
+                ),
+          body: Row(
+            children: [
+              if (isDesktop)
+                SizedBox(
+                  width: 282,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      color: RarounicTheme.sidebarBg,
+                      border: Border(
+                        right: BorderSide(color: RarounicTheme.sidebarBorder),
+                      ),
+                    ),
+                    child: _buildSidebar(
+                      context,
+                      unreadCount,
+                      isDesktop: true,
+                      hasSplitPane: hasSplitPane,
+                    ),
+                  ),
+                ),
+              Expanded(
+                flex: 3,
+                child: _section == _Section.timeline && deckMode
+                    ? _buildDeckView(hasSplitPane, selectedThread)
+                    : _buildMainContent(hasSplitPane, selectedThread),
+              ),
+              if (hasSplitPane && selectedThread != null) ...[
+                const VerticalDivider(width: 1),
+                Expanded(
+                  flex: 2,
+                  child: ThreadView(
+                    rootStatus: selectedThread,
+                    showCloseButton: true,
+                    onClose: () => ref.read(selectedThreadProvider.notifier).select(null),
+                    onOpenHashtag: _openHashtag,
+                  ),
+                ),
+              ],
+              if (isDesktop && xmppState.isPanelOpen) ...[
+                const VerticalDivider(width: 1),
+                SizedBox(
+                  width: 380,
+                  child: XmppChatPanel(
+                    onClose: () => ref.read(xmppProvider.notifier).setPanelOpen(false),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeckView(bool hasSplitPane, FriendicaStatus? selectedThread) {
+    final cs = Theme.of(context).colorScheme;
+    final columns = ref.watch(deckColumnsProvider);
+
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color,
+            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.view_column_rounded, color: cs.primary, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'Deck-Modus (${columns.length} Live-Spalten)',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const Spacer(),
+              FilledButton.tonalIcon(
+                onPressed: _addDeckColumnDialog,
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: const Text('Spalte hinzufügen'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () => ref.read(deckModeProvider.notifier).set(false),
+                icon: const Icon(Icons.fullscreen_exit_rounded, size: 17),
+                label: const Text('Fokus-Ansicht'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(10),
+            itemCount: columns.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, idx) {
+              final spec = columns[idx];
+              return Container(
+                width: 430,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                ),
+                child: TimelineView(
+                  spec: spec,
+                  isDeckColumn: true,
+                  selectedStatusId: selectedThread?.id,
+                  onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+                  onOpenHashtag: _openHashtag,
+                  onRemoveDeckColumn: columns.length > 1
+                      ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
+                      : null,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _mobileTitle() => switch (_section) {
+        _Section.timeline => _activeStream.title,
+        _Section.notifications => 'Benachrichtigungen',
+        _Section.messages => 'Private Nachrichten',
+        _Section.events => 'Kalender & Events',
+        _Section.photos => 'Fotoalben',
+        _Section.contacts => 'Kreise & Kontakte',
+        _Section.search => 'Suche & Filter',
+        _Section.profile => 'Mein Profil',
+        _Section.settings => 'Einstellungen',
+      };
+
+  int _mobileNavIndex() => switch (_section) {
+        _Section.timeline => 0,
+        _Section.notifications => 1,
+        _Section.messages => 2,
+        _Section.events => 3,
+        _Section.photos => 4,
+        _ => 0,
+      };
+
+  Widget _buildMainContent(bool hasSplitPane, FriendicaStatus? selectedThread) {
+    return switch (_section) {
+      _Section.timeline => TimelineView(
+          spec: _activeStream,
+          selectedStatusId: selectedThread?.id,
+          onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+          onOpenHashtag: _openHashtag,
+          onSwitchStream: _openStream,
+        ),
+      _Section.notifications => NotificationsView(
+          onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+        ),
+      _Section.messages => const MessagesView(),
+      _Section.events => const EventsView(),
+      _Section.photos => PhotosView(
+          onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+        ),
+      _Section.contacts => ContactsCirclesView(
+          onOpenCircleStream: (c) => _openStream(
+            TimelineSpec(kind: 'list', title: 'Kreis: ${c.name}', param: c.gid.toString()),
+          ),
+          onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+          onOpenHashtag: _openHashtag,
+        ),
+      _Section.search => SearchFiltersView(
+          onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+          onOpenHashtag: _openHashtag,
+        ),
+      _Section.profile => ProfileView(
+          onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+        ),
+      _Section.settings => const SettingsCenterView(),
+    };
+  }
+
+  Widget _buildSidebar(
+    BuildContext context,
+    int unreadCount, {
+    required bool isDesktop,
+    required bool hasSplitPane,
+    bool closeDrawerOnTap = false,
+  }) {
+    final accState = ref.watch(accountsProvider);
+    final active = accState.activeAccount;
+    final listsAsync = ref.watch(listsProvider);
+    final followedTags = ref.watch(followedTagsProvider).asData?.value ?? const <String>[];
+    final themeMode = ref.watch(themeModeProvider);
+    final accent = ref.watch(appAccentProvider);
+    final xmppState = ref.watch(xmppProvider);
+    final protoFilter = ref.watch(protocolFilterProvider);
+    final accTypeFilter = ref.watch(accountTypeFilterProvider);
+    final deckMode = ref.watch(deckModeProvider);
+
+    void maybeClose() {
+      if (closeDrawerOnTap && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    }
+
+    return Column(
+      children: [
+        // Rarounic Brand Header
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 4),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  'assets/icon/rarounic_logo.png',
+                  width: 26,
+                  height: 26,
+                ),
+              ),
+              const SizedBox(width: 9),
+              const Text(
+                'Rarounic',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15.5,
+                  letterSpacing: 0.2,
+                  color: RarounicTheme.sidebarText,
+                ),
+              ),
+              const Spacer(),
+              if (active != null && active.friendicaVersion.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: RarounicTheme.sidebarSurface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: RarounicTheme.sidebarBorder),
+                  ),
+                  child: Text(
+                    active.friendicaVersion,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: RarounicTheme.sidebarMuted,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        // Account Profile Card
+        if (active != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Material(
+              color: _section == _Section.profile
+                  ? accent.primary.withValues(alpha: 0.18)
+                  : RarounicTheme.sidebarSurface,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  setState(() => _section = _Section.profile);
+                  maybeClose();
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: _section == _Section.profile
+                          ? accent.primary
+                          : RarounicTheme.sidebarBorder,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(colors: [accent.primary, accent.secondary]),
+                        ),
+                        child: CircleAvatar(
+                          radius: 19,
+                          backgroundColor: RarounicTheme.sidebarBg,
+                          backgroundImage: active.avatarUrl.isNotEmpty
+                              ? CachedNetworkImageProvider(active.avatarUrl)
+                              : null,
+                          child: active.avatarUrl.isEmpty
+                              ? const Icon(Icons.person, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              active.displayName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                color: RarounicTheme.sidebarText,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              active.fullHandle,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: RarounicTheme.sidebarMuted,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Konten',
+                        icon: const Icon(Icons.more_vert,
+                            size: 18, color: RarounicTheme.sidebarMuted),
+                        onSelected: (val) async {
+                          if (val == 'profile') {
+                            setState(() => _section = _Section.profile);
+                            maybeClose();
+                          } else if (val == 'settings') {
+                            setState(() => _section = _Section.settings);
+                            maybeClose();
+                          } else if (val == 'add') {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const LoginScreen(isModal: true)),
+                            );
+                          } else if (val == 'logout') {
+                            await ref.read(accountsProvider.notifier).logoutActive();
+                          } else if (val.startsWith('switch:')) {
+                            await ref
+                                .read(accountsProvider.notifier)
+                                .switchAccount(val.substring(7));
+                            ref.invalidate(listsProvider);
+                            ref.invalidate(circlesWithMembersProvider);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                              value: 'profile', child: Text('Mein Profil & Profilbild')),
+                          const PopupMenuItem(
+                              value: 'settings', child: Text('Einstellungen (Server & App)')),
+                          for (final a in accState.accounts)
+                            if (a.id != active.id)
+                              PopupMenuItem(
+                                value: 'switch:${a.id}',
+                                child: Text('Wechseln: ${a.fullHandle}'),
+                              ),
+                          const PopupMenuItem(value: 'add', child: Text('Weiteres Konto hinzufügen')),
+                          const PopupMenuDivider(),
+                          const PopupMenuItem(value: 'logout', child: Text('Abmelden')),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // Spotlight Quick Search Button (`Strg+K`) + Gradient Compose CTA
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+          child: Row(
+            children: [
+              Expanded(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: () {
+                      maybeClose();
+                      _openComposer();
+                    },
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [accent.primary, accent.secondary]),
+                        borderRadius: BorderRadius.circular(11),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accent.primary.withValues(alpha: 0.30),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.edit_rounded, size: 17, color: Colors.white),
+                          SizedBox(width: 7),
+                          Text(
+                            'Neuer Beitrag',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: 'Spotlight Schnellstart (Strg+K)',
+                child: Material(
+                  color: RarounicTheme.sidebarSurface,
+                  borderRadius: BorderRadius.circular(11),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: () {
+                      maybeClose();
+                      _openCommandPalette(isDesktop, hasSplitPane);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: RarounicTheme.sidebarBorder),
+                      ),
+                      child: const Icon(Icons.bolt_rounded,
+                          size: 18, color: RarounicTheme.sidebarText),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 4),
+
+        // Scrollable Friendica Navigation Tree
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            children: [
+              const _SidebarSectionLabel('STREAMS'),
+              _DarkNavTile(
+                icon: Icons.dynamic_feed_rounded,
+                label: 'Netzwerk (Home)',
+                accent: accent.primary,
+                selected: _section == _Section.timeline &&
+                    !deckMode &&
+                    (_activeStream.kind == 'home' ||
+                        _activeStream.kind == 'personal' ||
+                        _activeStream.kind == 'bookmarks'),
+                onTap: () {
+                  ref.read(deckModeProvider.notifier).set(false);
+                  _openStream(const TimelineSpec(kind: 'home', title: 'Netzwerk'));
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.home_work_outlined,
+                label: 'Lokale Community',
+                accent: accent.primary,
+                selected: _section == _Section.timeline && !deckMode && _activeStream.kind == 'local',
+                onTap: () {
+                  ref.read(deckModeProvider.notifier).set(false);
+                  _openStream(const TimelineSpec(kind: 'local', title: 'Lokale Community'));
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.public_rounded,
+                label: 'Globales Fediverse',
+                accent: accent.primary,
+                selected:
+                    _section == _Section.timeline && !deckMode && _activeStream.kind == 'federated',
+                onTap: () {
+                  ref.read(deckModeProvider.notifier).set(false);
+                  _openStream(const TimelineSpec(kind: 'federated', title: 'Globales Fediverse'));
+                  maybeClose();
+                },
+              ),
+              if (isDesktop)
+                _DarkNavTile(
+                  icon: Icons.view_column_rounded,
+                  label: 'Deck-Modus (Multi-Spalten)',
+                  accent: accent.primary,
+                  selected: _section == _Section.timeline && deckMode,
+                  onTap: () {
+                    ref.read(deckModeProvider.notifier).toggle();
+                    setState(() => _section = _Section.timeline);
+                  },
+                ),
+
+              const SizedBox(height: 8),
+              const _SidebarSectionLabel('FRIENDICA MODULE'),
+              _DarkNavTile(
+                icon: Icons.notifications_outlined,
+                label: 'Benachrichtigungen',
+                accent: accent.primary,
+                badgeCount: unreadCount,
+                selected: _section == _Section.notifications,
+                onTap: () {
+                  setState(() => _section = _Section.notifications);
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.forum_outlined,
+                label: 'Private Nachrichten',
+                accent: accent.primary,
+                selected: _section == _Section.messages,
+                onTap: () {
+                  setState(() => _section = _Section.messages);
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.chat_rounded,
+                label: xmppState.status == XmppConnectionStatus.connected
+                    ? 'XMPP Chat (Online)'
+                    : 'XMPP Chat einblenden',
+                accent: xmppState.status == XmppConnectionStatus.connected
+                    ? xmppState.ownPresence.color
+                    : accent.primary,
+                badgeCount: xmppState.totalUnread,
+                selected: xmppState.isPanelOpen,
+                onTap: () {
+                  if (closeDrawerOnTap && Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (ctx) => SizedBox(
+                        height: MediaQuery.of(ctx).size.height * 0.85,
+                        child: XmppChatPanel(onClose: () => Navigator.of(ctx).pop()),
+                      ),
+                    );
+                  } else {
+                    ref.read(xmppProvider.notifier).togglePanel();
+                  }
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.calendar_month_outlined,
+                label: 'Kalender & Events',
+                accent: accent.primary,
+                selected: _section == _Section.events,
+                onTap: () {
+                  setState(() => _section = _Section.events);
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.photo_library_outlined,
+                label: 'Fotos & Fotoalben',
+                accent: accent.primary,
+                selected: _section == _Section.photos,
+                onTap: () {
+                  setState(() => _section = _Section.photos);
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.groups_rounded,
+                label: 'Kreise, Kontakte & Geplant',
+                accent: accent.primary,
+                selected: _section == _Section.contacts,
+                onTap: () {
+                  setState(() => _section = _Section.contacts);
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.search_rounded,
+                label: 'Suche, Filter & Entwürfe',
+                accent: accent.primary,
+                selected: _section == _Section.search,
+                onTap: () {
+                  setState(() => _section = _Section.search);
+                  maybeClose();
+                },
+              ),
+              _DarkNavTile(
+                icon: Icons.tune_rounded,
+                label: 'Einstellungen (Server & App)',
+                accent: accent.primary,
+                selected: _section == _Section.settings,
+                onTap: () {
+                  setState(() => _section = _Section.settings);
+                  maybeClose();
+                },
+              ),
+
+              const SizedBox(height: 8),
+              const _SidebarSectionLabel('KREISE, FOREN & KANÄLE'),
+
+              listsAsync.when(
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+                error: (_, _) => const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('Listen nicht ladbar',
+                      style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+                ),
+                data: (lists) {
+                  final circles = lists.where((l) => l.kind == FriendicaListKind.circle).toList();
+                  final channels = lists.where((l) => l.kind == FriendicaListKind.channel).toList();
+                  final groups = lists.where((l) => l.kind == FriendicaListKind.group).toList();
+
+                  return Column(
+                    children: [
+                      if (circles.isNotEmpty)
+                        _DarkCollapsibleSection(
+                          title: 'Kreise (${circles.length})',
+                          icon: Icons.donut_large_rounded,
+                          accent: accent.primary,
+                          initiallyExpanded: true,
+                          trailingAction: IconButton(
+                            tooltip: 'Kreise bearbeiten',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.edit_outlined,
+                                size: 15, color: RarounicTheme.sidebarMuted),
+                            onPressed: () {
+                              setState(() => _section = _Section.contacts);
+                              maybeClose();
+                            },
+                          ),
+                          items: circles,
+                          activeParam: _section == _Section.timeline && _activeStream.kind == 'list'
+                              ? _activeStream.param
+                              : null,
+                          onSelect: (l) {
+                            ref.read(deckModeProvider.notifier).set(false);
+                            _openStream(
+                              TimelineSpec(kind: 'list', title: 'Kreis: ${l.title}', param: l.id),
+                            );
+                            maybeClose();
+                          },
+                        ),
+                      if (groups.isNotEmpty)
+                        _DarkCollapsibleSection(
+                          title: 'Gruppen & Foren (${groups.length})',
+                          icon: Icons.forum_outlined,
+                          accent: accent.primary,
+                          initiallyExpanded: false,
+                          items: groups,
+                          activeParam: _section == _Section.timeline && _activeStream.kind == 'list'
+                              ? _activeStream.param
+                              : null,
+                          onSelect: (l) {
+                            ref.read(deckModeProvider.notifier).set(false);
+                            _openStream(
+                              TimelineSpec(kind: 'list', title: 'Forum: ${l.title}', param: l.id),
+                            );
+                            maybeClose();
+                          },
+                        ),
+                      if (channels.isNotEmpty)
+                        _DarkCollapsibleSection(
+                          title: 'Kanäle (${channels.length})',
+                          icon: Icons.auto_awesome_rounded,
+                          accent: accent.primary,
+                          initiallyExpanded: false,
+                          items: channels,
+                          activeParam: _section == _Section.timeline && _activeStream.kind == 'list'
+                              ? _activeStream.param
+                              : null,
+                          onSelect: (l) {
+                            ref.read(deckModeProvider.notifier).set(false);
+                            _openStream(
+                              TimelineSpec(kind: 'list', title: 'Kanal: ${l.title}', param: l.id),
+                            );
+                            maybeClose();
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
+
+              // Followed Hashtags Section
+              if (followedTags.isNotEmpty)
+                Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+                    childrenPadding: const EdgeInsets.only(left: 10),
+                    iconColor: accent.primary,
+                    collapsedIconColor: RarounicTheme.sidebarMuted,
+                    dense: true,
+                    leading: Icon(Icons.tag_rounded, size: 17, color: accent.primary),
+                    title: Text(
+                      'Gefolgte Hashtags (${followedTags.length})',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: RarounicTheme.sidebarText,
+                      ),
+                    ),
+                    children: followedTags
+                        .map(
+                          (t) => _DarkNavTile(
+                            icon: Icons.tag_rounded,
+                            label: '#$t',
+                            accent: accent.primary,
+                            selected: _section == _Section.timeline &&
+                                _activeStream.kind == 'tag' &&
+                                _activeStream.param == t,
+                            onTap: () {
+                              _openHashtag(t);
+                              maybeClose();
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+
+              // Native Friendica Protocol Filter (like Frio Web Sidebar!)
+              const SizedBox(height: 6),
+              const _SidebarSectionLabel('FILTER (PROTOKOLLE & TYP)'),
+              Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+                  childrenPadding: const EdgeInsets.only(left: 10),
+                  iconColor: accent.primary,
+                  collapsedIconColor: RarounicTheme.sidebarMuted,
+                  dense: true,
+                  leading: Icon(Icons.hub_outlined, size: 17, color: accent.primary),
+                  title: Text(
+                    protoFilter == 'all' ? 'Protokolle (Alle)' : 'Protokoll: $protoFilter',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: RarounicTheme.sidebarText,
+                    ),
+                  ),
+                  children: [
+                    for (final p in const [
+                      ('all', 'Alle Protokolle', Icons.all_inclusive_rounded),
+                      ('activitypub', 'ActivityPub / Mastodon', Icons.public_rounded),
+                      ('at', 'AT Protokoll (Bluesky)', Icons.cloud_outlined),
+                      ('dfrn', 'DFRN (Friendica)', Icons.hub_rounded),
+                      ('diaspora', 'Diaspora', Icons.star_outline_rounded),
+                      ('mail', 'E-Mail', Icons.mail_outline_rounded),
+                      ('feed', 'RSS / Feeds', Icons.rss_feed_rounded),
+                    ])
+                      _DarkNavTile(
+                        icon: p.$3,
+                        label: p.$2,
+                        accent: accent.primary,
+                        selected: protoFilter == p.$1,
+                        onTap: () {
+                          ref.read(protocolFilterProvider.notifier).set(p.$1);
+                          setState(() => _section = _Section.timeline);
+                          maybeClose();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              Theme(
+                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+                  childrenPadding: const EdgeInsets.only(left: 10),
+                  iconColor: accent.primary,
+                  collapsedIconColor: RarounicTheme.sidebarMuted,
+                  dense: true,
+                  leading: Icon(Icons.category_outlined, size: 17, color: accent.primary),
+                  title: Text(
+                    accTypeFilter == 'all' ? 'Kontenarten (Alle)' : 'Kontenart: $accTypeFilter',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: RarounicTheme.sidebarText,
+                    ),
+                  ),
+                  children: [
+                    for (final t in const [
+                      ('all', 'Alle Kontenarten', Icons.people_outline_rounded),
+                      ('person', 'Personen', Icons.person_outline_rounded),
+                      ('group', 'Gruppen & Foren', Icons.forum_outlined),
+                      ('bot', 'Seiten & Feeds/Bots', Icons.smart_toy_outlined),
+                    ])
+                      _DarkNavTile(
+                        icon: t.$3,
+                        label: t.$2,
+                        accent: accent.primary,
+                        selected: accTypeFilter == t.$1,
+                        onTap: () {
+                          ref.read(accountTypeFilterProvider.notifier).set(t.$1);
+                          setState(() => _section = _Section.timeline);
+                          maybeClose();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Bottom Theme & Accent Quick Bar
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: RarounicTheme.sidebarBorder)),
+          ),
+          child: Row(
+            children: [
+              for (final a in AppAccent.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Tooltip(
+                    message: a.label,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => ref.read(appAccentProvider.notifier).setAccent(a),
+                      child: Container(
+                        width: 17,
+                        height: 17,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: a.primary,
+                          border: Border.all(
+                            color: accent == a ? Colors.white : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              Tooltip(
+                message: themeMode == ThemeMode.dark ? 'Helles Design' : 'Dunkles Design',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    final next = themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+                    ref.read(themeModeProvider.notifier).setTheme(next);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: RarounicTheme.sidebarSurface,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          themeMode == ThemeMode.dark
+                              ? Icons.light_mode_rounded
+                              : Icons.dark_mode_rounded,
+                          size: 14,
+                          color: RarounicTheme.sidebarText,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          themeMode == ThemeMode.dark ? 'Hell' : 'Dunkel',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: RarounicTheme.sidebarText,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SidebarSectionLabel extends StatelessWidget {
+  const _SidebarSectionLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 10,
+          letterSpacing: 1.0,
+          fontWeight: FontWeight.w700,
+          color: RarounicTheme.sidebarMuted,
+        ),
+      ),
+    );
+  }
+}
+
+class _DarkNavTile extends StatelessWidget {
+  const _DarkNavTile({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.selected,
+    required this.onTap,
+    this.badgeCount = 0,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final bool selected;
+  final VoidCallback onTap;
+  final int badgeCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: Material(
+        color: selected ? accent.withValues(alpha: 0.16) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: Colors.white.withValues(alpha: 0.06),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
+            decoration: selected
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: accent.withValues(alpha: 0.35)),
+                  )
+                : null,
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 17,
+                  color: selected ? accent : RarounicTheme.sidebarMuted,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12.8,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected
+                          ? RarounicTheme.sidebarText
+                          : RarounicTheme.sidebarText.withValues(alpha: 0.85),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (badgeCount > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '$badgeCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DarkCollapsibleSection extends StatelessWidget {
+  const _DarkCollapsibleSection({
+    required this.title,
+    required this.icon,
+    required this.accent,
+    required this.items,
+    required this.onSelect,
+    this.activeParam,
+    this.initiallyExpanded = false,
+    this.trailingAction,
+  });
+
+  final String title;
+  final IconData icon;
+  final Color accent;
+  final List<FriendicaList> items;
+  final ValueChanged<FriendicaList> onSelect;
+  final String? activeParam;
+  final bool initiallyExpanded;
+  final Widget? trailingAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: Theme.of(context).copyWith(
+        dividerColor: Colors.transparent,
+        unselectedWidgetColor: RarounicTheme.sidebarMuted,
+      ),
+      child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+        childrenPadding: const EdgeInsets.only(left: 10),
+        iconColor: accent,
+        collapsedIconColor: RarounicTheme.sidebarMuted,
+        dense: true,
+        leading: Icon(icon, size: 17, color: accent),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: RarounicTheme.sidebarText,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            ?trailingAction,
+          ],
+        ),
+        children: items
+            .map(
+              (l) => _DarkNavTile(
+                icon: Icons.tag_rounded,
+                label: l.title,
+                accent: accent,
+                selected: activeParam == l.id,
+                onTap: () => onSelect(l),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+}

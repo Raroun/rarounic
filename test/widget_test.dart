@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rarounic/core/api/link_header_parser.dart';
+import 'package:rarounic/core/auth/secure_token_store.dart';
+import 'package:rarounic/core/models/friendica_models.dart';
+import 'package:rarounic/core/xmpp/xmpp_client.dart';
+import 'package:rarounic/core/xmpp/xmpp_scram.dart';
+
+void main() {
+  group('LinkHeaderPagination', () {
+    test('parses Friendica ISO-8601 UTC timestamp pagination headers', () {
+      const header =
+          '<https://friendica.opensocial.space/api/v1/timelines/home?friendica_order=commented&limit=20&max_id=2026-12-10T21%3A49%3A46.000Z>; rel="next", '
+          '<https://friendica.opensocial.space/api/v1/timelines/home?friendica_order=commented&limit=20&min_id=2026-12-10T22%3A10%3A00.000Z>; rel="prev"';
+      final parsed = LinkHeaderPagination.parse(header);
+      expect(parsed.nextMaxId, '2026-12-10T21:49:46.000Z');
+      expect(parsed.prevMinId, '2026-12-10T22:10:00.000Z');
+    });
+
+    test('parses integer ID pagination headers', () {
+      const header =
+          '<https://example.org/api/v1/timelines/home?max_id=181897841>; rel="next", '
+          '<https://example.org/api/v1/timelines/home?min_id=181899999>; rel="prev"';
+      final parsed = LinkHeaderPagination.parse(header);
+      expect(parsed.nextMaxId, '181897841');
+      expect(parsed.prevMinId, '181899999');
+    });
+  });
+
+  group('FriendicaStatus Title vs Content Warning separation', () {
+    test('does not treat Friendica title copied to spoiler_text as a CW', () {
+      final status = FriendicaStatus.fromJson({
+        'id': '100',
+        'created_at': '2026-12-10T20:00:00.000Z',
+        'spoiler_text': 'Mein Artikel-Titel',
+        'content': '<p>Stripped</p>',
+        'account': {'id': '1', 'username': 'alice', 'acct': 'alice', 'display_name': 'Alice'},
+        'friendica': {
+          'title': 'Mein Artikel-Titel',
+          'content': '<h2>Vollständiges BBCode HTML</h2><p>Inhalt</p>',
+          'dislikes_count': 2,
+          'disliked': true,
+          'platform': 'Friendica',
+        },
+      });
+
+      expect(status.effectiveTitle, 'Mein Artikel-Titel');
+      expect(status.effectiveContentWarning, '');
+      expect(status.richHtml, contains('<h2>Vollständiges BBCode HTML</h2>'));
+      expect(status.friendica?.dislikesCount, 2);
+      expect(status.friendica?.disliked, true);
+    });
+
+    test('preserves genuine Content Warning when distinct from title', () {
+      final status = FriendicaStatus.fromJson({
+        'id': '101',
+        'created_at': '2026-12-10T20:00:00.000Z',
+        'spoiler_text': 'Spoiler: Film-Ende',
+        'content': '<p>Body</p>',
+        'account': {'id': '1', 'username': 'alice', 'acct': 'alice', 'display_name': 'Alice'},
+        'friendica': {
+          'title': 'Filmkritik',
+          'dislikes_count': 0,
+        },
+      });
+
+      expect(status.effectiveTitle, 'Filmkritik');
+      expect(status.effectiveContentWarning, 'Spoiler: Film-Ende');
+    });
+  });
+
+  group('FriendicaList classification', () {
+    test('separates Circles, Channels, and Forums cleanly', () {
+      final circle = FriendicaList.fromJson({'id': '310', 'title': 'Friendica'});
+      final channel = FriendicaList.fromJson({'id': 'channel:foryou', 'title': 'Für Dich'});
+      final forum = FriendicaList.fromJson({'id': 'group:42', 'title': 'Linux Forum'});
+
+      expect(circle.kind, FriendicaListKind.circle);
+      expect(circle.numericCircleId, 310);
+      expect(channel.kind, FriendicaListKind.channel);
+      expect(forum.kind, FriendicaListKind.group);
+    });
+  });
+
+  group('ThreadContext tree builder', () {
+    test('nests replies under their parent comment', () {
+      FriendicaStatus mk(String id, String? parent) => FriendicaStatus.fromJson({
+            'id': id,
+            'in_reply_to_id': parent,
+            'created_at': '2026-12-10T20:00:00.000Z',
+            'content': '<p>$id</p>',
+            'account': {'id': '1', 'username': 'u', 'acct': 'u', 'display_name': 'U'},
+          });
+
+      final ctx = ThreadContext(
+        ancestors: const [],
+        descendants: [mk('2', '1'), mk('3', '2'), mk('4', '1')],
+      );
+      final tree = ctx.buildDescendantTree('1');
+      expect(tree.length, 2);
+      expect(tree.first.status.id, '2');
+      expect(tree.first.children.length, 1);
+      expect(tree.first.children.first.status.id, '3');
+      expect(tree.first.children.first.depth, 1);
+    });
+  });
+
+  group('FriendicaEvent integer/bool compatibility', () {
+    test('parses 0/1 flags from live Friendica 2026.08-rc JSON', () {
+      final ev = FriendicaEvent.fromJson({
+        'id': 355,
+        'name': 'Geburtstag',
+        'start_time': '2026-10-01 00:00:00',
+        'end_time': '0001-01-01 00:00:00',
+        'type': 'birthday',
+        'nofinish': 1,
+        'ignore': 0,
+      });
+      expect(ev.isBirthday, true);
+      expect(ev.noFinish, true);
+      expect(ev.ignored, false);
+      expect(ev.endTime, isNull);
+    });
+  });
+
+  group('SecureTokenStore (Win32 DPAPI on Windows)', () {
+    test('encrypts, persists, decrypts, and deletes secrets', () async {
+      final tmpDir = await Directory.systemTemp.createTemp('rarounic_vault_test_');
+      try {
+        final store = SecureTokenStore(directoryProvider: () async => tmpDir);
+        const secret = 'Bearer super_secret_friendica_oauth_token_2026';
+        await store.write(key: 'k1', value: secret);
+        final rawFile = await File('${tmpDir.path}/rarounic_vault.json').readAsString();
+        expect(rawFile.contains(secret), isFalse);
+        if (Platform.isWindows) {
+          expect(rawFile.contains('dpapi:'), isTrue);
+        }
+        expect(await store.read(key: 'k1'), secret);
+        await store.delete(key: 'k1');
+        expect(await store.read(key: 'k1'), isNull);
+      } finally {
+        await tmpDir.delete(recursive: true);
+      }
+    });
+  });
+
+  group('FriendicaDirectMessage grouping fields', () {
+    test('parses friendica_parent_uri and resolves peerFor correctly', () {
+      final dm = FriendicaDirectMessage.fromJson({
+        'id': 42,
+        'title': 'Treffen am Wochenende',
+        'text': 'Hallo!',
+        'created_at': 'Thu Dec 10 20:00:00 +0000 2026',
+        'sender_id': 3,
+        'sender_screen_name': 'raroun',
+        'recipient_id': 99,
+        'recipient_screen_name': 'alice',
+        'sender': {'id': 3, 'name': 'Raroun', 'screen_name': 'raroun'},
+        'recipient': {'id': 99, 'name': 'Alice', 'screen_name': 'alice'},
+        'friendica_seen': true,
+        'friendica_parent_uri': 'urn:uuid:conv-1234',
+      });
+
+      expect(dm.parentUri, 'urn:uuid:conv-1234');
+      final peer = dm.peerFor('raroun');
+      expect(peer.id, 99);
+      expect(peer.name, 'Alice');
+      expect(peer.screenName, 'alice');
+    });
+  });
+
+  group('XMPP Engine (RFC 6120/5802)', () {
+    test('XmlStanzaFramer reassembles chunked XML stanzas across stream header', () {
+      final framer = XmlStanzaFramer();
+      final s1 = framer.feed(
+        '<?xml version="1.0"?><stream:stream from="example.org" id="1"><stream:fea',
+      );
+      expect(s1, isEmpty);
+
+      final s2 = framer.feed(
+        'tures><starttls xmlns="urn:ietf:params:xml:ns:xmpp-tls"/></stream:features>'
+        '<proceed xmlns="urn:ietf:params:xml:ns:xmpp-tls"/>',
+      );
+      expect(s2.length, 2);
+      expect(s2[0], contains('<stream:features>'));
+      expect(s2[1], contains('<proceed'));
+    });
+
+    test('SCRAM-SHA-1 matches RFC 5802 test vector', () {
+      // Official RFC 5802 Section 5 test vector
+      final scram = XmppScramAuthenticator(
+        username: 'user',
+        password: 'pencil',
+        mechanism: 'SCRAM-SHA-1',
+        clientNonce: 'fyko+d2lbbFgONRv9qkxdawL',
+      );
+      final cFirst = scram.buildClientFirstBase64();
+      expect(cFirst, 'biwsbj11c2VyLHI9ZnlrbytkMmxiYkZnT05Sdjlxa3hkYXdM');
+
+      // server-first: r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,s=QSXCR+Q6sek8bf92,i=4096
+      const sFirstB64 =
+          'cj1meWtvK2QybGJiRmdPTlJ2OXFreGRhd0wzcmZjTkhZSlkxWlZ2V1ZzN2oscz1RU1hDUitRNnNlazhiZjkyLGk9NDA5Ng==';
+      final cFinal = scram.handleServerFirstBase64(sFirstB64);
+      expect(
+        cFinal,
+        'Yz1iaXdzLHI9ZnlrbytkMmxiYkZnT05Sdjlxa3hkYXdMM3JmY05IWUpZMVpWdldWczdqLHA9djBYOHYzQnoyVDBDSkdiSlF5RjBYK0hJNFRzPQ==',
+      );
+      // server-final: v=rmF9pqV8S7suAoZWja4dJRkFsKQ=
+      const sFinalB64 = 'dj1ybUY5cHFWOFM3c3VBb1pXamE0ZEpSa0ZzS1E9';
+      expect(scram.verifyServerFinalBase64(sFinalB64), isTrue);
+    });
+  });
+}

@@ -1,0 +1,436 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models/friendica_models.dart';
+import '../../core/state/app_providers.dart';
+import '../composer/composer_dialog.dart';
+import '../timeline/widgets/status_card.dart';
+
+/// Native Friendica Tree-View Thread Reader with collapsible nested comments,
+/// `show_all` option for muted/blocked replies, and quick inline reply bar.
+class ThreadView extends ConsumerStatefulWidget {
+  const ThreadView({
+    super.key,
+    required this.rootStatus,
+    this.showCloseButton = false,
+    this.onClose,
+    this.onOpenHashtag,
+  });
+
+  final FriendicaStatus rootStatus;
+  final bool showCloseButton;
+  final VoidCallback? onClose;
+  final ValueChanged<String>? onOpenHashtag;
+
+  @override
+  ConsumerState<ThreadView> createState() => _ThreadViewState();
+}
+
+class _ThreadViewState extends ConsumerState<ThreadView> {
+  late FriendicaStatus _focal;
+  ThreadContext? _context;
+  bool _loading = true;
+  bool _showAll = false;
+  bool _sendingReply = false;
+  String? _error;
+
+  FriendicaStatus? _replyTarget;
+  final _quickReplyController = TextEditingController();
+  final Set<String> _collapsedBranches = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _focal = widget.rootStatus.displayStatus;
+    _replyTarget = _focal;
+    _loadThread();
+  }
+
+  @override
+  void didUpdateWidget(covariant ThreadView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.rootStatus.displayStatus.id != widget.rootStatus.displayStatus.id) {
+      _focal = widget.rootStatus.displayStatus;
+      _replyTarget = _focal;
+      _collapsedBranches.clear();
+      _loadThread();
+    }
+  }
+
+  @override
+  void dispose() {
+    _quickReplyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadThread() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final freshStatus = await client.getStatus(_focal.id);
+      final ctx = await client.getStatusContext(_focal.id, showAll: _showAll);
+      if (mounted) {
+        setState(() {
+          _focal = freshStatus;
+          _context = ctx;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _sendQuickReply() async {
+    final text = _quickReplyController.text.trim();
+    final client = ref.read(apiClientProvider);
+    final target = _replyTarget ?? _focal;
+    if (text.isEmpty || client == null) return;
+
+    setState(() => _sendingReply = true);
+    try {
+      await client.publishStatus(
+        body: text,
+        visibility: target.visibility,
+        inReplyToId: target.id,
+      );
+      _quickReplyController.clear();
+      await _loadThread();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _sendingReply = false);
+    }
+  }
+
+  Future<void> _toggleFavourite(FriendicaStatus status) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    try {
+      final updated = await client.toggleFavourite(status.id, favourite: !status.favourited);
+      _replaceStatus(updated);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleDislike(FriendicaStatus status) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    try {
+      final updated =
+          await client.toggleDislike(status.id, dislike: !(status.friendica?.disliked ?? false));
+      _replaceStatus(updated);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleReblog(FriendicaStatus status) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    try {
+      final updated = await client.toggleReblog(status.id, reblog: !status.reblogged);
+      _replaceStatus(updated);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleBookmark(FriendicaStatus status) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    try {
+      final updated = await client.toggleBookmark(status.id, bookmark: !status.bookmarked);
+      _replaceStatus(updated);
+    } catch (_) {}
+  }
+
+  void _replaceStatus(FriendicaStatus updated) {
+    setState(() {
+      if (_focal.id == updated.id) _focal = updated;
+      if (_context != null) {
+        _context = ThreadContext(
+          ancestors: _context!.ancestors.map((s) => s.id == updated.id ? updated : s).toList(),
+          descendants: _context!.descendants.map((s) => s.id == updated.id ? updated : s).toList(),
+          nextCursor: _context!.nextCursor,
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tree = _context?.buildDescendantTree(_focal.id) ?? const <ThreadNode>[];
+
+    return Column(
+      children: [
+        // Thread Header Bar
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: cs.surface,
+            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.account_tree_outlined, size: 19),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Thread (${_context?.descendants.length ?? _focal.repliesCount} Kommentare)',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              FilterChip(
+                label: const Text('Alle zeigen', style: TextStyle(fontSize: 11)),
+                tooltip: 'Auch stummgeschaltete/blockierte Kommentare (show_all=true)',
+                selected: _showAll,
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) {
+                  setState(() => _showAll = v);
+                  _loadThread();
+                },
+              ),
+              IconButton(
+                tooltip: 'Thread aktualisieren',
+                icon: const Icon(Icons.refresh_rounded, size: 19),
+                onPressed: _loadThread,
+              ),
+              if (widget.showCloseButton)
+                IconButton(
+                  tooltip: 'Schließen',
+                  icon: const Icon(Icons.close_rounded, size: 19),
+                  onPressed: widget.onClose,
+                ),
+            ],
+          ),
+        ),
+
+        Expanded(
+          child: _loading && _context == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  children: [
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text('Fehler: $_error', style: TextStyle(color: cs.error)),
+                      ),
+                    if (_context != null && _context!.ancestors.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                        child: Text(
+                          'Vorherige Beiträge',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelMedium
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ),
+                      for (final anc in _context!.ancestors)
+                        StatusCard(
+                          status: anc,
+                          isCompact: true,
+                          onReply: () => setState(() => _replyTarget = anc),
+                          onToggleFavourite: () => _toggleFavourite(anc),
+                          onToggleDislike: () => _toggleDislike(anc),
+                          onToggleReblog: () => _toggleReblog(anc),
+                          onToggleBookmark: () => _toggleBookmark(anc),
+                          onHashtagTap: widget.onOpenHashtag,
+                        ),
+                    ],
+                    // Focal Post
+                    StatusCard(
+                      status: _focal,
+                      isSelected: true,
+                      onReply: () => setState(() => _replyTarget = _focal),
+                      onQuote: () async {
+                        final res = await showComposerDialog(context, quoteStatus: _focal);
+                        if (res != null) _loadThread();
+                      },
+                      onToggleFavourite: () => _toggleFavourite(_focal),
+                      onToggleDislike: () => _toggleDislike(_focal),
+                      onToggleReblog: () => _toggleReblog(_focal),
+                      onToggleBookmark: () => _toggleBookmark(_focal),
+                      onHashtagTap: widget.onOpenHashtag,
+                    ),
+                    if (tree.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                        child: Text(
+                          'Kommentarbaum',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelMedium
+                              ?.copyWith(color: cs.primary, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      for (final node in tree) _buildTreeNode(context, node),
+                    ] else if (!_loading) ...[
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: Text(
+                            'Noch keine Kommentare — starte die Diskussion!',
+                            style: TextStyle(color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+
+        // Quick Inline Reply Bar
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
+            border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7))),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.reply_rounded, size: 14, color: cs.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Antwort an ${(_replyTarget ?? _focal).account.effectiveName}',
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () async {
+                      final res = await showComposerDialog(
+                        context,
+                        replyTo: _replyTarget ?? _focal,
+                        initialText: _quickReplyController.text,
+                      );
+                      if (res != null) {
+                        _quickReplyController.clear();
+                        _loadThread();
+                      }
+                    },
+                    child: const Text('Voll-Editor'),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _quickReplyController,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        hintText: 'Kommentar schreiben (Markdown oder BBCode)…',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Antwort senden',
+                    onPressed: _sendingReply ? null : _sendQuickReply,
+                    icon: _sendingReply
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTreeNode(BuildContext context, ThreadNode node) {
+    final cs = Theme.of(context).colorScheme;
+    final indent = (node.depth.clamp(0, 5)) * 18.0;
+    final isCollapsed = _collapsedBranches.contains(node.status.id);
+
+    return Padding(
+      padding: EdgeInsets.only(left: indent),
+      child: Container(
+        decoration: node.depth > 0
+            ? BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: cs.primary.withValues(alpha: 0.35), width: 2),
+                ),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StatusCard(
+              status: node.status,
+              isCompact: true,
+              isSelected: _replyTarget?.id == node.status.id,
+              onTap: () => setState(() => _replyTarget = node.status),
+              onReply: () => setState(() => _replyTarget = node.status),
+              onQuote: () async {
+                final res = await showComposerDialog(context, quoteStatus: node.status);
+                if (res != null) _loadThread();
+              },
+              onToggleFavourite: () => _toggleFavourite(node.status),
+              onToggleDislike: () => _toggleDislike(node.status),
+              onToggleReblog: () => _toggleReblog(node.status),
+              onToggleBookmark: () => _toggleBookmark(node.status),
+              onHashtagTap: widget.onOpenHashtag,
+            ),
+            if (node.children.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () => setState(() {
+                      if (isCollapsed) {
+                        _collapsedBranches.remove(node.status.id);
+                      } else {
+                        _collapsedBranches.add(node.status.id);
+                      }
+                    }),
+                    icon: Icon(isCollapsed ? Icons.unfold_more : Icons.unfold_less, size: 15),
+                    label: Text(
+                      isCollapsed
+                          ? '${node.children.length} Antworten ausklappen'
+                          : 'Zweig einklappen',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ),
+              ),
+            if (!isCollapsed)
+              for (final child in node.children) _buildTreeNode(context, child),
+          ],
+        ),
+      ),
+    );
+  }
+}

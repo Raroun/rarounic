@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/theme.dart';
+import '../api/friendica_api_client.dart';
+import '../auth/auth_service.dart';
+import '../db/local_database.dart';
+import '../models/friendica_models.dart';
+
+final localDatabaseProvider = Provider<LocalDatabase>((ref) => LocalDatabase());
+final authServiceProvider = Provider<AuthService>((ref) => AuthService());
+
+/// Active & saved accounts state.
+class AccountsState {
+  const AccountsState({
+    this.accounts = const [],
+    this.activeAccount,
+    this.activeAuthHeader,
+    this.initialized = false,
+  });
+
+  final List<AccountSession> accounts;
+  final AccountSession? activeAccount;
+  final String? activeAuthHeader;
+  final bool initialized;
+
+  bool get isLoggedIn => activeAccount != null && activeAuthHeader != null;
+}
+
+class AccountsNotifier extends Notifier<AccountsState> {
+  @override
+  AccountsState build() {
+    Future.microtask(_loadInitial);
+    return const AccountsState();
+  }
+
+  Future<void> _loadInitial() async {
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final accounts = await db.getAccounts();
+    final active = await db.getActiveAccount();
+    String? header;
+    if (active != null) {
+      header = await auth.loadAuthHeader(active.id);
+    }
+    state = AccountsState(
+      accounts: accounts,
+      activeAccount: header != null ? active : null,
+      activeAuthHeader: header,
+      initialized: true,
+    );
+  }
+
+  Future<void> addSession(AuthResult result) async {
+    final db = ref.read(localDatabaseProvider);
+    await db.upsertAccount(result.session, setActive: true);
+    final accounts = await db.getAccounts();
+    state = AccountsState(
+      accounts: accounts,
+      activeAccount: result.session,
+      activeAuthHeader: result.authorizationHeader,
+      initialized: true,
+    );
+  }
+
+  Future<void> switchAccount(String accountId) async {
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    await db.setActiveAccount(accountId);
+    final accounts = await db.getAccounts();
+    final active = accounts.firstWhere((a) => a.id == accountId);
+    final header = await auth.loadAuthHeader(active.id);
+    state = AccountsState(
+      accounts: accounts,
+      activeAccount: header != null ? active : null,
+      activeAuthHeader: header,
+      initialized: true,
+    );
+  }
+
+  Future<void> refreshActiveAccount(FriendicaAccount fresh) async {
+    final current = state.activeAccount;
+    if (current == null) return;
+    final updated = AccountSession(
+      id: current.id,
+      instanceUrl: current.instanceUrl,
+      authType: current.authType,
+      username: fresh.username.isNotEmpty ? fresh.username : current.username,
+      displayName: fresh.effectiveName,
+      acct: fresh.acct.isNotEmpty ? fresh.acct : current.acct,
+      accountId: fresh.id.isNotEmpty ? fresh.id : current.accountId,
+      avatarUrl: fresh.avatar,
+      instanceTitle: current.instanceTitle,
+      friendicaVersion: current.friendicaVersion,
+      friendicaCodename: current.friendicaCodename,
+      maxCharacters: current.maxCharacters,
+    );
+    final db = ref.read(localDatabaseProvider);
+    await db.upsertAccount(updated, setActive: true);
+    final accounts = await db.getAccounts();
+    state = AccountsState(
+      accounts: accounts,
+      activeAccount: updated,
+      activeAuthHeader: state.activeAuthHeader,
+      initialized: true,
+    );
+  }
+
+  Future<void> logoutActive() async {
+    final active = state.activeAccount;
+    if (active == null) return;
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    await db.removeAccount(active.id);
+    await auth.deleteAuthHeader(active.id);
+    await _loadInitial();
+  }
+}
+
+final accountsProvider = NotifierProvider<AccountsNotifier, AccountsState>(AccountsNotifier.new);
+
+final apiClientProvider = Provider<FriendicaApiClient?>((ref) {
+  final acc = ref.watch(accountsProvider);
+  if (!acc.isLoggedIn) return null;
+  return FriendicaApiClient(
+    instanceUrl: acc.activeAccount!.instanceUrl,
+    authorizationHeader: acc.activeAuthHeader,
+  );
+});
+
+/// Theme mode persisted in SQLite.
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() {
+    Future.microtask(_load);
+    return ThemeMode.dark;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref('theme_mode');
+    if (raw == null) return;
+    state = switch (raw) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+  }
+
+  Future<void> setTheme(ThemeMode mode) async {
+    state = mode;
+    await ref.read(localDatabaseProvider).setPref('theme_mode', mode.name);
+  }
+}
+
+final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
+
+/// Accent palette persisted in SQLite.
+class AppAccentNotifier extends Notifier<AppAccent> {
+  @override
+  AppAccent build() {
+    Future.microtask(_load);
+    return AppAccent.frio;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref('app_accent');
+    if (raw != null) state = AppAccent.fromId(raw);
+  }
+
+  Future<void> setAccent(AppAccent accent) async {
+    state = accent;
+    await ref.read(localDatabaseProvider).setPref('app_accent', accent.id);
+  }
+}
+
+final appAccentProvider = NotifierProvider<AppAccentNotifier, AppAccent>(AppAccentNotifier.new);
+
+/// Friendica Protocol Filter (`all`, `dfrn`, `activitypub`, `at`, `diaspora`, `mail`, `feed`).
+class ProtocolFilterNotifier extends Notifier<String> {
+  @override
+  String build() => 'all';
+  void set(String value) => state = value;
+}
+
+final protocolFilterProvider =
+    NotifierProvider<ProtocolFilterNotifier, String>(ProtocolFilterNotifier.new);
+
+/// Friendica Account Type Filter (`all`, `person`, `group`, `bot`).
+class AccountTypeFilterNotifier extends Notifier<String> {
+  @override
+  String build() => 'all';
+  void set(String value) => state = value;
+}
+
+final accountTypeFilterProvider =
+    NotifierProvider<AccountTypeFilterNotifier, String>(AccountTypeFilterNotifier.new);
+
+/// Desktop Multi-Column Deck Mode toggle + column list.
+class DeckModeNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void toggle() => state = !state;
+  void set(bool v) => state = v;
+}
+
+final deckModeProvider = NotifierProvider<DeckModeNotifier, bool>(DeckModeNotifier.new);
+
+class DeckColumnsNotifier extends Notifier<List<TimelineSpec>> {
+  @override
+  List<TimelineSpec> build() => const [
+        TimelineSpec(kind: 'home', title: 'Netzwerk'),
+        TimelineSpec(kind: 'local', title: 'Lokale Community'),
+        TimelineSpec(kind: 'personal', title: 'Persönlich'),
+      ];
+
+  void addColumn(TimelineSpec spec) {
+    if (state.contains(spec)) return;
+    state = [...state, spec];
+  }
+
+  void removeAt(int index) {
+    if (state.length <= 1) return;
+    final copy = List<TimelineSpec>.from(state)..removeAt(index);
+    state = copy;
+  }
+}
+
+final deckColumnsProvider =
+    NotifierProvider<DeckColumnsNotifier, List<TimelineSpec>>(DeckColumnsNotifier.new);
+
+final followedTagsProvider = FutureProvider<List<String>>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  if (client == null) return const [];
+  try {
+    return await client.getFollowedTags();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// Global default Friendica timeline sort order (defaults to native `commented`!).
+class TimelineOrderNotifier extends Notifier<TimelineOrder> {
+  @override
+  TimelineOrder build() {
+    Future.microtask(_load);
+    return TimelineOrder.commented;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref('timeline_order');
+    if (raw != null) {
+      state = TimelineOrder.fromApiValue(raw);
+    }
+  }
+
+  Future<void> setOrder(TimelineOrder order) async {
+    state = order;
+    await ref.read(localDatabaseProvider).setPref('timeline_order', order.apiValue);
+  }
+}
+
+final timelineOrderProvider =
+    NotifierProvider<TimelineOrderNotifier, TimelineOrder>(TimelineOrderNotifier.new);
+
+/// Local client-side filter rules (closing Friendica's missing /api/v2/filters API).
+class LocalFiltersNotifier extends Notifier<List<LocalFilterRule>> {
+  @override
+  List<LocalFilterRule> build() {
+    Future.microtask(_load);
+    return const [];
+  }
+
+  Future<void> _load() async {
+    state = await ref.read(localDatabaseProvider).getLocalFilters();
+  }
+
+  Future<void> addOrUpdate(LocalFilterRule rule) async {
+    await ref.read(localDatabaseProvider).saveLocalFilter(rule);
+    await _load();
+  }
+
+  Future<void> remove(String id) async {
+    await ref.read(localDatabaseProvider).deleteLocalFilter(id);
+    await _load();
+  }
+}
+
+final localFiltersProvider =
+    NotifierProvider<LocalFiltersNotifier, List<LocalFilterRule>>(LocalFiltersNotifier.new);
+
+/// Friendica 4-Way ACL Privacy Presets.
+class PrivacyPresetsNotifier extends Notifier<List<PrivacyPreset>> {
+  @override
+  List<PrivacyPreset> build() {
+    Future.microtask(_load);
+    return const [];
+  }
+
+  Future<void> _load() async {
+    state = await ref.read(localDatabaseProvider).getPrivacyPresets();
+  }
+
+  Future<void> save(PrivacyPreset preset) async {
+    await ref.read(localDatabaseProvider).savePrivacyPreset(preset);
+    await _load();
+  }
+
+  Future<void> remove(String id) async {
+    await ref.read(localDatabaseProvider).deletePrivacyPreset(id);
+    await _load();
+  }
+}
+
+final privacyPresetsProvider =
+    NotifierProvider<PrivacyPresetsNotifier, List<PrivacyPreset>>(PrivacyPresetsNotifier.new);
+
+/// Offline Drafts for the active account.
+class DraftsNotifier extends Notifier<List<PostDraft>> {
+  @override
+  List<PostDraft> build() {
+    final acc = ref.watch(accountsProvider).activeAccount;
+    if (acc != null) {
+      Future.microtask(() => _load(acc.id));
+    }
+    return const [];
+  }
+
+  Future<void> _load(String accountId) async {
+    state = await ref.read(localDatabaseProvider).getDrafts(accountId);
+  }
+
+  Future<void> save(PostDraft draft) async {
+    await ref.read(localDatabaseProvider).saveDraft(draft);
+    await _load(draft.accountId);
+  }
+
+  Future<void> remove(String id) async {
+    final acc = ref.read(accountsProvider).activeAccount;
+    await ref.read(localDatabaseProvider).deleteDraft(id);
+    if (acc != null) await _load(acc.id);
+  }
+}
+
+final draftsProvider = NotifierProvider<DraftsNotifier, List<PostDraft>>(DraftsNotifier.new);
+
+/// Lists from `/api/v1/lists` grouped cleanly into Circles, Channels, and Forums.
+final listsProvider = FutureProvider<List<FriendicaList>>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  if (client == null) return const [];
+  return client.getLists();
+});
+
+/// Full Circles with contacts from `/api/friendica/circle_show`.
+final circlesWithMembersProvider = FutureProvider<List<FriendicaCircle>>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  if (client == null) return const [];
+  return client.getCirclesWithMembers();
+});
+
+/// Unread notification badge count from `/api/v1/notifications?summary=true`.
+final unreadNotificationCountProvider = FutureProvider<int>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  if (client == null) return 0;
+  try {
+    return await client.getUnreadNotificationCount();
+  } catch (_) {
+    return 0;
+  }
+});
+
+/// Selected status for desktop split-pane thread inspector.
+class SelectedThreadNotifier extends Notifier<FriendicaStatus?> {
+  @override
+  FriendicaStatus? build() => null;
+
+  void select(FriendicaStatus? status) => state = status;
+}
+
+final selectedThreadProvider =
+    NotifierProvider<SelectedThreadNotifier, FriendicaStatus?>(SelectedThreadNotifier.new);
+
+/// Describes which timeline stream is currently displayed.
+class TimelineSpec {
+  const TimelineSpec({
+    required this.kind,
+    required this.title,
+    this.param,
+  });
+
+  /// `home` | `local` | `federated` | `list` | `tag` | `bookmarks`
+  final String kind;
+  final String title;
+  final String? param;
+
+  String get cacheKey => '$kind:${param ?? ""}';
+
+  @override
+  bool operator ==(Object other) =>
+      other is TimelineSpec && other.kind == kind && other.param == param;
+
+  @override
+  int get hashCode => Object.hash(kind, param);
+}

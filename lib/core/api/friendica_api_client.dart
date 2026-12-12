@@ -1,0 +1,1130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import '../models/friendica_models.dart';
+import 'link_header_parser.dart';
+
+class FriendicaApiException implements Exception {
+  const FriendicaApiException(this.message, {this.statusCode});
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => statusCode != null ? 'HTTP $statusCode: $message' : message;
+}
+
+/// Unified client accessing ALL THREE Friendica API layers under one auth header:
+/// 1. Mastodon v1/v2 API + Friendica Extensions (`friendica_order`, `friendica.*`)
+/// 2. Native `/api/friendica/*` (Dislikes, Circles, Events, Photoalbums, DMs, Profile)
+/// 3. Legacy `/api/*` (Full 4-way ACL posting, Direct Message threads, Saved Searches)
+class FriendicaApiClient {
+  FriendicaApiClient({
+    required String instanceUrl,
+    String? authorizationHeader,
+    Dio? dio,
+  })  : instanceUrl = normalizeInstanceUrl(instanceUrl),
+        _dio = dio ??
+            Dio(
+              BaseOptions(
+                baseUrl: normalizeInstanceUrl(instanceUrl),
+                connectTimeout: const Duration(seconds: 20),
+                receiveTimeout: const Duration(seconds: 30),
+                headers: {
+                  'Accept': 'application/json',
+                  'User-Agent': 'Rarounic/1.0 (+https://friendi.ca)',
+                  'Authorization': ?authorizationHeader,
+                },
+              ),
+            );
+
+  final String instanceUrl;
+  final Dio _dio;
+
+  static String normalizeInstanceUrl(String raw) {
+    var url = raw.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    return url;
+  }
+
+  static String buildBasicAuthHeader(String username, String password) {
+    final encoded = base64Encode(utf8.encode('$username:$password'));
+    return 'Basic $encoded';
+  }
+
+  static String buildBearerAuthHeader(String accessToken) => 'Bearer $accessToken';
+
+  // ---------------------------------------------------------------------------
+  // Instance & OAuth2
+  // ---------------------------------------------------------------------------
+
+  Future<FriendicaInstance> getInstanceV2() async {
+    final data = await _getJson('/api/v2/instance');
+    return FriendicaInstance.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Map<String, String>> registerOAuthApp({
+    required String clientName,
+    required String redirectUri,
+    String scopes = 'read write follow push',
+    String website = 'https://friendi.ca',
+  }) async {
+    final data = await _postJson(
+      '/api/v1/apps',
+      data: {
+        'client_name': clientName,
+        'redirect_uris': redirectUri,
+        'scopes': scopes,
+        'website': website,
+      },
+    ) as Map<String, dynamic>;
+    return {
+      'client_id': data['client_id']?.toString() ?? '',
+      'client_secret': data['client_secret']?.toString() ?? '',
+    };
+  }
+
+  Future<String> exchangeOAuthCode({
+    required String clientId,
+    required String clientSecret,
+    required String redirectUri,
+    required String code,
+    String scopes = 'read write follow push',
+  }) async {
+    final data = await _postJson(
+      '/oauth/token',
+      data: {
+        'client_id': clientId,
+        'client_secret': clientSecret,
+        'redirect_uri': redirectUri,
+        'grant_type': 'authorization_code',
+        'code': code,
+        'scope': scopes,
+      },
+    ) as Map<String, dynamic>;
+    final token = data['access_token']?.toString() ?? '';
+    if (token.isEmpty) {
+      throw const FriendicaApiException('Server lieferte kein OAuth-Access-Token zurück.');
+    }
+    return token;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Accounts
+  // ---------------------------------------------------------------------------
+
+  Future<FriendicaAccount> verifyCredentials() async {
+    final data = await _getJson('/api/v1/accounts/verify_credentials');
+    return FriendicaAccount.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Updates the user's avatar via `POST /api/account/update_profile_image`
+  /// (uses POST multipart so PHP always populates `$_FILES['image']`).
+  Future<FriendicaAccount> updateProfileImage(File imageFile) async {
+    final form = FormData.fromMap({
+      'image': await MultipartFile.fromFile(
+        imageFile.path,
+        filename: imageFile.uri.pathSegments.last,
+      ),
+    });
+    await _postJson('/api/account/update_profile_image.json', data: form);
+    return verifyCredentials();
+  }
+
+  /// Updates profile display name, bio, privacy flags, and optional header banner.
+  Future<FriendicaAccount> updateCredentials({
+    String? displayName,
+    String? note,
+    bool? locked,
+    bool? discoverable,
+    bool? bot,
+    File? headerFile,
+  }) async {
+    final map = <String, dynamic>{
+      'display_name': ?displayName,
+      'note': ?note,
+      if (locked != null) 'locked': locked ? '1' : '0',
+      if (discoverable != null) 'discoverable': discoverable ? '1' : '0',
+      if (bot != null) 'bot': bot ? '1' : '0',
+      if (headerFile != null)
+        'header': await MultipartFile.fromFile(
+          headerFile.path,
+          filename: headerFile.uri.pathSegments.last,
+        ),
+    };
+    final data = await _patchJson(
+      '/api/v1/accounts/update_credentials',
+      data: headerFile != null ? FormData.fromMap(map) : map,
+    );
+    return FriendicaAccount.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Read-only server posting/reading preferences from `GET /api/v1/preferences`.
+  Future<Map<String, dynamic>> getServerPreferences() async {
+    final data = await _getJson('/api/v1/preferences');
+    return data is Map<String, dynamic> ? data : const {};
+  }
+
+  Future<List<FriendicaAccount>> getBlockedAccounts({int limit = 80}) async {
+    final data = await _getJson('/api/v1/blocks', query: {'limit': limit});
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map(FriendicaAccount.fromJson).toList();
+  }
+
+  Future<List<FriendicaAccount>> getMutedAccounts({int limit = 80}) async {
+    final data = await _getJson('/api/v1/mutes', query: {'limit': limit});
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map(FriendicaAccount.fromJson).toList();
+  }
+
+  Future<Map<String, dynamic>> getFriendicaProfileRaw() async {
+    final data = await _getJson('/api/friendica/profile/show');
+    return data is Map<String, dynamic> ? data : const {};
+  }
+
+  Future<FriendicaAccount> getAccount(String accountId) async {
+    final data = await _getJson('/api/v1/accounts/$accountId');
+    return FriendicaAccount.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<PageResult<FriendicaStatus>> getAccountStatuses(
+    String accountId, {
+    TimelineOrder order = TimelineOrder.commented,
+    String? maxId,
+    int limit = 20,
+    bool onlyMedia = false,
+    bool pinned = false,
+    bool excludeReplies = true,
+  }) {
+    return _fetchStatusTimeline(
+      '/api/v1/accounts/$accountId/statuses',
+      query: {
+        'friendica_order': order.apiValue,
+        'limit': limit,
+        'exclude_replies': excludeReplies,
+        if (onlyMedia) 'only_media': true,
+        if (pinned) 'pinned': true,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> followAccount(String accountId) async {
+    return (await _postJson('/api/v1/accounts/$accountId/follow')) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> unfollowAccount(String accountId) async {
+    return (await _postJson('/api/v1/accounts/$accountId/unfollow')) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> muteAccount(String accountId) async {
+    return (await _postJson('/api/v1/accounts/$accountId/mute')) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> unmuteAccount(String accountId) async {
+    return (await _postJson('/api/v1/accounts/$accountId/unmute')) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> blockAccount(String accountId) async {
+    return (await _postJson('/api/v1/accounts/$accountId/block')) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> unblockAccount(String accountId) async {
+    return (await _postJson('/api/v1/accounts/$accountId/unblock')) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateAccountNote(String accountId, String comment) async {
+    return (await _postJson('/api/v1/accounts/$accountId/note', data: {'comment': comment}))
+        as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getRelationship(String accountId) async {
+    final data = await _getJson('/api/v1/accounts/relationships', query: {'id[]': accountId});
+    if (data is List && data.isNotEmpty && data.first is Map<String, dynamic>) {
+      return data.first as Map<String, dynamic>;
+    }
+    return const {};
+  }
+
+  Future<List<FriendicaList>> getAccountLists(String accountId) async {
+    final data = await _getJson('/api/v1/accounts/$accountId/lists');
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map(FriendicaList.fromJson).toList();
+  }
+
+  Future<List<FriendicaAccount>> getDirectory({int limit = 40, bool local = false}) async {
+    final data = await _getJson('/api/v1/directory', query: {'limit': limit, 'local': local});
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map(FriendicaAccount.fromJson).toList();
+  }
+
+  Future<List<FriendicaAccount>> getSuggestions({int limit = 25}) async {
+    final data = await _getJson('/api/v1/suggestions', query: {'limit': limit});
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map((e) {
+      if (e['account'] is Map<String, dynamic>) {
+        return FriendicaAccount.fromJson(e['account'] as Map<String, dynamic>);
+      }
+      return FriendicaAccount.fromJson(e);
+    }).toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Timelines (Native Friendica Ordering + Timestamp Link-Header Paging!)
+  // ---------------------------------------------------------------------------
+
+  Future<PageResult<FriendicaStatus>> getHomeTimeline({
+    TimelineOrder order = TimelineOrder.commented,
+    String? maxId,
+    String? minId,
+    int limit = 20,
+    bool excludeReplies = true,
+    bool onlyMedia = false,
+    bool local = false,
+    bool remote = false,
+    bool withMuted = false,
+  }) {
+    return _fetchStatusTimeline(
+      '/api/v1/timelines/home',
+      query: {
+        'friendica_order': order.apiValue,
+        'limit': limit,
+        'exclude_replies': excludeReplies,
+        if (onlyMedia) 'only_media': true,
+        if (local) 'local': true,
+        if (remote) 'remote': true,
+        if (withMuted) 'with_muted': true,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+        if (minId != null && minId.isNotEmpty) 'min_id': minId,
+      },
+    );
+  }
+
+  Future<PageResult<FriendicaStatus>> getPublicTimeline({
+    TimelineOrder order = TimelineOrder.commented,
+    bool local = false,
+    bool remote = false,
+    bool onlyMedia = false,
+    bool excludeReplies = true,
+    String? maxId,
+    int limit = 20,
+  }) {
+    return _fetchStatusTimeline(
+      '/api/v1/timelines/public',
+      query: {
+        'friendica_order': order.apiValue,
+        'limit': limit,
+        'exclude_replies': excludeReplies,
+        if (local) 'local': true,
+        if (remote) 'remote': true,
+        if (onlyMedia) 'only_media': true,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+      },
+    );
+  }
+
+  Future<PageResult<FriendicaStatus>> getListTimeline(
+    String listId, {
+    TimelineOrder order = TimelineOrder.commented,
+    bool excludeReplies = true,
+    bool onlyMedia = false,
+    String? maxId,
+    int limit = 20,
+  }) {
+    return _fetchStatusTimeline(
+      '/api/v1/timelines/list/${Uri.encodeComponent(listId)}',
+      query: {
+        'friendica_order': listId.startsWith('channel:') ? TimelineOrder.id.apiValue : order.apiValue,
+        'limit': limit,
+        'exclude_replies': excludeReplies,
+        if (onlyMedia) 'only_media': true,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+      },
+    );
+  }
+
+  Future<PageResult<FriendicaStatus>> getTagTimeline(
+    String hashtag, {
+    String? maxId,
+    int limit = 20,
+    bool local = false,
+  }) {
+    return _fetchStatusTimeline(
+      '/api/v1/timelines/tag/${Uri.encodeComponent(hashtag.replaceFirst('#', ''))}',
+      query: {
+        'limit': limit,
+        if (local) 'local': true,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+      },
+    );
+  }
+
+  Future<PageResult<FriendicaStatus>> getBookmarks({String? maxId, int limit = 20}) {
+    return _fetchStatusTimeline(
+      '/api/v1/bookmarks',
+      query: {
+        'limit': limit,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Threads, Context & Interactions (including Native Friendica Dislikes!)
+  // ---------------------------------------------------------------------------
+
+  Future<FriendicaStatus> getStatus(String id) async {
+    final data = await _getJson('/api/v1/statuses/$id');
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<ThreadContext> getStatusContext(
+    String id, {
+    String? maxId,
+    int limit = 60,
+    bool showAll = false,
+  }) async {
+    final resp = await _getRaw(
+      '/api/v1/statuses/$id/context',
+      query: {
+        'limit': limit,
+        if (showAll) 'show_all': true,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+      },
+    );
+    final data = resp.data as Map<String, dynamic>;
+    final paging = LinkHeaderPagination.parse(resp.headers.value('link'));
+    final ancestors = (data['ancestors'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaStatus.fromJson)
+        .toList();
+    final descendants = (data['descendants'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaStatus.fromJson)
+        .toList();
+    return ThreadContext(
+      ancestors: ancestors,
+      descendants: descendants,
+      nextCursor: paging.nextMaxId,
+    );
+  }
+
+  Future<FriendicaStatus> toggleFavourite(String statusId, {required bool favourite}) async {
+    final action = favourite ? 'favourite' : 'unfavourite';
+    final data = await _postJson('/api/v1/statuses/$statusId/$action');
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Native Friendica Dislike endpoint (`/api/friendica/statuses/:id/dislike|undislike`).
+  Future<FriendicaStatus> toggleDislike(String statusId, {required bool dislike}) async {
+    final action = dislike ? 'dislike' : 'undislike';
+    final data = await _postJson('/api/friendica/statuses/$statusId/$action');
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<FriendicaStatus> toggleReblog(String statusId, {required bool reblog}) async {
+    final action = reblog ? 'reblog' : 'unreblog';
+    final data = await _postJson('/api/v1/statuses/$statusId/$action');
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<FriendicaStatus> toggleBookmark(String statusId, {required bool bookmark}) async {
+    final action = bookmark ? 'bookmark' : 'unbookmark';
+    final data = await _postJson('/api/v1/statuses/$statusId/$action');
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteStatus(String statusId) async {
+    await _deleteJson('/api/v1/statuses/$statusId');
+  }
+
+  Future<FriendicaStatus> togglePin(String statusId, {required bool pin}) async {
+    final data = await _postJson('/api/v1/statuses/$statusId/${pin ? "pin" : "unpin"}');
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<FriendicaStatus> toggleMuteConversation(String statusId, {required bool mute}) async {
+    final data = await _postJson('/api/v1/statuses/$statusId/${mute ? "mute" : "unmute"}');
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<({String text, String spoilerText})> getStatusSource(String statusId) async {
+    final data = await _getJson('/api/v1/statuses/$statusId/source') as Map<String, dynamic>;
+    return (
+      text: data['text']?.toString() ?? '',
+      spoilerText: data['spoiler_text']?.toString() ?? '',
+    );
+  }
+
+  Future<FriendicaStatus> editStatus({
+    required String statusId,
+    required String body,
+    String title = '',
+    String spoilerText = '',
+    bool sensitive = false,
+  }) async {
+    final data = await _putJson(
+      '/api/v1/statuses/$statusId',
+      data: {
+        'status': body,
+        'spoiler_text': spoilerText,
+        'sensitive': sensitive,
+        'friendica': {'title': title},
+      },
+    );
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<FriendicaAccount>> getFavouritedBy(String statusId) async {
+    final data = await _getJson('/api/v1/statuses/$statusId/favourited_by');
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map(FriendicaAccount.fromJson).toList();
+  }
+
+  Future<List<FriendicaAccount>> getDislikedBy(String statusId) async {
+    final data = await _getJson('/api/friendica/statuses/$statusId/disliked_by');
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map(FriendicaAccount.fromJson).toList();
+  }
+
+  Future<List<FriendicaAccount>> getRebloggedBy(String statusId) async {
+    final data = await _getJson('/api/v1/statuses/$statusId/reblogged_by');
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().map(FriendicaAccount.fromJson).toList();
+  }
+
+  Future<List<String>> getFollowedTags() async {
+    final data = await _getJson('/api/v1/followed_tags');
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map((t) => t['name']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> followTag(String tag) async {
+    await _postJson('/api/v1/tags/${Uri.encodeComponent(tag.replaceFirst('#', ''))}/follow');
+  }
+
+  Future<void> unfollowTag(String tag) async {
+    await _postJson('/api/v1/tags/${Uri.encodeComponent(tag.replaceFirst('#', ''))}/unfollow');
+  }
+
+  Future<List<Map<String, dynamic>>> getScheduledStatuses() async {
+    final data = await _getJson('/api/v1/scheduled_statuses');
+    if (data is! List) return const [];
+    return data.whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<void> deleteScheduledStatus(String id) async {
+    await _deleteJson('/api/v1/scheduled_statuses/$id');
+  }
+
+  /// Personal stream: statuses from notifications of type mention/status (personal interactions).
+  Future<PageResult<FriendicaStatus>> getPersonalTimeline({String? maxId, int limit = 25}) async {
+    final notifs = await getNotifications(limit: limit, includeAll: true, maxId: maxId);
+    final seen = <String>{};
+    final items = <FriendicaStatus>[];
+    for (final n in notifs) {
+      if (n.status != null && seen.add(n.status!.id)) {
+        items.add(n.status!);
+      }
+    }
+    final next = notifs.isNotEmpty ? notifs.last.id : null;
+    return PageResult(items: items, nextCursor: next);
+  }
+
+  /// Native Friendica activity verb (`attendyes`, `attendno`, `attendmaybe`, `unattend*`, etc.).
+  Future<void> sendActivityVerb(String statusId, String verb) async {
+    await _postJson('/api/friendica/activity/$verb', data: {'id': statusId});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Posting & Media (Hybrid Mastodon + Native 4-Way ACL!)
+  // ---------------------------------------------------------------------------
+
+  Future<MediaAttachment> uploadMedia(File file, {String description = ''}) async {
+    final formData = FormData.fromMap({
+      'file': await MultipartFile.fromFile(file.path, filename: file.uri.pathSegments.last),
+      if (description.isNotEmpty) 'description': description,
+    });
+    final data = await _postJson('/api/v1/media', data: formData);
+    return MediaAttachment.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Publishes a status or reply.
+  ///
+  /// - Uses `POST /api/statuses/update` automatically when full 4-way Friendica ACL
+  ///   (multiple circles, specific contacts, or deny lists) is configured.
+  /// - Uses `POST /api/v1/statuses` otherwise, passing explicit `friendica[title]`
+  ///   separately from `spoiler_text`, plus `quote_id` and `scheduled_at`.
+  Future<FriendicaStatus?> publishStatus({
+    required String body,
+    String title = '',
+    String spoilerText = '',
+    String visibility = 'public',
+    bool sensitive = false,
+    String? inReplyToId,
+    String? quoteId,
+    String? scheduledAtIso,
+    List<String> mediaIds = const [],
+    List<int> allowGids = const [],
+    List<int> allowCids = const [],
+    List<int> denyGids = const [],
+    List<int> denyCids = const [],
+  }) async {
+    final needsFourWayAcl =
+        allowCids.isNotEmpty || denyCids.isNotEmpty || denyGids.isNotEmpty || allowGids.length > 1;
+
+    if (needsFourWayAcl && quoteId == null && (scheduledAtIso == null || scheduledAtIso.isEmpty)) {
+      final payload = <String, dynamic>{
+        'status': body,
+        'title': title,
+        'source': 'Rarounic',
+        if (inReplyToId != null && inReplyToId.isNotEmpty) 'in_reply_to_status_id': inReplyToId,
+        if (mediaIds.isNotEmpty) 'media_ids': mediaIds.join(','),
+        'circle_allow': _formatAcl(allowGids),
+        'contact_allow': _formatAcl(allowCids),
+        'circle_deny': _formatAcl(denyGids),
+        'contact_deny': _formatAcl(denyCids),
+      };
+      final data = await _postJson('/api/statuses/update.json', data: payload);
+      if (data is Map<String, dynamic> && data['id'] != null) {
+        return getStatus(data['id'].toString());
+      }
+      return null;
+    }
+
+    final effectiveVisibility =
+        allowGids.length == 1 ? allowGids.first.toString() : visibility;
+
+    final payload = <String, dynamic>{
+      'status': body,
+      'visibility': effectiveVisibility,
+      'sensitive': sensitive,
+      'spoiler_text': spoilerText,
+      // Explicitly pass friendica.title (even empty string) so Friendica never
+      // conflates spoiler_text with title.
+      'friendica': {'title': title},
+      if (inReplyToId != null && inReplyToId.isNotEmpty) 'in_reply_to_id': inReplyToId,
+      if (quoteId != null && quoteId.isNotEmpty) 'quote_id': quoteId,
+      if (scheduledAtIso != null && scheduledAtIso.isNotEmpty) 'scheduled_at': scheduledAtIso,
+      if (mediaIds.isNotEmpty) 'media_ids': mediaIds,
+    };
+
+    final data = await _postJson('/api/v1/statuses', data: payload);
+    if (scheduledAtIso != null && scheduledAtIso.isNotEmpty) {
+      return null; // Returns ScheduledStatus instead of Status
+    }
+    return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  static String _formatAcl(List<int> ids) => ids.map((id) => '<$id>').join();
+
+  // ---------------------------------------------------------------------------
+  // Circles, Channels & Forums
+  // ---------------------------------------------------------------------------
+
+  Future<List<FriendicaList>> getLists() async {
+    final data = await _getJson('/api/v1/lists');
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaList.fromJson)
+        .toList();
+  }
+
+  Future<List<FriendicaCircle>> getCirclesWithMembers() async {
+    final data = await _getJson('/api/friendica/circle_show');
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaCircle.fromJson)
+        .toList();
+  }
+
+  Future<void> createCircle(String name) async {
+    await _postJson('/api/v1/lists', data: {'title': name});
+  }
+
+  Future<void> renameCircle(String circleId, String newName) async {
+    await _putJson('/api/v1/lists/$circleId', data: {'title': newName});
+  }
+
+  Future<void> deleteCircle(String circleId) async {
+    await _deleteJson('/api/v1/lists/$circleId');
+  }
+
+  Future<void> addAccountsToCircle(String circleId, List<String> accountIds) async {
+    await _postJson('/api/v1/lists/$circleId/accounts', data: {'account_ids': accountIds});
+  }
+
+  Future<void> removeAccountsFromCircle(String circleId, List<String> accountIds) async {
+    await _deleteJson('/api/v1/lists/$circleId/accounts', data: {'account_ids': accountIds});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Direct Messages (Native Friendica Private Messages)
+  // ---------------------------------------------------------------------------
+
+  Future<List<FriendicaDirectMessage>> getDirectMessages({int count = 100, int page = 1}) async {
+    final data = await _getJson(
+      '/api/direct_messages/all',
+      query: {'count': count, 'page': page, 'getText': 'plain'},
+    );
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaDirectMessage.fromJson)
+        .toList();
+  }
+
+  Future<List<FriendicaDirectMessage>> getDirectMessageConversation(String parentUri) async {
+    final data = await _getJson(
+      '/api/direct_messages/conversation',
+      query: {'uri': parentUri, 'count': 100, 'getText': 'plain'},
+    );
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaDirectMessage.fromJson)
+        .toList();
+  }
+
+  Future<List<FriendicaDirectMessage>> searchDirectMessages(String query) async {
+    final data = await _getJson(
+      '/api/friendica/direct_messages_search',
+      query: {'searchstring': query, 'getText': 'plain'},
+    );
+    if (data is Map<String, dynamic> && data['search_results'] is List) {
+      return (data['search_results'] as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(FriendicaDirectMessage.fromJson)
+          .toList();
+    }
+    return const [];
+  }
+
+  Future<void> sendDirectMessage({
+    required int recipientUserId,
+    required String text,
+    String title = '',
+    int? replyToId,
+  }) async {
+    await _postJson(
+      '/api/direct_messages/new',
+      data: {
+        'user_id': recipientUserId,
+        'text': text,
+        if (title.isNotEmpty) 'title': title,
+        'replyto': ?replyToId,
+      },
+    );
+  }
+
+  Future<void> markDirectMessageSeen(int messageId) async {
+    await _postJson('/api/friendica/direct_messages_setseen', data: {'id': messageId});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Events & Calendar
+  // ---------------------------------------------------------------------------
+
+  Future<List<FriendicaEvent>> getEvents({int count = 100}) async {
+    final data = await _getJson('/api/friendica/events', query: {'count': count});
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaEvent.fromJson)
+        .toList();
+  }
+
+  Future<void> createEvent({
+    required String name,
+    required DateTime startTime,
+    DateTime? endTime,
+    String desc = '',
+    String place = '',
+    bool publish = true,
+  }) async {
+    await _postJson(
+      '/api/friendica/event_create',
+      data: {
+        'name': name,
+        'start_time': startTime.toUtc().toIso8601String(),
+        if (endTime != null) 'end_time': endTime.toUtc().toIso8601String(),
+        if (desc.isNotEmpty) 'desc': desc,
+        if (place.isNotEmpty) 'place': place,
+        'publish': publish ? 1 : 0,
+      },
+    );
+  }
+
+  Future<void> deleteEvent(int eventId) async {
+    await _postJson('/api/friendica/event_delete', data: {'id': eventId});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Photo Albums
+  // ---------------------------------------------------------------------------
+
+  Future<List<FriendicaPhotoAlbum>> getPhotoAlbums() async {
+    final data = await _getJson('/api/friendica/photoalbums');
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaPhotoAlbum.fromJson)
+        .toList();
+  }
+
+  Future<List<FriendicaPhoto>> getPhotoAlbumPhotos(
+    String albumName, {
+    int limit = 50,
+    int offset = 0,
+    bool latestFirst = true,
+  }) async {
+    final data = await _getJson(
+      '/api/friendica/photoalbum',
+      query: {
+        'album': albumName,
+        'limit': limit,
+        'offset': offset,
+        'latest_first': latestFirst,
+      },
+    );
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaPhoto.fromJson)
+        .toList();
+  }
+
+  /// Uploads a photo into [album] via `POST /api/friendica/photo/create`
+  /// using multipart `$_FILES['media']` as required by Friendica's `Photo\Create.php`.
+  Future<FriendicaPhoto?> uploadPhotoToAlbum({
+    required File file,
+    required String album,
+    String description = '',
+    List<int> allowGids = const [],
+    List<int> denyGids = const [],
+    List<int> allowCids = const [],
+    List<int> denyCids = const [],
+  }) async {
+    final form = FormData.fromMap({
+      'album': album,
+      'media': await MultipartFile.fromFile(
+        file.path,
+        filename: file.uri.pathSegments.last,
+      ),
+      if (description.isNotEmpty) 'desc': description,
+      if (allowGids.isNotEmpty) 'allow_gid': _formatAcl(allowGids),
+      if (denyGids.isNotEmpty) 'deny_gid': _formatAcl(denyGids),
+      if (allowCids.isNotEmpty) 'allow_cid': _formatAcl(allowCids),
+      if (denyCids.isNotEmpty) 'deny_cid': _formatAcl(denyCids),
+    });
+    final data = await _postJson('/api/friendica/photo/create', data: form);
+    if (data is Map<String, dynamic>) {
+      final photoMap = data['photo'] is Map<String, dynamic>
+          ? data['photo'] as Map<String, dynamic>
+          : data;
+      if (photoMap['id'] != null) {
+        return FriendicaPhoto.fromJson(photoMap);
+      }
+    }
+    return null;
+  }
+
+  /// Fetches full photo details including `scales`, ACL fields,
+  /// `friendica_activities` (likes/dislikes), `friendica_comments`, and `rights_mismatch`.
+  Future<FriendicaPhotoDetail?> getPhotoDetail(String photoId) async {
+    final data = await _getJson('/api/friendica/photo', query: {'photo_id': photoId});
+    if (data is! Map<String, dynamic>) return null;
+    final photoMap = data['photo'] is Map<String, dynamic>
+        ? data['photo'] as Map<String, dynamic>
+        : data;
+    if (photoMap['id'] == null) return null;
+
+    final photo = FriendicaPhoto.fromJson(photoMap);
+    final acts = photoMap['friendica_activities'];
+    int likes = 0;
+    int dislikes = 0;
+    if (acts is Map<String, dynamic>) {
+      if (acts['like'] is List) likes = (acts['like'] as List).length;
+      if (acts['dislike'] is List) dislikes = (acts['dislike'] as List).length;
+    }
+
+    final rawComments = photoMap['friendica_comments'];
+    final excerpts = <({String id, String author, String text, String createdAt})>[];
+    if (rawComments is List) {
+      for (final c in rawComments.whereType<Map<String, dynamic>>()) {
+        final user = c['user'] as Map<String, dynamic>? ?? const {};
+        excerpts.add((
+          id: c['id']?.toString() ?? '',
+          author: user['name']?.toString() ?? user['screen_name']?.toString() ?? '',
+          text: c['text']?.toString() ?? '',
+          createdAt: c['created_at']?.toString() ?? '',
+        ));
+      }
+    }
+
+    return FriendicaPhotoDetail(
+      photo: photo,
+      rightsMismatch: photoMap['rights_mismatch'] == true,
+      likesCount: likes,
+      dislikesCount: dislikes,
+      commentsCount: excerpts.length,
+      commentExcerpts: excerpts,
+    );
+  }
+
+  /// Updates photo metadata, moves it to [newAlbum], and/or updates its Friendica ACL.
+  Future<void> updatePhoto({
+    required String photoId,
+    required String album,
+    String? newAlbum,
+    String? description,
+    List<int>? allowGids,
+    List<int>? denyGids,
+    List<int>? allowCids,
+    List<int>? denyCids,
+  }) async {
+    await _postJson(
+      '/api/friendica/photo/update',
+      data: {
+        'photo_id': photoId,
+        'album': album,
+        'album_new': ?newAlbum,
+        'desc': ?description,
+        if (allowGids != null) 'allow_gid': _formatAcl(allowGids),
+        if (denyGids != null) 'deny_gid': _formatAcl(denyGids),
+        if (allowCids != null) 'allow_cid': _formatAcl(allowCids),
+        if (denyCids != null) 'deny_cid': _formatAcl(denyCids),
+      },
+    );
+  }
+
+  /// Downloads raw bytes from [url] using the active session Authorization header.
+  Future<Uint8List> downloadBytes(String url) async {
+    try {
+      final resp = await _dio.get<List<int>>(
+        url,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(resp.data ?? const []);
+    } on DioException catch (e) {
+      throw _wrapDioError(e);
+    }
+  }
+
+  Future<void> deletePhoto(String photoId) async {
+    await _postJson('/api/friendica/photo/delete', data: {'photo_id': photoId});
+  }
+
+  Future<void> renamePhotoAlbum(String album, String newName) async {
+    await _postJson('/api/friendica/photoalbum/update', data: {
+      'album': album,
+      'album_new': newName,
+    });
+  }
+
+  Future<void> deletePhotoAlbum(String album) async {
+    await _postJson('/api/friendica/photoalbum/delete', data: {'album': album});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Notifications & Follow Requests (incl. Friendica `ignore`)
+  // ---------------------------------------------------------------------------
+
+  Future<List<FriendicaNotification>> getNotifications({
+    int limit = 30,
+    bool includeAll = true,
+    String? maxId,
+  }) async {
+    final data = await _getJson(
+      '/api/v1/notifications',
+      query: {
+        'limit': limit,
+        'include_all': includeAll,
+        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+      },
+    );
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaNotification.fromJson)
+        .toList();
+  }
+
+  Future<int> getUnreadNotificationCount() async {
+    final data = await _getJson('/api/v1/notifications', query: {'summary': true});
+    if (data is Map<String, dynamic>) {
+      return (data['count'] as num?)?.toInt() ?? 0;
+    }
+    return 0;
+  }
+
+  Future<void> dismissNotification(String id) async {
+    await _postJson('/api/v1/notifications/$id/dismiss');
+  }
+
+  Future<void> clearNotifications() async {
+    await _postJson('/api/v1/notifications/clear');
+  }
+
+  Future<List<FriendicaAccount>> getFollowRequests() async {
+    final data = await _getJson('/api/v1/follow_requests');
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaAccount.fromJson)
+        .toList();
+  }
+
+  /// [action]: `authorize`, `reject`, or Friendica-native `ignore`.
+  Future<void> handleFollowRequest(String requestId, String action) async {
+    await _postJson('/api/v1/follow_requests/$requestId/$action');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Search, Trends & Read Markers
+  // ---------------------------------------------------------------------------
+
+  Future<({List<FriendicaAccount> accounts, List<FriendicaStatus> statuses, List<String> hashtags})>
+      searchV2(String query, {int limit = 20}) async {
+    final data = await _getJson('/api/v2/search', query: {'q': query, 'limit': limit})
+        as Map<String, dynamic>;
+    final accounts = (data['accounts'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaAccount.fromJson)
+        .toList();
+    final statuses = (data['statuses'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaStatus.fromJson)
+        .toList();
+    final hashtags = (data['hashtags'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map((h) => h['name']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return (accounts: accounts, statuses: statuses, hashtags: hashtags);
+  }
+
+  Future<List<String>> getTrendingTags({bool friendicaLocal = false, int limit = 15}) async {
+    final data = await _getJson(
+      '/api/v1/trends/tags',
+      query: {'limit': limit, if (friendicaLocal) 'friendica_local': true},
+    );
+    if (data is! List) return const [];
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map((t) => t['name']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> saveMarker({required String timeline, required String lastReadId}) async {
+    try {
+      await _postJson(
+        '/api/v1/markers',
+        data: {
+          timeline: {'last_read_id': lastReadId},
+        },
+      );
+    } catch (_) {
+      // Markers require OAuth application token; safely ignore under Basic Auth.
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Low-level HTTP helpers
+  // ---------------------------------------------------------------------------
+
+  Future<PageResult<FriendicaStatus>> _fetchStatusTimeline(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
+    final resp = await _getRaw(path, query: query);
+    final paging = LinkHeaderPagination.parse(resp.headers.value('link'));
+    final list = resp.data is List ? resp.data as List<dynamic> : const <dynamic>[];
+    final items = list
+        .whereType<Map<String, dynamic>>()
+        .map(FriendicaStatus.fromJson)
+        .toList();
+    return PageResult(
+      items: items,
+      nextCursor: paging.nextMaxId,
+      prevCursor: paging.prevMinId,
+    );
+  }
+
+  Future<Response<dynamic>> _getRaw(String path, {Map<String, dynamic>? query}) async {
+    try {
+      return await _dio.get<dynamic>(path, queryParameters: query);
+    } on DioException catch (e) {
+      throw _wrapDioError(e);
+    }
+  }
+
+  Future<dynamic> _getJson(String path, {Map<String, dynamic>? query}) async {
+    final resp = await _getRaw(path, query: query);
+    return resp.data;
+  }
+
+  Future<dynamic> _postJson(String path, {Object? data}) async {
+    try {
+      final resp = await _dio.post<dynamic>(path, data: data);
+      return resp.data;
+    } on DioException catch (e) {
+      throw _wrapDioError(e);
+    }
+  }
+
+  Future<dynamic> _patchJson(String path, {Object? data}) async {
+    try {
+      final resp = await _dio.patch<dynamic>(path, data: data);
+      return resp.data;
+    } on DioException catch (e) {
+      throw _wrapDioError(e);
+    }
+  }
+
+  Future<dynamic> _putJson(String path, {Object? data}) async {
+    try {
+      final resp = await _dio.put<dynamic>(path, data: data);
+      return resp.data;
+    } on DioException catch (e) {
+      throw _wrapDioError(e);
+    }
+  }
+
+  Future<dynamic> _deleteJson(String path, {Object? data}) async {
+    try {
+      final resp = await _dio.delete<dynamic>(path, data: data);
+      return resp.data;
+    } on DioException catch (e) {
+      throw _wrapDioError(e);
+    }
+  }
+
+  FriendicaApiException _wrapDioError(DioException e) {
+    final code = e.response?.statusCode;
+    final body = e.response?.data;
+    String msg = e.message ?? 'Netzwerkfehler';
+    if (body is Map<String, dynamic>) {
+      msg = body['error_description']?.toString() ?? body['error']?.toString() ?? msg;
+    } else if (body is String && body.trim().isNotEmpty && body.length < 300) {
+      msg = body.trim();
+    }
+    return FriendicaApiException(msg, statusCode: code);
+  }
+}

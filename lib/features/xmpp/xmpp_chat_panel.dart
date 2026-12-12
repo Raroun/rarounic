@@ -1,0 +1,946 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/state/app_providers.dart';
+import '../../core/xmpp/xmpp_models.dart';
+import '../../core/xmpp/xmpp_provider.dart';
+
+/// Toggleable XMPP Chat Panel that docks beside the Friendica timeline on Desktop
+/// (or opens as a sheet on Mobile). Supports STARTTLS/TLS, SCRAM-SHA-256/1/PLAIN,
+/// Roster, Presence, 1:1 Chat, MUC Groupchat, Typing Indicators & Delivery Receipts.
+class XmppChatPanel extends ConsumerStatefulWidget {
+  const XmppChatPanel({super.key, required this.onClose});
+  final VoidCallback onClose;
+
+  @override
+  ConsumerState<XmppChatPanel> createState() => _XmppChatPanelState();
+}
+
+class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
+  final _jidCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  final _hostCtrl = TextEditingController();
+  final _portCtrl = TextEditingController(text: '5222');
+  final _msgCtrl = TextEditingController();
+  final _chatScrollCtrl = ScrollController();
+
+  bool _showAdvanced = false;
+  bool _useDirectTls = false;
+  bool _allowSelfSigned = false;
+  bool _obscurePass = true;
+  bool _prefilled = false;
+  Timer? _typingTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_prefillSaved);
+  }
+
+  Future<void> _prefillSaved() async {
+    if (_prefilled) return;
+    _prefilled = true;
+    final xmpp = ref.read(xmppProvider);
+    final acc = ref.read(accountsProvider).activeAccount;
+    if (xmpp.config != null && xmpp.config!.jid.isNotEmpty) {
+      _jidCtrl.text = xmpp.config!.jid;
+      _hostCtrl.text = xmpp.config!.host;
+      _portCtrl.text = xmpp.config!.port.toString();
+      _useDirectTls = xmpp.config!.useDirectTls;
+      _allowSelfSigned = xmpp.config!.allowSelfSigned;
+      final savedPass = await ref.read(xmppProvider.notifier).loadSavedPassword();
+      if (savedPass != null && mounted) {
+        _passCtrl.text = savedPass;
+      }
+    } else if (acc != null) {
+      final host = Uri.tryParse(acc.instanceUrl)?.host ?? '';
+      if (host.isNotEmpty) {
+        _jidCtrl.text = '${acc.username}@$host';
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _typingTimer?.cancel();
+    _jidCtrl.dispose();
+    _passCtrl.dispose();
+    _hostCtrl.dispose();
+    _portCtrl.dispose();
+    _msgCtrl.dispose();
+    _chatScrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_chatScrollCtrl.hasClients) return;
+      _chatScrollCtrl.jumpTo(_chatScrollCtrl.position.maxScrollExtent);
+    });
+  }
+
+  Future<void> _connect() async {
+    final jid = _jidCtrl.text.trim();
+    final pass = _passCtrl.text;
+    if (jid.isEmpty || !jid.contains('@') || pass.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bitte gültige JID (user@server.tld) und Passwort eingeben.')),
+      );
+      return;
+    }
+    final cfg = XmppConfig(
+      jid: jid,
+      host: _hostCtrl.text.trim(),
+      port: int.tryParse(_portCtrl.text.trim()) ?? (_useDirectTls ? 5223 : 5222),
+      useDirectTls: _useDirectTls,
+      allowSelfSigned: _allowSelfSigned,
+    );
+    await ref.read(xmppProvider.notifier).connect(cfg, pass);
+  }
+
+  Future<void> _addContactDialog() async {
+    final jidCtrl = TextEditingController();
+    final nameCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('XMPP-Kontakt hinzufügen'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: jidCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Jabber / XMPP-ID *',
+                  hintText: 'freund@jabber.de',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Anzeigename (optional)',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Hinzufügen')),
+        ],
+      ),
+    );
+    if (ok == true && jidCtrl.text.trim().isNotEmpty) {
+      ref.read(xmppProvider.notifier).addContact(jidCtrl.text.trim(), name: nameCtrl.text.trim());
+    }
+  }
+
+  Future<void> _joinMucDialog() async {
+    final roomCtrl = TextEditingController();
+    final nickCtrl = TextEditingController(
+      text: ref.read(xmppProvider).config?.localPart ?? '',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('XMPP-Gruppenraum (MUC) beitreten'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: roomCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Raum-JID *',
+                  hintText: 'friendica@conference.jabber.de',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nickCtrl,
+                decoration: const InputDecoration(labelText: 'Nickname im Raum'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Beitreten')),
+        ],
+      ),
+    );
+    if (ok == true && roomCtrl.text.trim().isNotEmpty) {
+      ref.read(xmppProvider.notifier).joinMucRoom(
+            roomCtrl.text.trim(),
+            nickname: nickCtrl.text.trim(),
+          );
+    }
+  }
+
+  Future<void> _confirmLeaveMuc(XmppContact muc) async {
+    bool deleteHistory = true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Raum „${muc.displayName}“ verlassen?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Du verlässt den Gruppenraum ${muc.bareJid} (XEP-0045).',
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Lokalen Chatverlauf ebenfalls löschen'),
+                value: deleteHistory,
+                onChanged: (v) => setDialogState(() => deleteHistory = v ?? true),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Verlassen'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      await ref
+          .read(xmppProvider.notifier)
+          .leaveMucRoom(muc.bareJid, deleteHistory: deleteHistory);
+    }
+  }
+
+  Future<void> _confirmRemoveContact(XmppContact contact) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Kontakt „${contact.displayName}“ entfernen?'),
+        content: Text('${contact.bareJid} wird aus deiner XMPP-Kontaktliste (Roster) entfernt.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Entfernen'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await ref.read(xmppProvider.notifier).removeContact(contact.bareJid, deleteHistory: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final xmpp = ref.watch(xmppProvider);
+    final connected = xmpp.status == XmppConnectionStatus.connected;
+
+    // Auto-scroll when messages arrive for active chat
+    ref.listen<XmppState>(xmppProvider, (prev, next) {
+      final prevCount = prev?.messagesByChat[next.activeChatJid]?.length ?? 0;
+      final nextCount = next.messagesByChat[next.activeChatJid]?.length ?? 0;
+      if (next.activeChatJid != null &&
+          (prev?.activeChatJid != next.activeChatJid || nextCount > prevCount)) {
+        _scrollToBottom();
+      }
+    });
+
+    return Container(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Column(
+        children: [
+          // Top Panel Header
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            ),
+            child: Row(
+              children: [
+                if (connected && xmpp.activeChatJid != null)
+                  IconButton(
+                    tooltip: 'Zur Kontaktliste',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                    onPressed: () => ref.read(xmppProvider.notifier).selectChat(null),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(Icons.chat_rounded, color: cs.primary, size: 18),
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        connected && xmpp.activeChatJid != null
+                            ? (xmpp.contacts[xmpp.activeChatJid]?.displayName ??
+                                xmpp.activeChatJid!)
+                            : 'XMPP Chat',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: connected
+                                  ? xmpp.ownPresence.color
+                                  : xmpp.status == XmppConnectionStatus.error
+                                      ? cs.error
+                                      : Colors.grey,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              connected && xmpp.activeChatJid != null
+                                  ? (xmpp.contacts[xmpp.activeChatJid]?.isTyping == true
+                                      ? 'schreibt…'
+                                      : xmpp.activeChatJid!)
+                                  : '${xmpp.status.label}${xmpp.config != null && connected ? " • ${xmpp.config!.bareJid}" : ""}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(color: cs.onSurfaceVariant),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (connected) ...[
+                  if (xmpp.activeChatJid != null &&
+                      xmpp.contacts[xmpp.activeChatJid]?.isMuc == true)
+                    IconButton(
+                      tooltip: 'Gruppenraum (MUC) verlassen',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.exit_to_app_rounded, size: 19, color: cs.error),
+                      onPressed: () {
+                        final muc = xmpp.contacts[xmpp.activeChatJid];
+                        if (muc != null) _confirmLeaveMuc(muc);
+                      },
+                    ),
+                  PopupMenuButton<XmppPresenceState>(
+                    tooltip: 'Status ändern',
+                    icon: Icon(Icons.circle, size: 13, color: xmpp.ownPresence.color),
+                    onSelected: (p) => ref.read(xmppProvider.notifier).setOwnPresence(p),
+                    itemBuilder: (_) => XmppPresenceState.values
+                        .map(
+                          (p) => PopupMenuItem(
+                            value: p,
+                            child: Row(
+                              children: [
+                                Icon(Icons.circle, size: 10, color: p.color),
+                                const SizedBox(width: 8),
+                                Text(p.label),
+                              ],
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'XMPP Aktionen',
+                    icon: const Icon(Icons.more_vert_rounded, size: 19),
+                    onSelected: (val) {
+                      switch (val) {
+                        case 'add':
+                          _addContactDialog();
+                          break;
+                        case 'muc':
+                          _joinMucDialog();
+                          break;
+                        case 'disconnect':
+                          ref.read(xmppProvider.notifier).disconnect();
+                          break;
+                        case 'forget':
+                          ref.read(xmppProvider.notifier).clearSavedCredentials();
+                          break;
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'add', child: Text('Kontakt hinzufügen')),
+                      PopupMenuItem(value: 'muc', child: Text('Gruppenraum (MUC) beitreten')),
+                      PopupMenuDivider(),
+                      PopupMenuItem(value: 'disconnect', child: Text('Verbindung trennen')),
+                      PopupMenuItem(value: 'forget', child: Text('XMPP-Daten löschen')),
+                    ],
+                  ),
+                ],
+                IconButton(
+                  tooltip: 'Chat ausblenden (Strg+M)',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: widget.onClose,
+                ),
+              ],
+            ),
+          ),
+
+          // Body
+          Expanded(
+            child: !connected
+                ? _buildLoginForm(context, xmpp)
+                : xmpp.activeChatJid == null
+                    ? _buildRosterView(context, xmpp)
+                    : _buildChatView(context, xmpp, xmpp.activeChatJid!),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoginForm(BuildContext context, XmppState xmpp) {
+    final cs = Theme.of(context).colorScheme;
+    final busy = xmpp.status == XmppConnectionStatus.connecting ||
+        xmpp.status == XmppConnectionStatus.authenticating;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cs.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.bolt_rounded, color: cs.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Einfach JID & Passwort eingeben – Server & Port werden automatisch per DNS-SRV ermittelt (wie bei Conversations).',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _jidCtrl,
+            decoration: const InputDecoration(
+              labelText: 'XMPP-Adresse (JID)',
+              hintText: 'name@server.tld',
+              prefixIcon: Icon(Icons.alternate_email_rounded),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _passCtrl,
+            obscureText: _obscurePass,
+            decoration: InputDecoration(
+              labelText: 'Passwort',
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              isDense: true,
+              suffixIcon: IconButton(
+                icon: Icon(_obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                onPressed: () => setState(() => _obscurePass = !_obscurePass),
+              ),
+            ),
+            onSubmitted: (_) => _connect(),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+            onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
+            icon: Icon(_showAdvanced ? Icons.expand_less : Icons.expand_more, size: 18),
+            label: const Text('Erweiterte Server-Einstellungen (optional)'),
+          ),
+          if (_showAdvanced) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _hostCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Host (optional)',
+                      hintText: 'Auto / DNS-SRV',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _portCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Port',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _useDirectTls,
+              title: const Text('Direktes TLS (Port 5223 statt STARTTLS)'),
+              onChanged: (v) {
+                setState(() {
+                  _useDirectTls = v ?? false;
+                  if (_useDirectTls && _portCtrl.text == '5222') {
+                    _portCtrl.text = '5223';
+                  } else if (!_useDirectTls && _portCtrl.text == '5223') {
+                    _portCtrl.text = '5222';
+                  }
+                });
+              },
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _allowSelfSigned,
+              title: const Text('Selbstsigniertes Zertifikat akzeptieren'),
+              onChanged: (v) => setState(() => _allowSelfSigned = v ?? false),
+            ),
+          ],
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: busy ? null : _connect,
+            icon: busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.login_rounded, size: 18),
+            label: Text(busy ? xmpp.status.label : 'Mit XMPP verbinden'),
+          ),
+          if (xmpp.error != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: cs.errorContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                xmpp.error!,
+                style: TextStyle(color: cs.onErrorContainer, fontSize: 12.5),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRosterView(BuildContext context, XmppState xmpp) {
+    final cs = Theme.of(context).colorScheme;
+    final contacts = xmpp.sortedContacts;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _addContactDialog,
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 16),
+                  label: const Text('Kontakt'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _joinMucDialog,
+                  icon: const Icon(Icons.groups_outlined, size: 16),
+                  label: const Text('Raum (MUC)'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (xmpp.pendingSubscriptions.isNotEmpty)
+          for (final sub in xmpp.pendingSubscriptions)
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$sub möchte chatten',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref.read(xmppProvider.notifier).acceptSubscription(sub),
+                    child: const Text('OK'),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: () => ref.read(xmppProvider.notifier).dismissSubscription(sub),
+                  ),
+                ],
+              ),
+            ),
+        Expanded(
+          child: contacts.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Noch keine XMPP-Kontakte im Roster.\nFüge oben einen Kontakt hinzu oder tritt einem Gruppenraum bei.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(10),
+                  itemCount: contacts.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (context, idx) {
+                    final c = contacts[idx];
+                    return Material(
+                      color: Theme.of(context).cardTheme.color,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => ref.read(xmppProvider.notifier).selectChat(c.bareJid),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: cs.outlineVariant.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Stack(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 19,
+                                    backgroundColor: cs.primary.withValues(alpha: 0.15),
+                                    child: Icon(
+                                      c.isMuc ? Icons.tag_rounded : Icons.person_rounded,
+                                      size: 19,
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                  Positioned(
+                                    right: 0,
+                                    bottom: 0,
+                                    child: Container(
+                                      width: 11,
+                                      height: 11,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: c.presence.color,
+                                        border: Border.all(
+                                          color: Theme.of(context).cardTheme.color ?? cs.surface,
+                                          width: 2,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      c.displayName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      c.isTyping
+                                          ? 'schreibt…'
+                                          : (c.lastMessage.isNotEmpty
+                                              ? c.lastMessage
+                                              : (c.statusText.isNotEmpty
+                                                  ? c.statusText
+                                                  : c.bareJid)),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: c.isTyping ? cs.primary : cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (c.unreadCount > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: cs.primary,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${c.unreadCount}',
+                                    style: TextStyle(
+                                      color: cs.onPrimary,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              PopupMenuButton<String>(
+                                tooltip: c.isMuc ? 'Raum-Optionen' : 'Kontakt-Optionen',
+                                padding: EdgeInsets.zero,
+                                iconSize: 18,
+                                icon: Icon(Icons.more_vert_rounded,
+                                    size: 18, color: cs.onSurfaceVariant),
+                                onSelected: (val) {
+                                  if (val == 'leave') _confirmLeaveMuc(c);
+                                  if (val == 'clear') {
+                                    ref.read(xmppProvider.notifier).clearChatHistory(c.bareJid);
+                                  }
+                                  if (val == 'remove') _confirmRemoveContact(c);
+                                },
+                                itemBuilder: (_) => [
+                                  if (c.isMuc)
+                                    PopupMenuItem(
+                                      value: 'leave',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.exit_to_app_rounded,
+                                              size: 17, color: cs.error),
+                                          const SizedBox(width: 8),
+                                          Text('Raum verlassen',
+                                              style: TextStyle(color: cs.error)),
+                                        ],
+                                      ),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: 'clear',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.cleaning_services_outlined, size: 17),
+                                        SizedBox(width: 8),
+                                        Text('Verlauf leeren'),
+                                      ],
+                                    ),
+                                  ),
+                                  if (!c.isMuc)
+                                    PopupMenuItem(
+                                      value: 'remove',
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.person_remove_outlined,
+                                              size: 17, color: cs.error),
+                                          const SizedBox(width: 8),
+                                          Text('Kontakt entfernen',
+                                              style: TextStyle(color: cs.error)),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChatView(BuildContext context, XmppState xmpp, String chatJid) {
+    final cs = Theme.of(context).colorScheme;
+    final msgs = xmpp.messagesByChat[chatJid] ?? const <XmppChatMessage>[];
+
+    Future<void> sendNow() async {
+      final text = _msgCtrl.text.trim();
+      if (text.isEmpty) return;
+      _msgCtrl.clear();
+      await ref.read(xmppProvider.notifier).sendMessage(chatJid, text);
+      _scrollToBottom();
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: msgs.isEmpty
+              ? Center(
+                  child: Text(
+                    'Noch keine Nachrichten mit $chatJid.',
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+                  ),
+                )
+              : ListView.builder(
+                  controller: _chatScrollCtrl,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  itemCount: msgs.length,
+                  itemBuilder: (context, idx) {
+                    final m = msgs[idx];
+                    return Align(
+                      alignment: m.isOutgoing ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 290),
+                        margin: const EdgeInsets.symmetric(vertical: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: m.isOutgoing ? cs.primary : Theme.of(context).cardTheme.color,
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(14),
+                            topRight: const Radius.circular(14),
+                            bottomLeft: Radius.circular(m.isOutgoing ? 14 : 4),
+                            bottomRight: Radius.circular(m.isOutgoing ? 4 : 14),
+                          ),
+                          border: m.isOutgoing
+                              ? null
+                              : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (m.isGroupchat && !m.isOutgoing)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 2),
+                                child: Text(
+                                  m.senderName,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: cs.primary,
+                                  ),
+                                ),
+                              ),
+                            SelectableText(
+                              m.body,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: m.isOutgoing ? cs.onPrimary : cs.onSurface,
+                                height: 1.35,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  DateFormat('HH:mm').format(m.timestamp.toLocal()),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: m.isOutgoing
+                                        ? cs.onPrimary.withValues(alpha: 0.75)
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                ),
+                                if (m.isOutgoing && !m.isGroupchat) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    m.delivered ? Icons.done_all_rounded : Icons.done_rounded,
+                                    size: 13,
+                                    color: m.isOutgoing
+                                        ? cs.onPrimary.withValues(alpha: 0.85)
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color,
+            border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _msgCtrl,
+                  minLines: 1,
+                  maxLines: 3,
+                  textInputAction: TextInputAction.send,
+                  onChanged: (v) {
+                    ref.read(xmppProvider.notifier).sendTypingState(chatJid, v.isNotEmpty);
+                    _typingTimer?.cancel();
+                    _typingTimer = Timer(const Duration(seconds: 4), () {
+                      ref.read(xmppProvider.notifier).sendTypingState(chatJid, false);
+                    });
+                  },
+                  onSubmitted: (_) => sendNow(),
+                  decoration: const InputDecoration(
+                    hintText: 'XMPP-Nachricht…',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              IconButton.filled(
+                tooltip: 'Senden',
+                onPressed: sendNow,
+                icon: const Icon(Icons.send_rounded, size: 18),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,988 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../app/theme.dart';
+import '../../../core/models/friendica_models.dart';
+import 'friendica_html_body.dart';
+
+class StatusCard extends StatefulWidget {
+  const StatusCard({
+    super.key,
+    required this.status,
+    this.isSelected = false,
+    this.isCompact = false,
+    this.onTap,
+    this.onReply,
+    this.onQuote,
+    this.onToggleFavourite,
+    this.onToggleDislike,
+    this.onToggleReblog,
+    this.onToggleBookmark,
+    this.onHashtagTap,
+    this.onAccountTap,
+    this.onDelete,
+    this.onEdit,
+    this.onTogglePin,
+    this.onToggleMute,
+    this.onShowReactions,
+  });
+
+  final FriendicaStatus status;
+  final bool isSelected;
+  final bool isCompact;
+  final VoidCallback? onTap;
+  final VoidCallback? onReply;
+  final VoidCallback? onQuote;
+  final VoidCallback? onToggleFavourite;
+  final VoidCallback? onToggleDislike;
+  final VoidCallback? onToggleReblog;
+  final VoidCallback? onToggleBookmark;
+  final ValueChanged<String>? onHashtagTap;
+  final ValueChanged<FriendicaAccount>? onAccountTap;
+  final VoidCallback? onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onTogglePin;
+  final VoidCallback? onToggleMute;
+  final VoidCallback? onShowReactions;
+
+  @override
+  State<StatusCard> createState() => _StatusCardState();
+}
+
+class _StatusCardState extends State<StatusCard> {
+  bool _cwExpanded = false;
+  bool _sensitiveMediaRevealed = false;
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final outer = widget.status;
+    final isBoost = outer.reblog != null;
+    final s = outer.displayStatus;
+    final ext = s.friendica;
+    final hasTrueCw = s.effectiveContentWarning.isNotEmpty;
+    final hasTitle = s.effectiveTitle.isNotEmpty;
+
+    final commentedAfterCreated = ext?.commentedAt != null &&
+        ext!.commentedAt!.difference(s.createdAt).inMinutes.abs() >= 2;
+    final platformColor = RarounicTheme.platformColor(ext?.platform ?? ext?.network);
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: widget.isSelected
+              ? cs.primary.withValues(alpha: 0.10)
+              : Theme.of(context).cardTheme.color,
+          border: Border.all(
+            color: widget.isSelected
+                ? cs.primary
+                : _hovered
+                    ? cs.primary.withValues(alpha: 0.45)
+                    : cs.outlineVariant.withValues(alpha: 0.65),
+            width: widget.isSelected ? 1.8 : 1,
+          ),
+          boxShadow: _hovered
+              ? [
+                  BoxShadow(
+                    color: cs.primary.withValues(alpha: 0.08),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: widget.onTap,
+            child: Container(
+              decoration: commentedAfterCreated
+                  ? BoxDecoration(
+                      border: Border(left: BorderSide(color: cs.primary, width: 3.5)),
+                    )
+                  : null,
+              padding: EdgeInsets.all(widget.isCompact ? 12 : 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Reshare / Boost Banner
+                  if (isBoost) ...[
+                    Row(
+                      children: [
+                        Icon(Icons.repeat_rounded, size: 14, color: cs.primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => widget.onAccountTap?.call(outer.account),
+                            child: Text(
+                              '${outer.account.effectiveName} hat dies geteilt',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelMedium
+                                  ?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+
+                  // Author Header (with Frio-style overlapping dual avatar on reshares + Protocol icon!)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      GestureDetector(
+                        onTap: () => widget.onAccountTap?.call(s.account),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            CircleAvatar(
+                              radius: widget.isCompact ? 18 : 21,
+                              backgroundImage: s.account.avatar.isNotEmpty
+                                  ? CachedNetworkImageProvider(s.account.avatar)
+                                  : null,
+                              child: s.account.avatar.isEmpty ? const Icon(Icons.person) : null,
+                            ),
+                            if (isBoost && outer.account.avatar.isNotEmpty)
+                              Positioned(
+                                right: -4,
+                                bottom: -3,
+                                child: Container(
+                                  padding: const EdgeInsets.all(1.5),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Theme.of(context).cardTheme.color,
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: 9,
+                                    backgroundImage:
+                                        CachedNetworkImageProvider(outer.account.avatar),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: InkWell(
+                                    onTap: () => widget.onAccountTap?.call(s.account),
+                                    child: Text(
+                                      isBoost
+                                          ? '${s.account.effectiveName} via ${outer.account.effectiveName}'
+                                          : s.account.effectiveName,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700, fontSize: 14.5),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                if (s.pinned) ...[
+                                  const SizedBox(width: 5),
+                                  Icon(Icons.push_pin_rounded, size: 14, color: cs.primary),
+                                ],
+                                if (s.account.group) ...[
+                                  const SizedBox(width: 5),
+                                  _SmallBadge(
+                                    icon: Icons.forum_outlined,
+                                    label: 'Forum',
+                                    color: cs.tertiaryContainer,
+                                    textColor: cs.onTertiaryContainer,
+                                  ),
+                                ] else if (s.account.bot) ...[
+                                  const SizedBox(width: 5),
+                                  _SmallBadge(
+                                    icon: Icons.smart_toy_outlined,
+                                    label: 'Feed/Bot',
+                                    color: cs.secondaryContainer,
+                                    textColor: cs.onSecondaryContainer,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '@${s.account.acct} • ${_relativeTime(s.createdAt)}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(color: cs.onSurfaceVariant),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (commentedAfterCreated) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding:
+                                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: cs.primary.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      'Aktiv ${_relativeTime(ext.commentedAt!)}',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: cs.primary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // Protocol & Visibility Badge in top-right (Frio-inspired!)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_visibilityIcon(s.visibility),
+                              size: 14, color: cs.onSurfaceVariant),
+                          if ((ext?.platform ?? ext?.network ?? '').isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message:
+                                  '${ext?.platform ?? ext?.network}${ext?.sitename?.isNotEmpty == true ? " • ${ext!.sitename}" : ""}',
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: platformColor.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      RarounicTheme.platformIcon(
+                                          ext?.platform ?? ext?.network),
+                                      size: 12,
+                                      color: platformColor,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      ext?.platform ?? ext?.network ?? '',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: platformColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+
+              // Native Friendica Post Title (ALWAYS shown as headline, NEVER hidden as CW!)
+              if (hasTitle) ...[
+                const SizedBox(height: 10),
+                Text(
+                  s.effectiveTitle,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ],
+
+              // True Content Warning (collapsed only when genuine CW exists)
+              if (hasTrueCw) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: cs.errorContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 18, color: cs.error),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.effectiveContentWarning,
+                          style: TextStyle(fontWeight: FontWeight.w600, color: cs.onErrorContainer),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() => _cwExpanded = !_cwExpanded),
+                        child: Text(_cwExpanded ? 'Verbergen' : 'Anzeigen'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              if (!hasTrueCw || _cwExpanded) ...[
+                if (s.richHtml.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  FriendicaHtmlBody(
+                    html: s.richHtml,
+                    onHashtagTap: widget.onHashtagTap,
+                  ),
+                ],
+
+                // Media Attachments
+                if (s.mediaAttachments.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _buildMediaSection(context, s),
+                ],
+
+                // Native Quoted Post
+                if (s.quotedStatus != null) ...[
+                  const SizedBox(height: 10),
+                  _QuotedStatusPreview(
+                    quoted: s.quotedStatus!,
+                    onTap: widget.onTap,
+                  ),
+                ],
+
+                // Link Preview Card
+                if (s.card != null && s.mediaAttachments.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  _LinkPreviewCard(card: s.card!),
+                ],
+
+                // Read-Only Poll Display
+                if (s.poll != null) ...[
+                  const SizedBox(height: 10),
+                  _PollDisplay(poll: s.poll!, statusUrl: s.url),
+                ],
+
+                // Clickable Hashtag Pills (Frio style!)
+                if (s.tags.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: s.tags
+                        .take(8)
+                        .map(
+                          (tag) => InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => widget.onHashtagTap?.call(tag),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                    color: cs.outlineVariant.withValues(alpha: 0.6)),
+                              ),
+                              child: Text(
+                                '#$tag',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+              ],
+
+              // Own Post Live Federation Delivery Tracker (`friendica.delivery_data`)
+              // Only show while federation is still in progress; hide once completed.
+              if (ext?.deliveryData != null &&
+                  ext!.deliveryData!.queueCount > 0 &&
+                  !ext.deliveryData!.isComplete) ...[
+                const SizedBox(height: 10),
+                _DeliveryTracker(data: ext.deliveryData!),
+              ],
+
+              const SizedBox(height: 8),
+              // Native Friendica Action Bar (with Dislike!)
+              Row(
+                children: [
+                  _ActionButton(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    count: s.repliesCount,
+                    tooltip: 'Antworten / Thread öffnen',
+                    onPressed: widget.onReply ?? widget.onTap,
+                  ),
+                  _ActionButton(
+                    icon: Icons.repeat_rounded,
+                    count: s.reblogsCount,
+                    active: s.reblogged,
+                    activeColor: Colors.green,
+                    tooltip: 'Teilen (Reshare)',
+                    onPressed: widget.onToggleReblog,
+                  ),
+                  _ActionButton(
+                    icon: Icons.format_quote_rounded,
+                    tooltip: 'Zitieren (Quote-Post)',
+                    onPressed: widget.onQuote,
+                  ),
+                  _ActionButton(
+                    icon: s.favourited ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
+                    count: s.favouritesCount,
+                    active: s.favourited,
+                    activeColor: cs.primary,
+                    tooltip: 'Gefällt mir',
+                    onPressed: widget.onToggleFavourite,
+                  ),
+                  _ActionButton(
+                    icon: (ext?.disliked ?? false)
+                        ? Icons.thumb_down_rounded
+                        : Icons.thumb_down_outlined,
+                    count: ext?.dislikesCount ?? 0,
+                    active: ext?.disliked ?? false,
+                    activeColor: cs.error,
+                    tooltip: 'Gefällt mir nicht (Friendica Dislike)',
+                    onPressed: widget.onToggleDislike,
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    iconSize: 19,
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Lesezeichen',
+                    icon: Icon(
+                      s.bookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      color: s.bookmarked ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    onPressed: widget.onToggleBookmark,
+                  ),
+                  PopupMenuButton<String>(
+                    iconSize: 19,
+                    padding: EdgeInsets.zero,
+                    itemBuilder: (context) => [
+                      if (widget.onShowReactions != null)
+                        const PopupMenuItem(
+                            value: 'reactions', child: Text('Wer hat reagiert / geteilt?')),
+                      if (widget.onEdit != null)
+                        const PopupMenuItem(value: 'edit', child: Text('Beitrag bearbeiten')),
+                      if (widget.onTogglePin != null)
+                        PopupMenuItem(
+                            value: 'pin',
+                            child: Text(s.pinned ? 'Nicht mehr anpinnen' : 'Am Profil anpinnen')),
+                      if (widget.onToggleMute != null)
+                        PopupMenuItem(
+                            value: 'mute',
+                            child: Text(s.muted
+                                ? 'Thread wieder laut stellen'
+                                : 'Thread stummschalten')),
+                      if (s.url != null && s.url!.isNotEmpty)
+                        const PopupMenuItem(value: 'open', child: Text('Im Browser öffnen')),
+                      if (widget.onDelete != null)
+                        const PopupMenuItem(value: 'delete', child: Text('Beitrag löschen')),
+                    ],
+                    onSelected: (value) {
+                      if (value == 'reactions') {
+                        widget.onShowReactions?.call();
+                      } else if (value == 'edit') {
+                        widget.onEdit?.call();
+                      } else if (value == 'pin') {
+                        widget.onTogglePin?.call();
+                      } else if (value == 'mute') {
+                        widget.onToggleMute?.call();
+                      } else if (value == 'open' && s.url != null) {
+                        launchUrl(Uri.parse(s.url!), mode: LaunchMode.externalApplication);
+                      } else if (value == 'delete') {
+                        widget.onDelete?.call();
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    ),
+    );
+  }
+
+  Widget _buildMediaSection(BuildContext context, FriendicaStatus s) {
+    final cs = Theme.of(context).colorScheme;
+    if (s.sensitive && !_sensitiveMediaRevealed) {
+      return OutlinedButton.icon(
+        onPressed: () => setState(() => _sensitiveMediaRevealed = true),
+        icon: const Icon(Icons.visibility_off_outlined),
+        label: Text('Sensible Medien (${s.mediaAttachments.length}) anzeigen'),
+      );
+    }
+
+    final images = s.mediaAttachments.where((m) => m.type == 'image').toList();
+    final others = s.mediaAttachments.where((m) => m.type != 'image').toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (images.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: images.map((img) {
+              final isGif = img.url.toLowerCase().endsWith('.gif');
+              final url = isGif
+                  ? img.url
+                  : (img.previewUrl?.isNotEmpty == true ? img.previewUrl! : img.url);
+              return GestureDetector(
+                onTap: () => _showImageDialog(context, img),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Stack(
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: images.length == 1 ? 360 : 190,
+                          maxWidth: images.length == 1 ? 640 : 280,
+                        ),
+                        child: CachedNetworkImage(
+                          imageUrl: url,
+                          fit: isGif ? BoxFit.contain : BoxFit.cover,
+                          fadeInDuration: Duration.zero,
+                          fadeOutDuration: Duration.zero,
+                          useOldImageOnUrlChange: true,
+                          placeholder: (_, _) => Container(
+                            width: 180,
+                            height: 140,
+                            color: cs.surfaceContainerHighest,
+                            child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                          ),
+                          errorWidget: (_, _, _) => Container(
+                            width: 180,
+                            height: 120,
+                            color: cs.surfaceContainerHighest,
+                            child: const Icon(Icons.broken_image_outlined),
+                          ),
+                        ),
+                      ),
+                      if (img.description != null && img.description!.trim().isNotEmpty)
+                        Positioned(
+                          left: 6,
+                          bottom: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.black87,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'ALT',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        for (final other in others)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: ListTile(
+              dense: true,
+              tileColor: cs.surfaceContainerHighest,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              leading: Icon(
+                other.type == 'audio' ? Icons.audiotrack_outlined : Icons.play_circle_outline,
+              ),
+              title: Text(other.description?.isNotEmpty == true
+                  ? other.description!
+                  : 'Medienanhang (${other.type})'),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => launchUrl(Uri.parse(other.url), mode: LaunchMode.externalApplication),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _showImageDialog(BuildContext context, MediaAttachment img) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: InteractiveViewer(
+                child: CachedNetworkImage(imageUrl: img.url, fit: BoxFit.contain),
+              ),
+            ),
+            if (img.description != null && img.description!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(img.description!, style: Theme.of(ctx).textTheme.bodySmall),
+              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () =>
+                      launchUrl(Uri.parse(img.url), mode: LaunchMode.externalApplication),
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('Original'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Schließen'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static IconData _visibilityIcon(String visibility) => switch (visibility) {
+        'public' => Icons.public,
+        'unlisted' => Icons.lock_open_outlined,
+        'direct' => Icons.mail_outline,
+        _ => Icons.lock_outline,
+      };
+
+  static String _relativeTime(DateTime dt) {
+    final diff = DateTime.now().toUtc().difference(dt.toUtc());
+    if (diff.inSeconds < 60) return 'gerade';
+    if (diff.inMinutes < 60) return 'vor ${diff.inMinutes}m';
+    if (diff.inHours < 24) return 'vor ${diff.inHours}h';
+    if (diff.inDays < 7) return 'vor ${diff.inDays}T';
+    return DateFormat('dd.MM.yy HH:mm').format(dt.toLocal());
+  }
+}
+
+class _SmallBadge extends StatelessWidget {
+  const _SmallBadge({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.textColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(5)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: textColor),
+          const SizedBox(width: 3),
+          Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: textColor)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.icon,
+    required this.tooltip,
+    this.count = 0,
+    this.active = false,
+    this.activeColor,
+    this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final int count;
+  final bool active;
+  final Color? activeColor;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color = active ? (activeColor ?? cs.primary) : cs.onSurfaceVariant;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: color),
+              if (count > 0) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: color,
+                    fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuotedStatusPreview extends StatelessWidget {
+  const _QuotedStatusPreview({required this.quoted, this.onTap});
+  final FriendicaStatus quoted;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.format_quote, size: 14, color: cs.primary),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  '${quoted.account.effectiveName} (@${quoted.account.acct})',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          if (quoted.effectiveTitle.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              quoted.effectiveTitle,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+            ),
+          ],
+          const SizedBox(height: 4),
+          FriendicaHtmlBody(html: quoted.richHtml),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinkPreviewCard extends StatelessWidget {
+  const _LinkPreviewCard({required this.card});
+  final LinkCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => launchUrl(Uri.parse(card.url), mode: LaunchMode.externalApplication),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: cs.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            if (card.image != null && card.image!.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: card.image!,
+                width: 96,
+                height: 84,
+                fit: BoxFit.cover,
+                errorWidget: (_, _, _) => const SizedBox.shrink(),
+              ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (card.providerName.isNotEmpty)
+                      Text(
+                        card.providerName,
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelSmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    Text(
+                      card.title.isNotEmpty ? card.title : card.url,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    if (card.description.isNotEmpty)
+                      Text(
+                        card.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PollDisplay extends StatelessWidget {
+  const _PollDisplay({required this.poll, this.statusUrl});
+  final PollData poll;
+  final String? statusUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final opt in poll.options) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(child: Text(opt.title, style: const TextStyle(fontSize: 13))),
+                      Text(
+                        poll.votesCount > 0
+                            ? '${((opt.votesCount / poll.votesCount) * 100).round()}%'
+                            : '0%',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  LinearProgressIndicator(
+                    value: poll.votesCount > 0 ? opt.votesCount / poll.votesCount : 0,
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text(
+                '${poll.votesCount} Stimmen • ${poll.expired ? "Beendet" : "Aktiv"}',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              const Spacer(),
+              if (!poll.expired && statusUrl != null)
+                TextButton(
+                  onPressed: () =>
+                      launchUrl(Uri.parse(statusUrl!), mode: LaunchMode.externalApplication),
+                  child: const Text('Im Browser abstimmen'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeliveryTracker extends StatelessWidget {
+  const _DeliveryTracker({required this.data});
+  final FriendicaDeliveryData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            data.isComplete ? Icons.cloud_done_outlined : Icons.cloud_sync_outlined,
+            size: 15,
+            color: cs.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Föderation: ${data.queueDone}/${data.queueCount} Server'
+                  '${data.queueFailed > 0 ? " (${data.queueFailed} fehlgeschlagen)" : ""}',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                const SizedBox(height: 3),
+                LinearProgressIndicator(value: data.progress, minHeight: 3),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

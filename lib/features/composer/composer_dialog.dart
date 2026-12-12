@@ -1,0 +1,762 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/models/friendica_models.dart';
+import '../../core/state/app_providers.dart';
+
+Future<FriendicaStatus?> showComposerDialog(
+  BuildContext context, {
+  FriendicaStatus? replyTo,
+  FriendicaStatus? quoteStatus,
+  FriendicaStatus? editStatus,
+  String initialText = '',
+  PostDraft? draft,
+}) {
+  final isWide = MediaQuery.of(context).size.width >= 760;
+  if (isWide) {
+    return showDialog<FriendicaStatus?>(
+      context: context,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 780, maxHeight: 740),
+          child: ComposerSheet(
+            replyTo: replyTo,
+            quoteStatus: quoteStatus,
+            editStatus: editStatus,
+            initialText: initialText,
+            draft: draft,
+          ),
+        ),
+      ),
+    );
+  }
+  return Navigator.of(context).push<FriendicaStatus?>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => Scaffold(
+        body: SafeArea(
+          child: ComposerSheet(
+            replyTo: replyTo,
+            quoteStatus: quoteStatus,
+            editStatus: editStatus,
+            initialText: initialText,
+            draft: draft,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class ComposerSheet extends ConsumerStatefulWidget {
+  const ComposerSheet({
+    super.key,
+    this.replyTo,
+    this.quoteStatus,
+    this.editStatus,
+    this.initialText = '',
+    this.draft,
+  });
+
+  final FriendicaStatus? replyTo;
+  final FriendicaStatus? quoteStatus;
+  final FriendicaStatus? editStatus;
+  final String initialText;
+  final PostDraft? draft;
+
+  @override
+  ConsumerState<ComposerSheet> createState() => _ComposerSheetState();
+}
+
+class _ComposerSheetState extends ConsumerState<ComposerSheet> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _cwCtrl;
+  late final TextEditingController _bodyCtrl;
+
+  String _visibility = 'public';
+  bool _sensitive = false;
+  bool _showCw = false;
+  bool _showAcl = false;
+  bool _posting = false;
+  bool _uploading = false;
+  DateTime? _scheduledAt;
+
+  final List<MediaAttachment> _uploadedMedia = [];
+  final Set<int> _allowGids = {};
+  final Set<int> _allowCids = {};
+  final Set<int> _denyGids = {};
+  final Set<int> _denyCids = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(
+      text: widget.editStatus?.effectiveTitle ?? widget.draft?.title ?? '',
+    );
+    _cwCtrl = TextEditingController(
+      text: widget.editStatus?.effectiveContentWarning ?? widget.draft?.spoilerText ?? '',
+    );
+    _bodyCtrl = TextEditingController(
+      text: widget.editStatus?.plainText ?? widget.draft?.body ?? widget.initialText,
+    );
+    if (widget.editStatus != null) {
+      _visibility = widget.editStatus!.visibility;
+      _sensitive = widget.editStatus!.sensitive;
+      _showCw = widget.editStatus!.effectiveContentWarning.isNotEmpty;
+      Future.microtask(_loadEditSource);
+    } else if (widget.draft != null) {
+      _visibility = widget.draft!.visibility;
+      _showCw = widget.draft!.spoilerText.isNotEmpty;
+      _allowGids.addAll(widget.draft!.allowGids);
+      _allowCids.addAll(widget.draft!.allowCids);
+      _denyGids.addAll(widget.draft!.denyGids);
+      _denyCids.addAll(widget.draft!.denyCids);
+      _showAcl = _allowGids.isNotEmpty ||
+          _allowCids.isNotEmpty ||
+          _denyGids.isNotEmpty ||
+          _denyCids.isNotEmpty;
+    } else if (widget.replyTo != null) {
+      _visibility = widget.replyTo!.visibility;
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _cwCtrl.dispose();
+    _bodyCtrl.dispose();
+    super.dispose();
+  }
+
+  void _wrapSelection(String prefix, String suffix, {String placeholder = 'Text'}) {
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final selected = start == end ? placeholder : text.substring(start, end);
+    final updated = text.replaceRange(start, end, '$prefix$selected$suffix');
+    _bodyCtrl.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + prefix.length + selected.length),
+    );
+  }
+
+  Future<void> _pickAndUploadMedia() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final picked = await FilePicker.pickFiles(
+      type: FileType.media,
+    );
+    if (picked.isEmpty) return;
+
+    setState(() => _uploading = true);
+    try {
+      for (final f in picked) {
+        if (f.path == null) continue;
+        final alt = await _askAltText(f.name);
+        final media = await client.uploadMedia(File(f.path!), description: alt ?? '');
+        if (mounted) setState(() => _uploadedMedia.add(media));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload-Fehler: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<String?> _askAltText(String filename) async {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Alt-Text für $filename'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            hintText: 'Bildbeschreibung für Barrierefreiheit (optional)',
+            border: OutlineInputBorder(),
+          ),
+          maxLines: 2,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Überspringen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _saveDraft() async {
+    final acc = ref.read(accountsProvider).activeAccount;
+    if (acc == null) return;
+    final draft = PostDraft(
+      id: widget.draft?.id ?? 'draft_${DateTime.now().millisecondsSinceEpoch}',
+      accountId: acc.id,
+      title: _titleCtrl.text,
+      spoilerText: _cwCtrl.text,
+      body: _bodyCtrl.text,
+      visibility: _visibility,
+      inReplyToId: widget.replyTo?.id,
+      quoteId: widget.quoteStatus?.id,
+      allowGids: _allowGids.toList(),
+      allowCids: _allowCids.toList(),
+      denyGids: _denyGids.toList(),
+      denyCids: _denyCids.toList(),
+      updatedAt: DateTime.now(),
+    );
+    await ref.read(draftsProvider.notifier).save(draft);
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Entwurf lokal gespeichert.')));
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _saveAclPreset() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Datenschutz-Vorlage speichern'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Name der Vorlage',
+            hintText: 'z. B. Familie ohne Onkel Bob',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    await ref.read(privacyPresetsProvider.notifier).save(
+          PrivacyPreset(
+            id: 'preset_${DateTime.now().millisecondsSinceEpoch}',
+            name: name.trim(),
+            allowGids: _allowGids.toList(),
+            allowCids: _allowCids.toList(),
+            denyGids: _denyGids.toList(),
+            denyCids: _denyCids.toList(),
+          ),
+        );
+  }
+
+  Future<void> _pickSchedule() async {
+    final now = DateTime.now().add(const Duration(minutes: 10));
+    final date = await showDatePicker(
+      context: context,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+      initialDate: _scheduledAt ?? now,
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_scheduledAt ?? now),
+    );
+    if (time == null || !mounted) return;
+    setState(() {
+      _scheduledAt = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    });
+  }
+
+  Future<void> _loadEditSource() async {
+    final edit = widget.editStatus;
+    final client = ref.read(apiClientProvider);
+    if (edit == null || client == null) return;
+    try {
+      final src = await client.getStatusSource(edit.id);
+      if (mounted && src.text.isNotEmpty) {
+        setState(() => _bodyCtrl.text = src.text);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _publish() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    if (_bodyCtrl.text.trim().isEmpty && _uploadedMedia.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Bitte Text eingeben oder Medium anhängen.')));
+      return;
+    }
+
+    setState(() => _posting = true);
+    try {
+      FriendicaStatus? result;
+      if (widget.editStatus != null) {
+        result = await client.editStatus(
+          statusId: widget.editStatus!.id,
+          body: _bodyCtrl.text,
+          title: _titleCtrl.text.trim(),
+          spoilerText: _showCw ? _cwCtrl.text.trim() : '',
+          sensitive: _sensitive,
+        );
+      } else {
+        result = await client.publishStatus(
+          body: _bodyCtrl.text,
+          title: _titleCtrl.text.trim(),
+          spoilerText: _showCw ? _cwCtrl.text.trim() : '',
+          visibility: _visibility,
+          sensitive: _sensitive,
+          inReplyToId: widget.replyTo?.id,
+          quoteId: widget.quoteStatus?.id,
+          scheduledAtIso: _scheduledAt?.toUtc().toIso8601String(),
+          mediaIds: _uploadedMedia.map((m) => m.id).toList(),
+          allowGids: _showAcl ? _allowGids.toList() : const [],
+          allowCids: _showAcl ? _allowCids.toList() : const [],
+          denyGids: _showAcl ? _denyGids.toList() : const [],
+          denyCids: _showAcl ? _denyCids.toList() : const [],
+        );
+      }
+      if (widget.draft != null) {
+        await ref.read(draftsProvider.notifier).remove(widget.draft!.id);
+      }
+      if (mounted) {
+        if (_scheduledAt != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Beitrag geplant für ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}.',
+              ),
+            ),
+          );
+        }
+        Navigator.of(context).pop(result);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Veröffentlichung fehlgeschlagen: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _posting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final circlesAsync = ref.watch(circlesWithMembersProvider);
+    final presets = ref.watch(privacyPresetsProvider);
+    final maxChars = ref.watch(accountsProvider).activeAccount?.maxCharacters ?? 200000;
+
+    return Column(
+      children: [
+        // Header
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+          child: Row(
+            children: [
+              Icon(
+                widget.replyTo != null
+                    ? Icons.reply_rounded
+                    : widget.quoteStatus != null
+                        ? Icons.format_quote_rounded
+                        : Icons.edit_note_rounded,
+                color: cs.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.editStatus != null
+                      ? 'Beitrag bearbeiten'
+                      : widget.replyTo != null
+                          ? 'Antwort an ${widget.replyTo!.account.effectiveName}'
+                          : widget.quoteStatus != null
+                              ? 'Zitat von ${widget.quoteStatus!.account.effectiveName}'
+                              : 'Neuer Friendica-Beitrag',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _saveDraft,
+                icon: const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Entwurf'),
+              ),
+              const SizedBox(width: 6),
+              FilledButton.icon(
+                onPressed: _posting ? null : _publish,
+                icon: _posting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(_scheduledAt != null ? Icons.schedule_send : Icons.send_rounded,
+                        size: 18),
+                label: Text(
+                  widget.editStatus != null
+                      ? 'Änderungen speichern'
+                      : _scheduledAt != null
+                          ? 'Planen'
+                          : 'Veröffentlichen',
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Native Friendica Post Title (strictly separate from CW!)
+                if (widget.replyTo == null) ...[
+                  TextField(
+                    controller: _titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Beitragstitel (optional — Friendica-nativ, KEINE CW)',
+                      prefixIcon: Icon(Icons.title_rounded),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                if (_showCw) ...[
+                  TextField(
+                    controller: _cwCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Inhaltswarnung / Content Warning (CW)',
+                      prefixIcon: Icon(Icons.warning_amber_rounded),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                // BBCode / Markdown Formatting Toolbar
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    _FmtBtn(
+                      icon: Icons.format_bold,
+                      tip: 'Fett ([b])',
+                      onTap: () => _wrapSelection('[b]', '[/b]'),
+                    ),
+                    _FmtBtn(
+                      icon: Icons.format_italic,
+                      tip: 'Kursiv ([i])',
+                      onTap: () => _wrapSelection('[i]', '[/i]'),
+                    ),
+                    _FmtBtn(
+                      icon: Icons.format_quote,
+                      tip: 'Zitat ([quote])',
+                      onTap: () => _wrapSelection('[quote]', '[/quote]'),
+                    ),
+                    _FmtBtn(
+                      icon: Icons.code,
+                      tip: 'Codeblock ([code])',
+                      onTap: () => _wrapSelection('[code]\n', '\n[/code]'),
+                    ),
+                    _FmtBtn(
+                      icon: Icons.visibility_off_outlined,
+                      tip: 'Inline-Spoiler ([spoiler])',
+                      onTap: () => _wrapSelection('[spoiler]', '[/spoiler]'),
+                    ),
+                    _FmtBtn(
+                      icon: Icons.link,
+                      tip: 'Link ([url=...])',
+                      onTap: () => _wrapSelection('[url=https://]', '[/url]', placeholder: 'Link'),
+                    ),
+                    _FmtBtn(
+                      icon: Icons.table_chart_outlined,
+                      tip: 'Tabelle ([table])',
+                      onTap: () => _wrapSelection(
+                        '[table][tr][th]Spalte 1[/th][th]Spalte 2[/th][/tr][tr][td]',
+                        '[/td][td]Wert[/td][/tr][/table]',
+                        placeholder: 'Wert',
+                      ),
+                    ),
+                    const VerticalDivider(width: 12),
+                    _FmtBtn(
+                      icon: Icons.attach_file_rounded,
+                      tip: 'Bild/Video/Audio anhängen',
+                      onTap: _uploading ? () {} : _pickAndUploadMedia,
+                    ),
+                    _FmtBtn(
+                      icon: Icons.warning_amber_rounded,
+                      tip: 'Inhaltswarnung (CW) ein/aus',
+                      active: _showCw,
+                      onTap: () => setState(() => _showCw = !_showCw),
+                    ),
+                    _FmtBtn(
+                      icon: Icons.schedule_rounded,
+                      tip: 'Beitrag zeitplanen',
+                      active: _scheduledAt != null,
+                      onTap: _pickSchedule,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
+                // Main Body Editor
+                TextField(
+                  controller: _bodyCtrl,
+                  minLines: 6,
+                  maxLines: 14,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
+                    border: const OutlineInputBorder(),
+                    helperText: '${_bodyCtrl.text.length} / $maxChars Zeichen',
+                  ),
+                ),
+
+                if (_scheduledAt != null) ...[
+                  const SizedBox(height: 8),
+                  Chip(
+                    avatar: const Icon(Icons.schedule, size: 16),
+                    label: Text(
+                      'Geplant: ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}',
+                    ),
+                    onDeleted: () => setState(() => _scheduledAt = null),
+                  ),
+                ],
+
+                // Uploaded Media Chips
+                if (_uploading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: LinearProgressIndicator(),
+                  ),
+                if (_uploadedMedia.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _uploadedMedia
+                        .map(
+                          (m) => InputChip(
+                            avatar: const Icon(Icons.image_outlined, size: 16),
+                            label: Text(
+                              m.description?.isNotEmpty == true ? m.description! : 'Anhang #${m.id}',
+                            ),
+                            onDeleted: () => setState(() => _uploadedMedia.remove(m)),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+
+                const SizedBox(height: 14),
+                // Visibility & Friendica 4-Way ACL Selector
+                Row(
+                  children: [
+                    DropdownButton<String>(
+                      value: _visibility,
+                      items: const [
+                        DropdownMenuItem(value: 'public', child: Text('Öffentlich')),
+                        DropdownMenuItem(value: 'unlisted', child: Text('Ungelistet')),
+                        DropdownMenuItem(value: 'private', child: Text('Privat (Standard-ACL)')),
+                        DropdownMenuItem(value: 'direct', child: Text('Direkt (@Erwähnte)')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _visibility = v);
+                      },
+                    ),
+                    const SizedBox(width: 12),
+                    FilterChip(
+                      avatar: const Icon(Icons.security_rounded, size: 16),
+                      label: const Text('4-Wege-ACL (Kreise/Kontakte)'),
+                      selected: _showAcl,
+                      onSelected: (v) => setState(() => _showAcl = v),
+                    ),
+                    const SizedBox(width: 8),
+                    FilterChip(
+                      label: const Text('Sensible Medien'),
+                      selected: _sensitive,
+                      onSelected: (v) => setState(() => _sensitive = v),
+                    ),
+                  ],
+                ),
+
+                if (_showAcl) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: cs.outlineVariant),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.admin_panel_settings_outlined, size: 18),
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                'Granulare Friendica-Zugriffsrechte (Allow / Deny)',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: _saveAclPreset,
+                              icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                              label: const Text('Als Vorlage'),
+                            ),
+                          ],
+                        ),
+                        if (presets.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            children: presets
+                                .map(
+                                  (p) => ActionChip(
+                                    label: Text(p.name, style: const TextStyle(fontSize: 11.5)),
+                                    onPressed: () => setState(() {
+                                      _allowGids
+                                        ..clear()
+                                        ..addAll(p.allowGids);
+                                      _allowCids
+                                        ..clear()
+                                        ..addAll(p.allowCids);
+                                      _denyGids
+                                        ..clear()
+                                        ..addAll(p.denyGids);
+                                      _denyCids
+                                        ..clear()
+                                        ..addAll(p.denyCids);
+                                    }),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        circlesAsync.when(
+                          loading: () => const LinearProgressIndicator(),
+                          error: (e, _) => Text('Kreise nicht ladbar: $e'),
+                          data: (circles) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Sichtbar für Kreise (Erlauben):',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: circles
+                                    .map(
+                                      (c) => FilterChip(
+                                        label: Text('${c.name} (${c.members.length})',
+                                            style: const TextStyle(fontSize: 12)),
+                                        selected: _allowGids.contains(c.gid),
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: (sel) => setState(() {
+                                          if (sel) {
+                                            _allowGids.add(c.gid);
+                                            _denyGids.remove(c.gid);
+                                          } else {
+                                            _allowGids.remove(c.gid);
+                                          }
+                                        }),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text('Ausgeschlossene Kreise (Verweigern):',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: circles
+                                    .map(
+                                      (c) => FilterChip(
+                                        label: Text(c.name, style: const TextStyle(fontSize: 12)),
+                                        selected: _denyGids.contains(c.gid),
+                                        selectedColor: cs.errorContainer,
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: (sel) => setState(() {
+                                          if (sel) {
+                                            _denyGids.add(c.gid);
+                                            _allowGids.remove(c.gid);
+                                          } else {
+                                            _denyGids.remove(c.gid);
+                                          }
+                                        }),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FmtBtn extends StatelessWidget {
+  const _FmtBtn({
+    required this.icon,
+    required this.tip,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String tip;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tip,
+      child: IconButton(
+        visualDensity: VisualDensity.compact,
+        style: active
+            ? IconButton.styleFrom(
+                backgroundColor: cs.primaryContainer,
+                foregroundColor: cs.onPrimaryContainer,
+              )
+            : null,
+        onPressed: onTap,
+        icon: Icon(icon, size: 19),
+      ),
+    );
+  }
+}
