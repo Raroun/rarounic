@@ -351,10 +351,10 @@ class _StatusCardState extends State<StatusCard> {
                   ),
                 ],
 
-                // Media Attachments
-                if (s.mediaAttachments.isNotEmpty) ...[
+                // Media Attachments (excluding images already rendered inline in Friendica HTML)
+                if (_nonInlineAttachments(s).isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  _buildMediaSection(context, s),
+                  _buildMediaSection(context, s, _nonInlineAttachments(s)),
                 ],
 
                 // Native Quoted Post
@@ -378,13 +378,13 @@ class _StatusCardState extends State<StatusCard> {
                   _PollDisplay(poll: s.poll!, statusUrl: s.url),
                 ],
 
-                // Clickable Hashtag Pills (Frio style!)
-                if (s.tags.isNotEmpty) ...[
+                // Clickable Hashtag Pills (only for tags not already written inline in the body)
+                if (_nonInlineTags(s).isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
-                    children: s.tags
+                    children: _nonInlineTags(s)
                         .take(8)
                         .map(
                           (tag) => InkWell(
@@ -526,18 +526,68 @@ class _StatusCardState extends State<StatusCard> {
     );
   }
 
-  Widget _buildMediaSection(BuildContext context, FriendicaStatus s) {
+  static final _photoIdRegex = RegExp(r'/photo/([a-fA-F0-9]{16,})');
+  static final _imgSrcRegex = RegExp(r'<img\b[^>]*\bsrc=["' "'" r']([^"' "'" r']+)["' "'" r']', caseSensitive: false);
+
+  /// Filters out image attachments that are already rendered inline as `<img>`
+  /// inside `s.richHtml` (prevents Friendica `[img]` posts from showing the same image twice).
+  List<MediaAttachment> _nonInlineAttachments(FriendicaStatus s) {
+    if (s.mediaAttachments.isEmpty) return const [];
+    final html = s.richHtml;
+    if (!html.toLowerCase().contains('<img')) return s.mediaAttachments;
+
+    final inlineUrls = <String>{};
+    final inlinePhotoIds = <String>{};
+    for (final m in _imgSrcRegex.allMatches(html)) {
+      final src = (m.group(1) ?? '').trim().toLowerCase();
+      if (src.isEmpty) continue;
+      inlineUrls.add(src);
+      final pid = _photoIdRegex.firstMatch(src)?.group(1);
+      if (pid != null) inlinePhotoIds.add(pid);
+    }
+    if (inlineUrls.isEmpty) return s.mediaAttachments;
+
+    return s.mediaAttachments.where((att) {
+      if (att.type != 'image') return true;
+      final u = att.url.trim().toLowerCase();
+      final p = (att.previewUrl ?? '').trim().toLowerCase();
+      if (inlineUrls.contains(u) || (p.isNotEmpty && inlineUrls.contains(p))) {
+        return false;
+      }
+      final uPid = _photoIdRegex.firstMatch(u)?.group(1);
+      if (uPid != null && inlinePhotoIds.contains(uPid)) return false;
+      final pPid = _photoIdRegex.firstMatch(p)?.group(1);
+      if (pPid != null && inlinePhotoIds.contains(pPid)) return false;
+      return true;
+    }).toList();
+  }
+
+  /// Returns only hashtags that are not already visibly present in the post text.
+  List<String> _nonInlineTags(FriendicaStatus s) {
+    if (s.tags.isEmpty) return const [];
+    final plainLower = s.plainText.toLowerCase();
+    return s.tags.where((tag) {
+      final needle = '#${tag.toLowerCase()}';
+      return !plainLower.contains(needle);
+    }).toList();
+  }
+
+  Widget _buildMediaSection(
+    BuildContext context,
+    FriendicaStatus s,
+    List<MediaAttachment> attachments,
+  ) {
     final cs = Theme.of(context).colorScheme;
     if (s.sensitive && !_sensitiveMediaRevealed) {
       return OutlinedButton.icon(
         onPressed: () => setState(() => _sensitiveMediaRevealed = true),
         icon: const Icon(Icons.visibility_off_outlined),
-        label: Text('Sensible Medien (${s.mediaAttachments.length}) anzeigen'),
+        label: Text('Sensible Medien (${attachments.length}) anzeigen'),
       );
     }
 
-    final images = s.mediaAttachments.where((m) => m.type == 'image').toList();
-    final others = s.mediaAttachments.where((m) => m.type != 'image').toList();
+    final images = attachments.where((m) => m.type == 'image').toList();
+    final others = attachments.where((m) => m.type != 'image').toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

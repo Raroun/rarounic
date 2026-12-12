@@ -997,7 +997,6 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     final cw = _showCw ? _cwCtrl.text.trim() : '';
     final rawBody = _bodyCtrl.text;
     final previewHtml = FriendicaBbcodePreview.toHtml(rawBody);
-    final tags = FriendicaBbcodePreview.extractHashtags(rawBody);
     final headers = _authImageHeaders();
 
     final hasCustomAcl = _allowGids.isNotEmpty ||
@@ -1166,36 +1165,6 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                           width: 140,
                           height: 100,
                           fit: BoxFit.cover,
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ],
-
-            // Detected Hashtag Pills
-            if (tags.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: tags
-                    .take(10)
-                    .map(
-                      (t) => Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
-                        ),
-                        child: Text(
-                          '#$t',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: cs.primary,
-                          ),
                         ),
                       ),
                     )
