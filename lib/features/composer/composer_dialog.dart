@@ -100,6 +100,8 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   DateTime? _scheduledAt;
   _ComposerViewMode _viewMode = _ComposerViewMode.write;
   bool _previewCwExpanded = true;
+  String? _legacyOAuthAppName;
+  bool _reauthorizingApp = false;
 
   // Memoized auth header map for private inline image previews
   String? _cachedAuthHeader;
@@ -142,6 +144,55 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           _denyCids.isNotEmpty;
     } else if (widget.replyTo != null) {
       _visibility = widget.replyTo!.visibility;
+    }
+    Future.microtask(_checkOAuthAppName);
+  }
+
+  Future<void> _checkOAuthAppName() async {
+    final acc = ref.read(accountsProvider).activeAccount;
+    final client = ref.read(apiClientProvider);
+    if (acc == null || client == null || acc.authType != AuthType.oauth) return;
+    final appName = await client.getCurrentOAuthAppName();
+    if (!mounted) return;
+    if (appName != null && appName.toLowerCase() != 'rarounic') {
+      setState(() => _legacyOAuthAppName = appName);
+    } else if (_legacyOAuthAppName != null) {
+      setState(() => _legacyOAuthAppName = null);
+    }
+  }
+
+  Future<void> _reauthorizeAsRarounic() async {
+    final acc = ref.read(accountsProvider).activeAccount;
+    if (acc == null || _reauthorizingApp) return;
+    if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Bitte melde dich kurz ab und per OAuth neu an, um die App als „Rarounic“ zu registrieren.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _reauthorizingApp = true);
+    try {
+      final auth = ref.read(authServiceProvider);
+      final result = await auth.loginWithDesktopOAuth(acc.instanceUrl);
+      await ref.read(accountsProvider.notifier).addSession(result);
+      if (mounted) {
+        setState(() => _legacyOAuthAppName = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('OAuth-Token aktualisiert — neue Beiträge erscheinen ab sofort als „von Rarounic“!'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Neu-Autorisierung fehlgeschlagen: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _reauthorizingApp = false);
     }
   }
 
@@ -578,6 +629,37 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           ),
         ),
         const Divider(height: 1),
+
+        if (_legacyOAuthAppName != null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: cs.tertiaryContainer.withValues(alpha: 0.45),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline_rounded, size: 18, color: cs.onTertiaryContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Dein gespeichertes OAuth-Token ist auf dem Server noch als „$_legacyOAuthAppName“ registriert — deshalb zeigt Friendica „von $_legacyOAuthAppName“ an.',
+                    style: TextStyle(fontSize: 12, color: cs.onTertiaryContainer),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: _reauthorizingApp ? null : _reauthorizeAsRarounic,
+                  icon: _reauthorizingApp
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Auf Rarounic umstellen'),
+                ),
+              ],
+            ),
+          ),
 
         Expanded(
           child: SingleChildScrollView(

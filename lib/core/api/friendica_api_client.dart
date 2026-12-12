@@ -72,6 +72,20 @@ class FriendicaApiClient {
     return FriendicaInstance.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Returns the registered OAuth application name on the Friendica server
+  /// (`GET /api/v1/apps/verify_credentials`), or `null` for Basic Auth / errors.
+  /// Used to detect legacy pre-rename OAuth tokens still registered as "Friendiverse".
+  Future<String?> getCurrentOAuthAppName() async {
+    try {
+      final data = await _getJson('/api/v1/apps/verify_credentials');
+      if (data is Map<String, dynamic>) {
+        final name = data['name']?.toString().trim();
+        if (name != null && name.isNotEmpty) return name;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<Map<String, String>> registerOAuthApp({
     required String clientName,
     required String redirectUri,
@@ -598,7 +612,11 @@ class FriendicaApiClient {
         'circle_deny': _formatAcl(denyGids),
         'contact_deny': _formatAcl(denyCids),
       };
-      final data = await _postJson('/api/statuses/update.json', data: payload);
+      final data = await _postJson(
+        '/api/statuses/update.json',
+        data: payload,
+        query: const {'source': 'Rarounic'},
+      );
       if (data is Map<String, dynamic> && data['id'] != null) {
         return getStatus(data['id'].toString());
       }
@@ -623,7 +641,14 @@ class FriendicaApiClient {
       if (mediaIds.isNotEmpty) 'media_ids': mediaIds,
     };
 
-    final data = await _postJson('/api/v1/statuses', data: payload);
+    // Also pass `source=Rarounic` as a query parameter because Friendica's
+    // `BasicAuth::getCurrentApplicationToken()` reads `$_REQUEST['source']`
+    // (which ignores JSON request bodies).
+    final data = await _postJson(
+      '/api/v1/statuses',
+      data: payload,
+      query: const {'source': 'Rarounic'},
+    );
     if (scheduledAtIso != null && scheduledAtIso.isNotEmpty) {
       return null; // Returns ScheduledStatus instead of Status
     }
@@ -1081,9 +1106,17 @@ class FriendicaApiClient {
     return resp.data;
   }
 
-  Future<dynamic> _postJson(String path, {Object? data}) async {
+  Future<dynamic> _postJson(
+    String path, {
+    Object? data,
+    Map<String, dynamic>? query,
+  }) async {
     try {
-      final resp = await _dio.post<dynamic>(path, data: data);
+      final resp = await _dio.post<dynamic>(
+        path,
+        data: data,
+        queryParameters: query,
+      );
       return resp.data;
     } on DioException catch (e) {
       throw _wrapDioError(e);
