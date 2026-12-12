@@ -610,6 +610,7 @@ class FriendicaApiClient {
 
     final payload = <String, dynamic>{
       'status': body,
+      'source': 'Rarounic',
       'visibility': effectiveVisibility,
       'sensitive': sensitive,
       'spoiler_text': spoilerText,
