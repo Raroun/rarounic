@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/models/friendica_models.dart';
+import '../../../shared/platform_logo.dart';
 import 'friendica_html_body.dart';
 
 class StatusCard extends StatefulWidget {
@@ -271,19 +272,19 @@ class _StatusCardState extends State<StatusCard> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: platformColor.withValues(alpha: 0.16),
+                                  color: platformColor.withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
-                                      RarounicTheme.platformIcon(
-                                          ext?.platform ?? ext?.network),
-                                      size: 12,
-                                      color: platformColor,
+                                    PlatformLogo(
+                                      platform: ext?.platform,
+                                      network: ext?.network,
+                                      size: 14,
+                                      showTooltip: false,
                                     ),
-                                    const SizedBox(width: 4),
+                                    const SizedBox(width: 5),
                                     Text(
                                       ext?.platform ?? ext?.network ?? '',
                                       style: TextStyle(

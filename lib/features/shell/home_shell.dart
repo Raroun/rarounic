@@ -12,6 +12,7 @@ import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_provider.dart';
+import '../../shared/platform_logo.dart';
 import '../auth/login_screen.dart';
 import '../composer/composer_dialog.dart';
 import '../modules/contacts_circles_view.dart';
@@ -1235,16 +1236,23 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ),
                   children: [
                     for (final p in const [
-                      ('all', 'Alle Protokolle', Icons.all_inclusive_rounded),
-                      ('activitypub', 'ActivityPub / Mastodon', Icons.public_rounded),
-                      ('at', 'AT Protokoll (Bluesky)', Icons.cloud_outlined),
-                      ('dfrn', 'DFRN (Friendica)', Icons.hub_rounded),
-                      ('diaspora', 'Diaspora', Icons.star_outline_rounded),
-                      ('mail', 'E-Mail', Icons.mail_outline_rounded),
-                      ('feed', 'RSS / Feeds', Icons.rss_feed_rounded),
+                      ('all', 'Alle Protokolle', Icons.all_inclusive_rounded, null),
+                      ('activitypub', 'ActivityPub / Mastodon', Icons.public_rounded, 'activitypub'),
+                      ('at', 'AT Protokoll (Bluesky)', Icons.cloud_outlined, 'bluesky'),
+                      ('dfrn', 'DFRN (Friendica)', Icons.hub_rounded, 'friendica'),
+                      ('diaspora', 'Diaspora', Icons.star_outline_rounded, 'diaspora'),
+                      ('mail', 'E-Mail', Icons.mail_outline_rounded, 'email'),
+                      ('feed', 'RSS / Feeds', Icons.rss_feed_rounded, 'rss'),
                     ])
                       _DarkNavTile(
                         icon: p.$3,
+                        leadingWidget: p.$4 != null
+                            ? PlatformLogo(
+                                platform: p.$4,
+                                size: 16,
+                                showTooltip: false,
+                              )
+                            : null,
                         label: p.$2,
                         accent: accent.primary,
                         selected: protoFilter == p.$1,
@@ -1406,6 +1414,7 @@ class _DarkNavTile extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.badgeCount = 0,
+    this.leadingWidget,
   });
 
   final IconData icon;
@@ -1414,6 +1423,7 @@ class _DarkNavTile extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final int badgeCount;
+  final Widget? leadingWidget;
 
   @override
   Widget build(BuildContext context) {
@@ -1436,11 +1446,12 @@ class _DarkNavTile extends StatelessWidget {
                 : null,
             child: Row(
               children: [
-                Icon(
-                  icon,
-                  size: 17,
-                  color: selected ? accent : RarounicTheme.sidebarMuted,
-                ),
+                leadingWidget ??
+                    Icon(
+                      icon,
+                      size: 17,
+                      color: selected ? accent : RarounicTheme.sidebarMuted,
+                    ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(

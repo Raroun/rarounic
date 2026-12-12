@@ -10,6 +10,7 @@ import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
+import 'package:rarounic/shared/platform_logo.dart';
 import 'package:rarounic/core/xmpp/xmpp_scram.dart';
 
 void main() {
@@ -280,5 +281,25 @@ void main() {
     expect(html, contains('<blockquote class="spoiler">'));
     expect(html, contains('<pre><code>[b]nicht fett[/b]</code></pre>'));
     expect(FriendicaBbcodePreview.extractHashtags(raw), ['friendica', 'Rarounic']);
+  });
+
+  test('PlatformLogo resolves official Friendica, Mastodon, Bluesky & Diaspora SVGs', () {
+    final friendica = PlatformLogo.resolve(network: 'dfrn');
+    expect(friendica.assetPath, 'assets/platforms/color/friendica.svg');
+    expect(friendica.isColor, isTrue);
+
+    final mastodon = PlatformLogo.resolve(platform: 'Mastodon', network: 'apub');
+    expect(mastodon.assetPath, 'assets/platforms/color/mastodon.svg');
+    expect(mastodon.isColor, isTrue);
+
+    final bluesky = PlatformLogo.resolve(platform: 'Bluesky', network: 'at');
+    expect(bluesky.assetPath, 'assets/platforms/color/bluesky.svg');
+
+    final diaspora = PlatformLogo.resolve(network: 'diaspora');
+    expect(diaspora.assetPath, 'assets/platforms/mono/diaspora.svg');
+    expect(diaspora.isColor, isFalse);
+
+    final sharkey = PlatformLogo.resolve(platform: 'Sharkey', network: 'apub');
+    expect(sharkey.assetPath, 'assets/platforms/color/sharky.svg');
   });
 }

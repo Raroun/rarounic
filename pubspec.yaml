@@ -49,11 +49,12 @@ dependencies:
   intl: ^0.20.3
   file_picker: ^13.6.1
   html: ^0.15.8
-  xml: ^7.2.0
+  xml: ^6.5.0
   crypto: ^3.0.8
   webview_windows: ^0.4.0
   webview_flutter: ^4.14.1
   pasteboard: ^0.6.2
+  flutter_svg: ^2.2.0
 
 dev_dependencies:
   flutter_test:
@@ -79,6 +80,8 @@ flutter:
 
   assets:
     - assets/icon/rarounic_logo.png
+    - assets/platforms/color/
+    - assets/platforms/mono/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
