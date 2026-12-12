@@ -85,11 +85,15 @@ class XmppState {
 
 class XmppNotifier extends Notifier<XmppState> {
   static const _prefConfigKey = 'xmpp_config_v1';
+  static const _prefPanelOpenKey = 'xmpp_panel_open_v1';
+  static const _prefAutoConnectKey = 'xmpp_auto_connect_v1';
+  static const _prefActiveChatKey = 'xmpp_active_chat_v1';
   static const _secretPasswordKey = 'rarounic_xmpp_password';
   static const _legacySecretPasswordKey = 'friendiverse_xmpp_password';
 
   final _tokenStore = SecureTokenStore();
   XmppClient? _client;
+  bool _panelDirty = false;
 
   @override
   XmppState build() {
@@ -102,6 +106,11 @@ class XmppNotifier extends Notifier<XmppState> {
 
   Future<void> _loadSavedConfig() async {
     final db = ref.read(localDatabaseProvider);
+    final savedPanel = await db.getPref(_prefPanelOpenKey);
+    if (!_panelDirty && savedPanel != null) {
+      state = state.copyWith(isPanelOpen: savedPanel == '1' || savedPanel == 'true');
+    }
+
     final raw = await db.getPref(_prefConfigKey);
     if (raw == null || raw.isEmpty) return;
     try {
@@ -114,6 +123,19 @@ class XmppNotifier extends Notifier<XmppState> {
           updated.putIfAbsent(jid, () => XmppContact(bareJid: jid));
         }
         state = state.copyWith(contacts: updated);
+      }
+
+      // Auto-reconnect if the user was connected when closing Rarounic
+      final autoConnect = await db.getPref(_prefAutoConnectKey);
+      if (autoConnect == '1' && state.status == XmppConnectionStatus.disconnected) {
+        final savedPass = await loadSavedPassword();
+        if (savedPass != null && savedPass.isNotEmpty) {
+          await connect(cfg, savedPass, saveCredentials: false);
+          final savedChat = await db.getPref(_prefActiveChatKey);
+          if (savedChat != null && savedChat.isNotEmpty) {
+            await selectChat(savedChat);
+          }
+        }
       }
     } catch (_) {}
   }
@@ -128,19 +150,21 @@ class XmppNotifier extends Notifier<XmppState> {
     return legacy;
   }
 
-  void togglePanel() {
-    state = state.copyWith(isPanelOpen: !state.isPanelOpen);
-  }
+  Future<void> togglePanel() => setPanelOpen(!state.isPanelOpen);
 
-  void setPanelOpen(bool open) {
+  Future<void> setPanelOpen(bool open) async {
+    _panelDirty = true;
     state = state.copyWith(isPanelOpen: open);
+    await ref.read(localDatabaseProvider).setPref(_prefPanelOpenKey, open ? '1' : '0');
   }
 
   Future<void> connect(XmppConfig config, String password, {bool saveCredentials = true}) async {
+    final db = ref.read(localDatabaseProvider);
     if (saveCredentials) {
-      await ref.read(localDatabaseProvider).setPref(_prefConfigKey, jsonEncode(config.toJson()));
+      await db.setPref(_prefConfigKey, jsonEncode(config.toJson()));
       await _tokenStore.write(key: _secretPasswordKey, value: password);
     }
+    await db.setPref(_prefAutoConnectKey, '1');
 
     state = state.copyWith(config: config, clearError: true);
 
@@ -161,13 +185,17 @@ class XmppNotifier extends Notifier<XmppState> {
   }
 
   Future<void> disconnect() async {
+    await ref.read(localDatabaseProvider).setPref(_prefAutoConnectKey, '0');
     await _client?.disconnect();
   }
 
   Future<void> clearSavedCredentials() async {
     await disconnect();
-    await ref.read(localDatabaseProvider).setPref(_prefConfigKey, '');
+    final db = ref.read(localDatabaseProvider);
+    await db.setPref(_prefConfigKey, '');
+    await db.setPref(_prefActiveChatKey, '');
     await _tokenStore.delete(key: _secretPasswordKey);
+    await _tokenStore.delete(key: _legacySecretPasswordKey);
     state = XmppState(isPanelOpen: state.isPanelOpen);
   }
 
@@ -176,11 +204,14 @@ class XmppNotifier extends Notifier<XmppState> {
   }
 
   Future<void> selectChat(String? bareJid) async {
+    final db = ref.read(localDatabaseProvider);
     if (bareJid == null) {
       state = state.copyWith(clearActiveChat: true);
+      await db.setPref(_prefActiveChatKey, '');
       return;
     }
     final clean = bareJid.toLowerCase();
+    await db.setPref(_prefActiveChatKey, clean);
     final updatedContacts = Map<String, XmppContact>.from(state.contacts);
     final existing = updatedContacts[clean] ?? XmppContact(bareJid: clean);
     // If the user taps a bookmarked MUC room that wasn't auto-joined yet, join it now!

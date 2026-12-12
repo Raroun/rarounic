@@ -7,6 +7,7 @@ import 'package:xml/xml.dart';
 import 'package:rarounic/core/api/link_header_parser.dart';
 import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
+import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
 import 'package:rarounic/core/xmpp/xmpp_scram.dart';
 
@@ -255,5 +256,14 @@ void main() {
       expect(b48.first.roomJid, 'team@conference.example.org');
       expect(b48.first.autojoin, isTrue);
     });
+  });
+
+  test('TimelineSpec JSON round-trip preserves Deck column configuration', () {
+    const spec = TimelineSpec(kind: 'list', title: 'Kreis: Friendica', param: '42');
+    final restored = TimelineSpec.fromJson(spec.toJson());
+    expect(restored.kind, 'list');
+    expect(restored.title, 'Kreis: Friendica');
+    expect(restored.param, '42');
+    expect(restored, equals(spec));
   });
 }

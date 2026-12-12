@@ -236,7 +236,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         _albums = merged;
       });
 
-      final target = selectAlbumName ?? _selectedAlbum;
+      final savedAlbum = (selectAlbumName == null && _selectedAlbum == null && accKey != null)
+          ? await ref.read(localDatabaseProvider).getPref('last_photo_album_$accKey')
+          : null;
+      final target = selectAlbumName ?? _selectedAlbum ?? savedAlbum;
       if (merged.isNotEmpty) {
         final keep = target != null && merged.any((a) => a.name == target)
             ? target
@@ -263,6 +266,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   Future<void> _selectAlbum(String name) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
+    final accKey = _activeAccountKey;
+    if (accKey != null) {
+      ref.read(localDatabaseProvider).setPref('last_photo_album_$accKey', name);
+    }
     setState(() {
       _selectedAlbum = name;
       _selectedIds.clear();

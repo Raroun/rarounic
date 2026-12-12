@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -179,9 +181,27 @@ final appAccentProvider = NotifierProvider<AppAccentNotifier, AppAccent>(AppAcce
 
 /// Friendica Protocol Filter (`all`, `dfrn`, `activitypub`, `at`, `diaspora`, `mail`, `feed`).
 class ProtocolFilterNotifier extends Notifier<String> {
+  static const _prefKey = 'protocol_filter_v1';
+  bool _dirty = false;
+
   @override
-  String build() => 'all';
-  void set(String value) => state = value;
+  String build() {
+    Future.microtask(_load);
+    return 'all';
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (!_dirty && raw != null && raw.isNotEmpty) {
+      state = raw;
+    }
+  }
+
+  Future<void> set(String value) async {
+    _dirty = true;
+    state = value;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, value);
+  }
 }
 
 final protocolFilterProvider =
@@ -189,41 +209,114 @@ final protocolFilterProvider =
 
 /// Friendica Account Type Filter (`all`, `person`, `group`, `bot`).
 class AccountTypeFilterNotifier extends Notifier<String> {
+  static const _prefKey = 'account_type_filter_v1';
+  bool _dirty = false;
+
   @override
-  String build() => 'all';
-  void set(String value) => state = value;
+  String build() {
+    Future.microtask(_load);
+    return 'all';
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (!_dirty && raw != null && raw.isNotEmpty) {
+      state = raw;
+    }
+  }
+
+  Future<void> set(String value) async {
+    _dirty = true;
+    state = value;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, value);
+  }
 }
 
 final accountTypeFilterProvider =
     NotifierProvider<AccountTypeFilterNotifier, String>(AccountTypeFilterNotifier.new);
 
-/// Desktop Multi-Column Deck Mode toggle + column list.
+/// Desktop Multi-Column Deck Mode toggle + persisted column list.
 class DeckModeNotifier extends Notifier<bool> {
+  static const _prefKey = 'deck_mode_v1';
+  bool _dirty = false;
+
   @override
-  bool build() => false;
-  void toggle() => state = !state;
-  void set(bool v) => state = v;
+  bool build() {
+    Future.microtask(_load);
+    return false;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (!_dirty && raw != null) {
+      state = raw == '1' || raw == 'true';
+    }
+  }
+
+  Future<void> toggle() => set(!state);
+
+  Future<void> set(bool v) async {
+    _dirty = true;
+    state = v;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, v ? '1' : '0');
+  }
 }
 
 final deckModeProvider = NotifierProvider<DeckModeNotifier, bool>(DeckModeNotifier.new);
 
 class DeckColumnsNotifier extends Notifier<List<TimelineSpec>> {
-  @override
-  List<TimelineSpec> build() => const [
-        TimelineSpec(kind: 'home', title: 'Netzwerk'),
-        TimelineSpec(kind: 'local', title: 'Lokale Community'),
-        TimelineSpec(kind: 'personal', title: 'Persönlich'),
-      ];
+  static const _prefKey = 'deck_columns_v1';
+  static const _defaults = [
+    TimelineSpec(kind: 'home', title: 'Netzwerk'),
+    TimelineSpec(kind: 'local', title: 'Lokale Community'),
+    TimelineSpec(kind: 'personal', title: 'Persönlich'),
+  ];
+  bool _dirty = false;
 
-  void addColumn(TimelineSpec spec) {
-    if (state.contains(spec)) return;
-    state = [...state, spec];
+  @override
+  List<TimelineSpec> build() {
+    Future.microtask(_load);
+    return _defaults;
   }
 
-  void removeAt(int index) {
-    if (state.length <= 1) return;
-    final copy = List<TimelineSpec>.from(state)..removeAt(index);
-    state = copy;
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (_dirty || raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final cols = decoded
+            .whereType<Map<String, dynamic>>()
+            .map(TimelineSpec.fromJson)
+            .where((c) => c.kind.isNotEmpty)
+            .toList();
+        if (cols.isNotEmpty) {
+          state = cols;
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persist(List<TimelineSpec> cols) async {
+    await ref
+        .read(localDatabaseProvider)
+        .setPref(_prefKey, jsonEncode(cols.map((c) => c.toJson()).toList()));
+  }
+
+  Future<void> addColumn(TimelineSpec spec) async {
+    if (state.contains(spec)) return;
+    _dirty = true;
+    final next = [...state, spec];
+    state = next;
+    await _persist(next);
+  }
+
+  Future<void> removeAt(int index) async {
+    if (state.length <= 1 || index < 0 || index >= state.length) return;
+    _dirty = true;
+    final next = List<TimelineSpec>.from(state)..removeAt(index);
+    state = next;
+    await _persist(next);
   }
 }
 
@@ -395,6 +488,18 @@ class TimelineSpec {
   final String? param;
 
   String get cacheKey => '$kind:${param ?? ""}';
+
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'title': title,
+        'param': ?param,
+      };
+
+  factory TimelineSpec.fromJson(Map<String, dynamic> json) => TimelineSpec(
+        kind: json['kind']?.toString() ?? 'home',
+        title: json['title']?.toString() ?? 'Netzwerk',
+        param: json['param']?.toString(),
+      );
 
   @override
   bool operator ==(Object other) =>

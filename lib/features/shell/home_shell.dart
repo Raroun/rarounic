@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,14 +47,75 @@ class HomeShell extends ConsumerStatefulWidget {
 }
 
 class _HomeShellState extends ConsumerState<HomeShell> {
+  static const _prefSectionKey = 'last_section_v1';
+  static const _prefStreamKey = 'last_stream_v1';
+
   _Section _section = _Section.timeline;
   TimelineSpec _activeStream = const TimelineSpec(kind: 'home', title: 'Netzwerk');
+  bool _workspaceRestored = false;
+  _Section? _lastSavedSection;
+  String? _lastSavedStreamJson;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_restoreWorkspace);
+  }
+
+  Future<void> _restoreWorkspace() async {
+    final db = ref.read(localDatabaseProvider);
+    final savedSec = await db.getPref(_prefSectionKey);
+    final savedStreamRaw = await db.getPref(_prefStreamKey);
+
+    _Section nextSec = _section;
+    if (savedSec != null && savedSec.isNotEmpty) {
+      nextSec = _Section.values.firstWhere(
+        (s) => s.name == savedSec,
+        orElse: () => _Section.timeline,
+      );
+    }
+
+    TimelineSpec nextStream = _activeStream;
+    if (savedStreamRaw != null && savedStreamRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(savedStreamRaw);
+        if (decoded is Map<String, dynamic>) {
+          nextStream = TimelineSpec.fromJson(decoded);
+        }
+      } catch (_) {}
+    }
+
+    _lastSavedSection = nextSec;
+    _lastSavedStreamJson = jsonEncode(nextStream.toJson());
+    _workspaceRestored = true;
+    if (mounted && (nextSec != _section || nextStream != _activeStream)) {
+      setState(() {
+        _section = nextSec;
+        _activeStream = nextStream;
+      });
+    }
+  }
+
+  void _persistWorkspaceIfChanged() {
+    if (!_workspaceRestored) return;
+    final db = ref.read(localDatabaseProvider);
+    if (_lastSavedSection != _section) {
+      _lastSavedSection = _section;
+      db.setPref(_prefSectionKey, _section.name);
+    }
+    final streamJson = jsonEncode(_activeStream.toJson());
+    if (_lastSavedStreamJson != streamJson) {
+      _lastSavedStreamJson = streamJson;
+      db.setPref(_prefStreamKey, streamJson);
+    }
+  }
 
   void _openStream(TimelineSpec spec) {
     setState(() {
       _section = _Section.timeline;
       _activeStream = spec;
     });
+    _persistWorkspaceIfChanged();
   }
 
   void _openHashtag(String tag) {
@@ -237,6 +300,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    _persistWorkspaceIfChanged();
     final width = MediaQuery.of(context).size.width;
     final isDesktop = width >= 960;
     final hasSplitPane = width >= 1240;
