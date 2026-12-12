@@ -412,6 +412,26 @@ class FriendicaStatusExtension {
       };
 }
 
+/// Builds Friendica-native clickable image BBCode matching
+/// `Friendica\Util\Images::getBBCodeByUrl()` and `Post\Media::isLinkToPhoto()`:
+/// `[url=<full>][img=<preview>]<description>[/img][/url]`.
+///
+/// Wrapping `[img=...]` in `[url=<full>]` causes Friendica Web's `Item::addGallery()`
+/// to attach `data-fancybox` so clicking the image opens the full-resolution lightbox,
+/// while also populating both `url` and `preview` in Friendica's `post-media` table.
+String buildFriendicaImageBbcode({
+  required String fullUrl,
+  String? previewUrl,
+  String description = '',
+}) {
+  final full = fullUrl.trim();
+  if (full.isEmpty) return '';
+  final preview =
+      (previewUrl != null && previewUrl.trim().isNotEmpty) ? previewUrl.trim() : full;
+  final desc = description.replaceAll('[', '(').replaceAll(']', ')').trim();
+  return '[url=$full][img=$preview]$desc[/img][/url]';
+}
+
 class MediaAttachment {
   const MediaAttachment({
     required this.id,
@@ -430,6 +450,16 @@ class MediaAttachment {
   final String? description;
   final int? width;
   final int? height;
+
+  bool get isGif => url.toLowerCase().endsWith('.gif');
+
+  /// Friendica-native clickable BBCode for embedding this uploaded image inline
+  /// so Friendica Web opens the full-resolution Fancybox lightbox on click.
+  String get bbcode => buildFriendicaImageBbcode(
+        fullUrl: url,
+        previewUrl: isGif ? url : previewUrl,
+        description: description ?? '',
+      );
 
   factory MediaAttachment.fromJson(Map<String, dynamic> json) {
     final meta = json['meta'] as Map<String, dynamic>?;
@@ -1121,7 +1151,26 @@ class FriendicaPhoto {
     return m == 'image/gif' || f.endsWith('.gif') || u.endsWith('.gif');
   }
 
-  String get bbcode => '[img]$fullUrl[/img]';
+  /// Best preview URL (`scale 1` or `scale 2`) for Friendica clickable BBCode
+  /// (`Post\Media::isLinkToPhoto` expects `-0.`, `-1.`, or `-2.`).
+  /// Animated GIFs always keep scale `0` (`fullUrl`) so frames don't break.
+  String get bbcodePreviewUrl {
+    if (isGif) return fullUrl;
+    for (final wantedScale in const [1, 2]) {
+      for (final s in scales) {
+        if (s.scale == wantedScale && s.link.trim().isNotEmpty) {
+          return s.link.trim();
+        }
+      }
+    }
+    return fullUrl;
+  }
+
+  String get bbcode => buildFriendicaImageBbcode(
+        fullUrl: fullUrl,
+        previewUrl: bbcodePreviewUrl,
+        description: desc,
+      );
 
   FriendicaPhoto copyWith({
     String? album,

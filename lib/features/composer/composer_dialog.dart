@@ -254,7 +254,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         if (media.url.isNotEmpty) {
           final needsLeadingSpace =
               _bodyCtrl.text.isNotEmpty && !_bodyCtrl.text.endsWith('\n') && !_bodyCtrl.text.endsWith(' ');
-          _insertTextAtCursor('${needsLeadingSpace ? '\n' : ''}[img]${media.url}[/img]\n');
+          _insertTextAtCursor('${needsLeadingSpace ? '\n' : ''}${media.bbcode}\n');
           insertedCount++;
         } else if (mounted) {
           setState(() => _uploadedMedia.add(media));
@@ -266,8 +266,8 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? 'Bild hochgeladen und als [img]-Tag eingefügt.'
-                  : '$insertedCount Bilder hochgeladen und als [img]-Tags eingefügt.',
+                  ? 'Bild hochgeladen und klickbar (Vollbild-Lightbox) eingefügt.'
+                  : '$insertedCount Bilder hochgeladen und klickbar (Vollbild-Lightbox) eingefügt.',
             ),
           ),
         );

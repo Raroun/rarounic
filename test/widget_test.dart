@@ -302,4 +302,42 @@ void main() {
     final sharkey = PlatformLogo.resolve(platform: 'Sharkey', network: 'apub');
     expect(sharkey.assetPath, 'assets/platforms/color/sharky.svg');
   });
+
+  test('Clickable Friendica image BBCode matches Fancybox lightbox format & renders cleanly in preview', () {
+    const media = MediaAttachment(
+      id: '99',
+      type: 'image',
+      url: 'https://friendica.opensocial.space/photo/abc123-0.png',
+      previewUrl: 'https://friendica.opensocial.space/photo/abc123-1.png',
+      description: 'Desktop Screenshot',
+    );
+    expect(
+      media.bbcode,
+      '[url=https://friendica.opensocial.space/photo/abc123-0.png]'
+      '[img=https://friendica.opensocial.space/photo/abc123-1.png]Desktop Screenshot[/img][/url]',
+    );
+
+    const smallMedia = MediaAttachment(
+      id: '100',
+      type: 'image',
+      url: 'https://friendica.opensocial.space/photo/small1-0.png',
+      previewUrl: '',
+    );
+    expect(
+      smallMedia.bbcode,
+      '[url=https://friendica.opensocial.space/photo/small1-0.png]'
+      '[img=https://friendica.opensocial.space/photo/small1-0.png][/img][/url]',
+    );
+
+    final previewHtml = FriendicaBbcodePreview.toHtml(media.bbcode);
+    expect(
+      previewHtml,
+      contains(
+        '<p><a href="https://friendica.opensocial.space/photo/abc123-0.png">'
+        '<img src="https://friendica.opensocial.space/photo/abc123-1.png" '
+        'alt="Desktop Screenshot" title="Desktop Screenshot" /></a></p>',
+      ),
+    );
+    expect(previewHtml.contains('<a href="https://friendica.opensocial.space/photo/abc123-0.png"><p>'), isFalse);
+  });
 }

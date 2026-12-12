@@ -33,7 +33,47 @@ class FriendicaBbcodePreview {
     // 2. Escape raw HTML so preview is safe
     text = _escapeHtml(text);
 
-    // 3. Inline images: [img]url[/img] and [img=WxH]url[/img]
+    // 3. Linked inline images (Friendica clickable Lightbox BBCode):
+    //    `[url=FULL][img=PREVIEW]alt[/img][/url]` and `[url=FULL][img]PREVIEW[/img][/url]`
+    //    Handled before standalone `[img]`/`[url]` so `<p>` never nests inside `<a>`.
+    text = text.replaceAllMapped(
+      RegExp(
+        r'\[url=([^\]]+)\]\s*\[img=(https?://[^\]]+)\]([^\[]*)\[/img\]\s*\[/url\]',
+        caseSensitive: false,
+      ),
+      (m) {
+        final href = (m.group(1) ?? '').trim();
+        final src = (m.group(2) ?? '').trim();
+        final alt = (m.group(3) ?? '').trim();
+        if (src.isEmpty) return '';
+        final altAttr = alt.isNotEmpty ? ' alt="$alt" title="$alt"' : '';
+        return '<p><a href="$href"><img src="$src"$altAttr /></a></p>';
+      },
+    );
+    text = text.replaceAllMapped(
+      RegExp(
+        r'\[url=([^\]]+)\]\s*\[img(?:=\d*x\d*)?\]([^\[]+?)\[/img\]\s*\[/url\]',
+        caseSensitive: false,
+      ),
+      (m) {
+        final href = (m.group(1) ?? '').trim();
+        final src = (m.group(2) ?? '').trim();
+        if (src.isEmpty) return '';
+        return '<p><a href="$href"><img src="$src" /></a></p>';
+      },
+    );
+
+    // 3b. Standalone inline images: `[img=URL]alt[/img]`, `[img=WxH]url[/img]`, `[img]url[/img]`
+    text = text.replaceAllMapped(
+      RegExp(r'\[img=(https?://[^\]]+)\]([^\[]*)\[/img\]', caseSensitive: false),
+      (m) {
+        final src = (m.group(1) ?? '').trim();
+        final alt = (m.group(2) ?? '').trim();
+        if (src.isEmpty) return '';
+        final altAttr = alt.isNotEmpty ? ' alt="$alt" title="$alt"' : '';
+        return '<p><img src="$src"$altAttr /></p>';
+      },
+    );
     text = text.replaceAllMapped(
       RegExp(r'\[img(?:=[^\]]*)?\]([^\[]+?)\[/img\]', caseSensitive: false),
       (m) {

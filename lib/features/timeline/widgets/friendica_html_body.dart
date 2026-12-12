@@ -98,18 +98,103 @@ class FriendicaHtmlBody extends StatelessWidget {
         if (element.localName == 'blockquote' && element.classes.contains('spoiler')) {
           return _InlineSpoilerWidget(htmlContent: element.innerHtml);
         }
-        // Render inline `<img>` cleanly with optional auth headers (essential for private photo previews!)
+        // Render clickable linked inline images (`<a href="..."><img src="..." /></a>`)
+        // with our native fullscreen zoomable Lightbox when `href` targets an image!
+        if (element.localName == 'a' &&
+            element.children.length == 1 &&
+            element.children.first.localName == 'img' &&
+            element.text.trim().isEmpty) {
+          final imgEl = element.children.first;
+          final src = imgEl.attributes['src']?.trim() ?? '';
+          final href = element.attributes['href']?.trim() ?? '';
+          final alt = (imgEl.attributes['alt'] ?? imgEl.attributes['title'] ?? '').trim();
+          if (src.startsWith('http://') || src.startsWith('https://')) {
+            final fullUrl = _resolveLightboxImageUrl(href: href, imgSrc: src);
+            return _buildInlineImage(
+              context: context,
+              cs: cs,
+              previewUrl: src,
+              lightboxUrl: fullUrl,
+              externalHref: fullUrl == null && href.isNotEmpty ? href : null,
+              altText: alt,
+            );
+          }
+        }
+        // Render standalone inline `<img>` cleanly with optional auth headers & fullscreen lightbox
         if (element.localName == 'img') {
           final src = element.attributes['src']?.trim() ?? '';
+          final alt = (element.attributes['alt'] ?? element.attributes['title'] ?? '').trim();
           if (src.startsWith('http://') || src.startsWith('https://')) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: ConstrainedBox(
+            return _buildInlineImage(
+              context: context,
+              cs: cs,
+              previewUrl: src,
+              lightboxUrl: src,
+              altText: alt,
+            );
+          }
+        }
+        return null;
+      },
+    );
+  }
+
+  /// Resolves the full-resolution image URL when an `<a>` wraps an inline `<img>`.
+  /// Returns `null` if `href` points to a regular webpage (not an image/photo page).
+  static String? _resolveLightboxImageUrl({
+    required String href,
+    required String imgSrc,
+  }) {
+    if (href.isEmpty) return imgSrc;
+    final lower = href.toLowerCase();
+    final isDirectImage = lower.contains('/photo/') ||
+        lower.contains('/proxy/') ||
+        RegExp(r'\.(?:png|jpe?g|gif|webp|avif|bmp)(?:[?#]|$)').hasMatch(lower);
+    if (isDirectImage) return href;
+
+    // Friendica photo page link (`/photos/<nick>/image/<resource-id>`) wrapping `/photo/<id>-1.ext`
+    if (RegExp(r'/photos/[^/]+/image/', caseSensitive: false).hasMatch(href)) {
+      final upgraded = imgSrc.replaceFirstMapped(
+        RegExp(r'(/photo/[^/?#]+)-[12](\.[a-z0-9]+)', caseSensitive: false),
+        (m) => '${m.group(1)}-0${m.group(2)}',
+      );
+      return upgraded;
+    }
+
+    return null;
+  }
+
+  Widget _buildInlineImage({
+    required BuildContext context,
+    required ColorScheme cs,
+    required String previewUrl,
+    required String? lightboxUrl,
+    String? externalHref,
+    String altText = '',
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () {
+            if (lightboxUrl != null) {
+              _openImageLightbox(context, lightboxUrl, altText: altText);
+            } else if (externalHref != null) {
+              final uri = Uri.tryParse(externalHref);
+              if (uri != null) {
+                launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            }
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Stack(
+              children: [
+                ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 340),
                   child: CachedNetworkImage(
-                    imageUrl: src,
+                    imageUrl: previewUrl,
                     httpHeaders: imageHeaders,
                     fit: BoxFit.contain,
                     fadeInDuration: Duration.zero,
@@ -128,19 +213,133 @@ class FriendicaHtmlBody extends StatelessWidget {
                           const Icon(Icons.broken_image_outlined, size: 18),
                           const SizedBox(width: 6),
                           Flexible(
-                            child: Text(src, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                            child: Text(
+                              previewUrl,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11),
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ),
                 ),
+                if (lightboxUrl != null)
+                  Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        Icons.zoom_in_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                if (altText.isNotEmpty)
+                  Positioned(
+                    left: 8,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'ALT',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openImageLightbox(BuildContext context, String imageUrl, {String altText = ''}) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.88),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: InteractiveViewer(
+                  minScale: 0.5,
+                  maxScale: 5.0,
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    httpHeaders: imageHeaders,
+                    fit: BoxFit.contain,
+                    fadeInDuration: Duration.zero,
+                    fadeOutDuration: Duration.zero,
+                    placeholder: (_, _) => const SizedBox(
+                      width: 120,
+                      height: 120,
+                      child: Center(child: CircularProgressIndicator(color: Colors.white)),
+                    ),
+                  ),
+                ),
               ),
-            );
-          }
-        }
-        return null;
-      },
+            ),
+            if (altText.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    altText,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: () {
+                    final uri = Uri.tryParse(imageUrl);
+                    if (uri != null) {
+                      launchUrl(uri, mode: LaunchMode.externalApplication);
+                    }
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('Original öffnen'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Schließen'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
