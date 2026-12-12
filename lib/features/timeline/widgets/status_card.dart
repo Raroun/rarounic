@@ -235,19 +235,36 @@ class _StatusCardState extends State<StatusCard> {
                                 ),
                                 if (commentedAfterCreated) ...[
                                   const SizedBox(width: 6),
-                                  Container(
-                                    padding:
-                                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: cs.primary.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      'Aktiv ${_relativeTime(ext.commentedAt!)}',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: cs.primary,
-                                        fontWeight: FontWeight.w700,
+                                  Tooltip(
+                                    message:
+                                        'Letzter Kommentar in diesem Thread: ${DateFormat('dd.MM.yyyy HH:mm').format(ext.commentedAt!.toLocal())}',
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: cs.primary.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.chat_bubble_outline_rounded,
+                                            size: 11,
+                                            color: cs.primary,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Kommentar ${_relativeTime(ext.commentedAt!)}',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: cs.primary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
