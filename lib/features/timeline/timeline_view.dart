@@ -461,10 +461,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     }).toList();
     final hiddenCount = _statuses.length - visibleStatuses.length;
 
+    final isGroupList =
+        widget.spec.kind == 'list' && (widget.spec.param?.startsWith('group:') ?? false);
+    final isChannelList =
+        widget.spec.kind == 'list' && (widget.spec.param?.startsWith('channel:') ?? false);
     final supportsSort = widget.spec.kind == 'home' ||
         widget.spec.kind == 'local' ||
         widget.spec.kind == 'federated' ||
-        (widget.spec.kind == 'list' && !(widget.spec.param?.startsWith('channel:') ?? false));
+        (widget.spec.kind == 'list' && !isChannelList && !isGroupList);
 
     final isHomeFamily = widget.spec.kind == 'home' ||
         widget.spec.kind == 'personal' ||
@@ -497,7 +501,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Icon(
-                      isTagView ? Icons.tag_rounded : Icons.dynamic_feed_rounded,
+                      isTagView
+                          ? Icons.tag_rounded
+                          : isGroupList
+                              ? Icons.forum_outlined
+                              : Icons.dynamic_feed_rounded,
                       color: cs.primary,
                       size: 18,
                     ),

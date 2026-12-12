@@ -354,10 +354,18 @@ class FriendicaApiClient {
     String? maxId,
     int limit = 20,
   }) {
+    // Friendica's `ListTimeline::getStatusesForGroup()` wraps a UNION subquery
+    // exposing only `uri-id` and `paging-id`, so any `friendica_order` other than
+    // `id` triggers a server SQL error ("Unknown column in order clause") and returns [].
+    // Channels similarly only support `id` ordering.
+    final effectiveOrder =
+        (listId.startsWith('channel:') || listId.startsWith('group:'))
+            ? TimelineOrder.id.apiValue
+            : order.apiValue;
     return _fetchStatusTimeline(
       '/api/v1/timelines/list/${Uri.encodeComponent(listId)}',
       query: {
-        'friendica_order': listId.startsWith('channel:') ? TimelineOrder.id.apiValue : order.apiValue,
+        'friendica_order': effectiveOrder,
         'limit': limit,
         'exclude_replies': excludeReplies,
         if (onlyMedia) 'only_media': true,
