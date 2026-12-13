@@ -116,10 +116,12 @@ class TimelineView extends ConsumerStatefulWidget {
 
 class _TimelineViewState extends ConsumerState<TimelineView> {
   final _scrollController = ScrollController();
+  final _centerKey = GlobalKey();
   Timer? _autoRefreshTimer;
 
   List<FriendicaStatus> _statuses = [];
   List<FriendicaStatus> _pendingNewStatuses = [];
+  int _unseenNewCount = 0;
   String? _nextCursor;
   bool _loading = false;
   bool _loadingMore = false;
@@ -131,7 +133,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   bool _excludeReplies = true;
 
   bool get _isScrolledDown =>
-      _scrollController.hasClients && _scrollController.offset > 24;
+      _scrollController.hasClients &&
+      _scrollController.position.pixels > _scrollController.position.minScrollExtent + 24;
 
   @override
   void initState() {
@@ -156,6 +159,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _loadGeneration++;
       _statuses = [];
       _pendingNewStatuses = [];
+      _unseenNewCount = 0;
       _nextCursor = null;
       _loading = false;
       _loadingMore = false;
@@ -176,8 +180,20 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 400 &&
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    // Automatically clear the "↑ N new posts" badge once the user scrolls up to the top
+    if (_unseenNewCount > 0 && pos.pixels <= pos.minScrollExtent + 24) {
+      setState(() => _unseenNewCount = 0);
+      final client = ref.read(apiClientProvider);
+      final newest = _pendingNewStatuses.isNotEmpty
+          ? _pendingNewStatuses.first
+          : (_statuses.isNotEmpty ? _statuses.first : null);
+      if (widget.spec.kind == 'home' && client != null && newest != null) {
+        client.saveMarker(timeline: 'home', lastReadId: newest.id);
+      }
+    }
+    if (pos.pixels >= pos.maxScrollExtent - 400 &&
         !_loadingMore &&
         !_loading &&
         _nextCursor != null) {
@@ -237,6 +253,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           _statuses.isNotEmpty &&
           (backgroundPoll || _isScrolledDown || _pendingNewStatuses.isNotEmpty);
 
+      final prevPendingIds = _pendingNewStatuses.map((s) => s.id).toSet();
       final merged = TimelineView.mergeRefreshedStatuses(
         current: _statuses,
         existingPending: _pendingNewStatuses,
@@ -245,10 +262,19 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         hardReset: hardReset || _showingCacheOnly && !_isScrolledDown,
       );
 
+      final newlyAddedCount = merged.pendingNewStatuses
+          .where((s) => !prevPendingIds.contains(s.id))
+          .length;
+
       final hadStatusesBefore = _statuses.isNotEmpty;
       setState(() {
         _statuses = merged.visibleStatuses;
         _pendingNewStatuses = merged.pendingNewStatuses;
+        if (!preservePosition || hardReset) {
+          _unseenNewCount = 0;
+        } else if (newlyAddedCount > 0) {
+          _unseenNewCount += newlyAddedCount;
+        }
         if (hardReset || !hadStatusesBefore || _showingCacheOnly || _nextCursor == null) {
           _nextCursor = page.nextCursor;
         }
@@ -279,24 +305,21 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     }
   }
 
-  void _revealPendingNewStatuses() {
-    if (_pendingNewStatuses.isEmpty) return;
-    final currentIds = _statuses.map((s) => s.id).toSet();
-    final toPrepend = _pendingNewStatuses.where((s) => !currentIds.contains(s.id)).toList();
-    setState(() {
-      _statuses = [...toPrepend, ..._statuses];
-      _pendingNewStatuses = [];
-    });
+  void _scrollToTopOfNewStatuses() {
+    setState(() => _unseenNewCount = 0);
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 280),
+        _scrollController.position.minScrollExtent,
+        duration: const Duration(milliseconds: 300),
         curve: Curves.easeOutCubic,
       );
     }
     final client = ref.read(apiClientProvider);
-    if (widget.spec.kind == 'home' && client != null && _statuses.isNotEmpty) {
-      client.saveMarker(timeline: 'home', lastReadId: _statuses.first.id);
+    final newest = _pendingNewStatuses.isNotEmpty
+        ? _pendingNewStatuses.first
+        : (_statuses.isNotEmpty ? _statuses.first : null);
+    if (widget.spec.kind == 'home' && client != null && newest != null) {
+      client.saveMarker(timeline: 'home', lastReadId: newest.id);
     }
   }
 
@@ -317,7 +340,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         maxId: _nextCursor,
       );
       if (!mounted || gen != _loadGeneration || widget.spec != requestedSpec) return;
-      final existingIds = _statuses.map((s) => s.id).toSet();
+      final existingIds = {
+        ..._pendingNewStatuses.map((s) => s.id),
+        ..._statuses.map((s) => s.id),
+      };
       final merged = [
         ..._statuses,
         ...page.items.where((s) => !existingIds.contains(s.id)),
@@ -698,14 +724,59 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final activeAcc = ref.watch(accountsProvider).activeAccount;
     final followedTags = ref.watch(followedTagsProvider).asData?.value ?? const <String>[];
 
-    final visibleStatuses = _statuses.where((s) {
+    bool matchesAllFilters(FriendicaStatus s) {
       if (!_matchesProtocolAndType(s, protoFilter, accTypeFilter)) return false;
       for (final rule in filters) {
         if (rule.matches(s)) return false;
       }
       return true;
-    }).toList();
-    final hiddenCount = _statuses.length - visibleStatuses.length;
+    }
+
+    final visiblePrepended = _pendingNewStatuses.where(matchesAllFilters).toList();
+    final visibleStatuses = _statuses.where(matchesAllFilters).toList();
+    final totalCount = _pendingNewStatuses.length + _statuses.length;
+    final hiddenCount = totalCount - (visiblePrepended.length + visibleStatuses.length);
+    final badgeCount = _unseenNewCount.clamp(0, visiblePrepended.length);
+
+    Widget buildStatusCard(FriendicaStatus status) {
+      final display = status.displayStatus;
+      final isOwn = activeAcc != null && display.account.id == activeAcc.accountId;
+
+      return StatusCard(
+        key: ValueKey('status_${status.id}'),
+        status: status,
+        isCompact: widget.isDeckColumn,
+        isSelected: widget.selectedStatusId == display.id,
+        onTap: () => widget.onSelectStatus(display),
+        onReply: () async {
+          final posted = await showComposerDialog(context, replyTo: display);
+          if (posted != null) _refreshFromServer();
+        },
+        onQuote: () async {
+          final posted = await showComposerDialog(context, quoteStatus: display);
+          if (posted != null) _refreshFromServer();
+        },
+        onToggleFavourite: () => _toggleFavourite(status),
+        onToggleDislike: () => _toggleDislike(status),
+        onToggleReblog: () => _toggleReblog(status),
+        onToggleBookmark: () => _toggleBookmark(status),
+        onTogglePin: isOwn ? () => _togglePin(status) : null,
+        onToggleMute: () => _toggleMute(status),
+        onShowReactions: () => _showReactionsDialog(display),
+        onEdit: isOwn
+            ? () async {
+                final edited = await showComposerDialog(
+                  context,
+                  editStatus: display,
+                );
+                if (edited != null) _replaceStatusInList(edited);
+              }
+            : null,
+        onHashtagTap: widget.onOpenHashtag,
+        onAccountTap: _handleAccountTap,
+        onDelete: isOwn ? () => _deleteStatus(status) : null,
+      );
+    }
 
     final isGroupList =
         widget.spec.kind == 'list' && (widget.spec.param?.startsWith('group:') ?? false);
@@ -1049,7 +1120,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   child: ConstrainedBox(
                     constraints:
                         BoxConstraints(maxWidth: widget.isDeckColumn ? double.infinity : 840),
-                    child: visibleStatuses.isEmpty && !_loading
+                    child: visibleStatuses.isEmpty && visiblePrepended.isEmpty && !_loading
                         ? ListView(
                             children: [
                               const SizedBox(height: 80),
@@ -1071,64 +1142,49 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                               ),
                             ],
                           )
-                        : ListView.builder(
+                        : CustomScrollView(
                             controller: _scrollController,
-                            padding: const EdgeInsets.only(top: 10, bottom: 90),
-                            itemCount: visibleStatuses.length + (_loadingMore ? 1 : 0),
-                            itemBuilder: (context, index) {
-                              if (index >= visibleStatuses.length) {
-                                return const Padding(
-                                  padding: EdgeInsets.all(20),
-                                  child: Center(child: CircularProgressIndicator()),
-                                );
-                              }
-                              final status = visibleStatuses[index];
-                              final display = status.displayStatus;
-                              final isOwn =
-                                  activeAcc != null && display.account.id == activeAcc.accountId;
-
-                              return StatusCard(
-                                key: ValueKey('status_${status.id}'),
-                                status: status,
-                                isCompact: widget.isDeckColumn,
-                                isSelected: widget.selectedStatusId == display.id,
-                                onTap: () => widget.onSelectStatus(display),
-                                onReply: () async {
-                                  final posted =
-                                      await showComposerDialog(context, replyTo: display);
-                                  if (posted != null) _refreshFromServer();
-                                },
-                                onQuote: () async {
-                                  final posted =
-                                      await showComposerDialog(context, quoteStatus: display);
-                              if (posted != null) _refreshFromServer();
-                            },
-                            onToggleFavourite: () => _toggleFavourite(status),
-                            onToggleDislike: () => _toggleDislike(status),
-                            onToggleReblog: () => _toggleReblog(status),
-                            onToggleBookmark: () => _toggleBookmark(status),
-                            onTogglePin: isOwn ? () => _togglePin(status) : null,
-                            onToggleMute: () => _toggleMute(status),
-                            onShowReactions: () => _showReactionsDialog(display),
-                            onEdit: isOwn
-                                ? () async {
-                                    final edited = await showComposerDialog(
-                                      context,
-                                      editStatus: display,
-                                    );
-                                    if (edited != null) _replaceStatusInList(edited);
-                                  }
-                                : null,
-                            onHashtagTap: widget.onOpenHashtag,
-                            onAccountTap: _handleAccountTap,
-                            onDelete: isOwn ? () => _deleteStatus(status) : null,
-                          );
-                        },
-                      ),
+                            center: _centerKey,
+                            slivers: [
+                              if (visiblePrepended.isNotEmpty)
+                                SliverPadding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  sliver: SliverList.builder(
+                                    itemCount: visiblePrepended.length,
+                                    itemBuilder: (context, index) {
+                                      // Grows upwards from _centerKey (0 px scroll shift!):
+                                      // index 0 sits right above _centerKey, last index is newest at the very top.
+                                      final status =
+                                          visiblePrepended[visiblePrepended.length - 1 - index];
+                                      return buildStatusCard(status);
+                                    },
+                                  ),
+                                ),
+                              SliverPadding(
+                                key: _centerKey,
+                                padding: EdgeInsets.only(
+                                  top: visiblePrepended.isEmpty ? 10 : 0,
+                                  bottom: 90,
+                                ),
+                                sliver: SliverList.builder(
+                                  itemCount: visibleStatuses.length + (_loadingMore ? 1 : 0),
+                                  itemBuilder: (context, index) {
+                                    if (index >= visibleStatuses.length) {
+                                      return const Padding(
+                                        padding: EdgeInsets.all(20),
+                                        child: Center(child: CircularProgressIndicator()),
+                                      );
+                                    }
+                                    return buildStatusCard(visibleStatuses[index]);
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
                   ),
                 ),
               ),
-              if (_pendingNewStatuses.isNotEmpty)
+              if (badgeCount > 0)
                 Positioned(
                   top: 12,
                   left: 0,
@@ -1141,7 +1197,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       borderRadius: BorderRadius.circular(20),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(20),
-                        onTap: _revealPendingNewStatuses,
+                        onTap: _scrollToTopOfNewStatuses,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                           child: Row(
@@ -1154,11 +1210,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                _pendingNewStatuses.length == 1
+                                badgeCount == 1
                                     ? context.tr('1 neuer Beitrag', '1 new post')
                                     : context.tr(
-                                        '${_pendingNewStatuses.length} neue Beiträge',
-                                        '${_pendingNewStatuses.length} new posts',
+                                        '$badgeCount neue Beiträge',
+                                        '$badgeCount new posts',
                                       ),
                                 style: TextStyle(
                                   color: cs.onPrimary,
