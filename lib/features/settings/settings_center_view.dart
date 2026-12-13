@@ -386,66 +386,80 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
 
     return Column(
       children: [
-        // Header + Tabs (skip duplicate title row on mobile where AppBar already displays it)
-        Container(
-          padding: EdgeInsets.fromLTRB(isDesktop ? 20 : 4, isDesktop ? 14 : 0, isDesktop ? 16 : 4, 0),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerLow,
-            border: Border(
-              bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)),
+        // Unified 56 px Full-Width Header on desktop + Tabs directly below
+        if (isDesktop)
+          Container(
+            width: double.infinity,
+            height: RarounicTheme.topBarHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(
+                bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(Icons.tune_rounded, color: cs.primary, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Einstellungen',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(width: 12),
+                if (active != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      active.fullHandle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Neu laden',
+                  onPressed: () {
+                    _loadNativeAccountData();
+                    _loadModerationLists();
+                    _loadCacheStats();
+                  },
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                ),
+              ],
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (isDesktop) ...[
-                Row(
-                  children: [
-                    Icon(Icons.tune_rounded, color: cs.primary, size: 22),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Einstellungen',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(width: 12),
-                    if (active != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          active.fullHandle,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: cs.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: 'Neu laden',
-                      onPressed: () {
-                        _loadNativeAccountData();
-                        _loadModerationLists();
-                        _loadCacheStats();
-                      },
-                      icon: const Icon(Icons.refresh_rounded, size: 20),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-              ],
-              TabBar(
-                controller: _tabController,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: [
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(horizontal: isDesktop ? 12 : 4),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
+            border: Border(
+              bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+            ),
+          ),
+          child: TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [
                   Tab(
                     icon: isDesktop ? const Icon(Icons.public_rounded, size: 18) : null,
                     text: isDesktop ? 'Friendica-Server & Addons' : 'Server & Addons',
@@ -471,8 +485,6 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                     text: 'App & Design',
                   ),
                 ],
-              ),
-            ],
           ),
         ),
 

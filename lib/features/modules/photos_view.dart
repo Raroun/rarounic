@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../composer/composer_dialog.dart';
@@ -1248,14 +1249,17 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           )
         else if (!widget.embedded)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            width: double.infinity,
+            constraints: const BoxConstraints(minHeight: RarounicTheme.topBarHeight),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color,
               border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
             ),
             child: Wrap(
               spacing: 10,
-              runSpacing: 8,
+              runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(

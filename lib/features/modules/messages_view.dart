@@ -12,6 +12,7 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../composer/bbcode_preview.dart';
@@ -634,11 +635,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
     return Column(
       children: [
-        // Modern Elevated Header (compact on phones, full header on desktop)
+        // Unified Full-Width Top Header (aligns with 56 px Sidebar & XMPP bar on desktop)
         Container(
+          width: double.infinity,
+          constraints: BoxConstraints(minHeight: isWide ? RarounicTheme.topBarHeight : 0),
+          alignment: Alignment.centerLeft,
           padding: EdgeInsets.symmetric(
             horizontal: isWide ? 18 : 10,
-            vertical: isWide ? 12 : 8,
+            vertical: isWide ? 6 : 8,
           ),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
@@ -647,7 +651,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           child: isWide
               ? Wrap(
                   spacing: 12,
-                  runSpacing: 8,
+                  runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Row(

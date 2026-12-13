@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 
@@ -95,92 +96,98 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
 
     return Column(
       children: [
-        // Elevated Header + Filter Bar
+        // Unified 56 px Full-Width Top Header
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 12, 14, 10),
+          width: double.infinity,
+          height: RarounicTheme.topBarHeight,
+          padding: const EdgeInsets.fromLTRB(18, 0, 14, 0),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(Icons.notifications_rounded, color: cs.primary, size: 18),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: cs.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(Icons.notifications_rounded, color: cs.primary, size: 20),
+                  Text(
+                    'Benachrichtigungen',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Benachrichtigungen',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        unreadTotal > 0 ? '$unreadTotal ungelesen' : 'Alles auf dem neuesten Stand',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelSmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final client = ref.read(apiClientProvider);
-                      if (client == null) return;
-                      await client.clearNotifications();
-                      _load();
-                    },
-                    icon: const Icon(Icons.done_all_rounded, size: 17),
-                    label: const Text('Alle gelesen'),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: 'Aktualisieren',
-                    onPressed: _load,
-                    icon: const Icon(Icons.refresh_rounded),
+                  Text(
+                    unreadTotal > 0 ? '$unreadTotal ungelesen' : 'Alles auf dem neuesten Stand',
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final entry in const [
-                      ('all', 'Alle', Icons.all_inbox_outlined),
-                      ('unread', 'Ungelesen', Icons.mark_email_unread_outlined),
-                      ('mention', 'Erwähnungen', Icons.alternate_email_rounded),
-                      ('favourite', 'Likes', Icons.thumb_up_outlined),
-                      ('reblog', 'Geteilt', Icons.repeat_rounded),
-                      ('follow', 'Folgen', Icons.person_add_outlined),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          avatar: Icon(entry.$3, size: 15),
-                          label: Text(entry.$2, style: const TextStyle(fontSize: 12)),
-                          selected: _filter == entry.$1,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (_) => setState(() => _filter = entry.$1),
-                        ),
-                      ),
-                  ],
-                ),
+              const Spacer(),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final client = ref.read(apiClientProvider);
+                  if (client == null) return;
+                  await client.clearNotifications();
+                  _load();
+                },
+                icon: const Icon(Icons.done_all_rounded, size: 17),
+                label: const Text('Alle gelesen'),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Aktualisieren',
+                onPressed: _load,
+                icon: const Icon(Icons.refresh_rounded),
               ),
             ],
+          ),
+        ),
+        // Secondary Filter Pill Bar below the unified top line
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
+            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final entry in const [
+                  ('all', 'Alle', Icons.all_inbox_outlined),
+                  ('unread', 'Ungelesen', Icons.mark_email_unread_outlined),
+                  ('mention', 'Erwähnungen', Icons.alternate_email_rounded),
+                  ('favourite', 'Likes', Icons.thumb_up_outlined),
+                  ('reblog', 'Geteilt', Icons.repeat_rounded),
+                  ('follow', 'Folgen', Icons.person_add_outlined),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      avatar: Icon(entry.$3, size: 15),
+                      label: Text(entry.$2, style: const TextStyle(fontSize: 12)),
+                      selected: _filter == entry.$1,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _filter = entry.$1),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         if (_error != null)

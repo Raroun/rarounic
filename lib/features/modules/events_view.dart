@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../timeline/widgets/friendica_html_body.dart';
@@ -198,11 +199,14 @@ class _EventsViewState extends ConsumerState<EventsView> {
 
     return Column(
       children: [
-        // Modern Elevated Header (compact single row on phones, full header on desktop)
+        // Unified Full-Width Top Header (aligns with 56 px Sidebar & XMPP bar on desktop)
         Container(
+          width: double.infinity,
+          constraints: BoxConstraints(minHeight: isWide ? RarounicTheme.topBarHeight : 0),
+          alignment: Alignment.centerLeft,
           padding: EdgeInsets.symmetric(
             horizontal: isWide ? 18 : 10,
-            vertical: isWide ? 12 : 6,
+            vertical: 6,
           ),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
@@ -211,7 +215,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
           child: isWide
               ? Wrap(
                   spacing: 12,
-                  runSpacing: 8,
+                  runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Row(

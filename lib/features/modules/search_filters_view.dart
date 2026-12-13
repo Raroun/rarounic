@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../composer/composer_dialog.dart';
@@ -182,18 +183,57 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final filters = ref.watch(localFiltersProvider);
     final drafts = ref.watch(draftsProvider);
+    final isDesktop = MediaQuery.sizeOf(context).width >= 960;
 
     return Column(
       children: [
-        TabBar(
-          controller: _tabs,
-          tabs: [
-            const Tab(icon: Icon(Icons.search), text: 'Suche & Trends'),
-            Tab(icon: const Icon(Icons.filter_alt_outlined), text: 'Filter (${filters.length})'),
-            Tab(icon: const Icon(Icons.drafts_outlined), text: 'Entwürfe (${drafts.length})'),
-          ],
+        if (isDesktop)
+          Container(
+            width: double.infinity,
+            height: RarounicTheme.topBarHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(Icons.manage_search_rounded, color: cs.primary, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Suche, Filter & Entwürfe',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+          ),
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
+            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
+          ),
+          child: TabBar(
+            controller: _tabs,
+            tabs: [
+              const Tab(icon: Icon(Icons.search), text: 'Suche & Trends'),
+              Tab(icon: const Icon(Icons.filter_alt_outlined), text: 'Filter (${filters.length})'),
+              Tab(icon: const Icon(Icons.drafts_outlined), text: 'Entwürfe (${drafts.length})'),
+            ],
+          ),
         ),
         Expanded(
           child: TabBarView(
