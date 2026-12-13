@@ -385,6 +385,212 @@ class DeckColumnsNotifier extends Notifier<List<TimelineSpec>> {
 final deckColumnsProvider =
     NotifierProvider<DeckColumnsNotifier, List<TimelineSpec>>(DeckColumnsNotifier.new);
 
+/// Persistent user-customizable sidebar group & item ordering.
+class SidebarLayoutConfig {
+  const SidebarLayoutConfig({
+    required this.groupOrder,
+    required this.itemOrders,
+  });
+
+  static const defaultGroupOrder = <String>[
+    'streams',
+    'communication',
+    'collections',
+    'tools',
+    'filters',
+  ];
+
+  static const defaultItemOrders = <String, List<String>>{
+    'streams': ['home', 'local', 'federated', 'deck'],
+    'communication': ['notifications', 'messages', 'xmpp'],
+    'collections': ['circles', 'groups', 'channels', 'hashtags'],
+    'tools': ['photos', 'events', 'contacts', 'search', 'settings'],
+    'filters': ['protocols', 'account_types'],
+  };
+
+  static const defaults = SidebarLayoutConfig(
+    groupOrder: defaultGroupOrder,
+    itemOrders: defaultItemOrders,
+  );
+
+  final List<String> groupOrder;
+  final Map<String, List<String>> itemOrders;
+
+  List<String> itemsFor(String groupId) {
+    final fallback = defaultItemOrders[groupId] ?? const <String>[];
+    return _normalizeOrder(itemOrders[groupId] ?? fallback, fallback);
+  }
+
+  /// Reorders top-level groups using already-adjusted target index (matching
+  /// Flutter's `ReorderableListView.onReorderItem`).
+  SidebarLayoutConfig reorderGroup(int oldIndex, int newIndex) {
+    final next = List<String>.from(groupOrder);
+    if (oldIndex < 0 || oldIndex >= next.length) return this;
+    final target = newIndex.clamp(0, next.length - 1);
+    if (target == oldIndex) return this;
+    final moved = next.removeAt(oldIndex);
+    next.insert(target, moved);
+    return SidebarLayoutConfig(groupOrder: next, itemOrders: itemOrders);
+  }
+
+  SidebarLayoutConfig moveGroup(String groupId, int delta) {
+    final idx = groupOrder.indexOf(groupId);
+    if (idx < 0) return this;
+    final target = (idx + delta).clamp(0, groupOrder.length - 1);
+    if (target == idx) return this;
+    final next = List<String>.from(groupOrder);
+    final moved = next.removeAt(idx);
+    next.insert(target, moved);
+    return SidebarLayoutConfig(groupOrder: next, itemOrders: itemOrders);
+  }
+
+  /// Reorders an item inside [groupId] using already-adjusted visible index
+  /// (matching Flutter's `ReorderableListView.onReorderItem`).
+  SidebarLayoutConfig reorderItem(
+    String groupId,
+    List<String> visibleIds,
+    int oldVisibleIndex,
+    int newVisibleIndex,
+  ) {
+    if (oldVisibleIndex < 0 || oldVisibleIndex >= visibleIds.length) return this;
+    final targetVisible = newVisibleIndex.clamp(0, visibleIds.length - 1);
+    if (targetVisible == oldVisibleIndex) return this;
+
+    final movedId = visibleIds[oldVisibleIndex];
+    final anchorId = visibleIds[targetVisible];
+    final full = List<String>.from(itemsFor(groupId));
+    final fromIdx = full.indexOf(movedId);
+    final toIdx = full.indexOf(anchorId);
+    if (fromIdx < 0 || toIdx < 0) return this;
+    full.removeAt(fromIdx);
+    full.insert(toIdx, movedId);
+
+    return SidebarLayoutConfig(
+      groupOrder: groupOrder,
+      itemOrders: {...itemOrders, groupId: full},
+    );
+  }
+
+  SidebarLayoutConfig moveItem(
+    String groupId,
+    List<String> visibleIds,
+    String itemId,
+    int delta,
+  ) {
+    final idx = visibleIds.indexOf(itemId);
+    if (idx < 0) return this;
+    final target = (idx + delta).clamp(0, visibleIds.length - 1);
+    if (target == idx) return this;
+    final anchorId = visibleIds[target];
+    final full = List<String>.from(itemsFor(groupId));
+    final fromIdx = full.indexOf(itemId);
+    final toIdx = full.indexOf(anchorId);
+    if (fromIdx < 0 || toIdx < 0) return this;
+    full.removeAt(fromIdx);
+    full.insert(toIdx, itemId);
+    return SidebarLayoutConfig(
+      groupOrder: groupOrder,
+      itemOrders: {...itemOrders, groupId: full},
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'groupOrder': groupOrder,
+        'itemOrders': itemOrders,
+      };
+
+  factory SidebarLayoutConfig.fromJson(Map<String, dynamic> json) {
+    final rawGroups = (json['groupOrder'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    final normalizedGroups = _normalizeOrder(rawGroups, defaultGroupOrder);
+
+    final rawItems = json['itemOrders'] as Map<String, dynamic>? ?? const {};
+    final normalizedItems = <String, List<String>>{};
+    for (final entry in defaultItemOrders.entries) {
+      final saved = (rawItems[entry.key] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList();
+      normalizedItems[entry.key] = _normalizeOrder(saved, entry.value);
+    }
+
+    return SidebarLayoutConfig(
+      groupOrder: normalizedGroups,
+      itemOrders: normalizedItems,
+    );
+  }
+
+  static List<String> _normalizeOrder(List<String> saved, List<String> canonical) {
+    final allowed = canonical.toSet();
+    final out = <String>[];
+    for (final id in saved) {
+      if (allowed.contains(id) && !out.contains(id)) {
+        out.add(id);
+      }
+    }
+    for (final id in canonical) {
+      if (!out.contains(id)) {
+        out.add(id);
+      }
+    }
+    return out;
+  }
+}
+
+class SidebarLayoutNotifier extends Notifier<SidebarLayoutConfig> {
+  static const _prefKey = 'sidebar_layout_v1';
+  bool _dirty = false;
+
+  @override
+  SidebarLayoutConfig build() {
+    Future.microtask(_load);
+    return SidebarLayoutConfig.defaults;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (_dirty || raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        state = SidebarLayoutConfig.fromJson(decoded);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _save(SidebarLayoutConfig next) async {
+    _dirty = true;
+    state = next;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, jsonEncode(next.toJson()));
+  }
+
+  Future<void> reorderGroup(int oldIndex, int newIndex) =>
+      _save(state.reorderGroup(oldIndex, newIndex));
+
+  Future<void> moveGroup(String groupId, int delta) => _save(state.moveGroup(groupId, delta));
+
+  Future<void> reorderItem(
+    String groupId,
+    List<String> visibleIds,
+    int oldIndex,
+    int newIndex,
+  ) =>
+      _save(state.reorderItem(groupId, visibleIds, oldIndex, newIndex));
+
+  Future<void> moveItem(
+    String groupId,
+    List<String> visibleIds,
+    String itemId,
+    int delta,
+  ) =>
+      _save(state.moveItem(groupId, visibleIds, itemId, delta));
+
+  Future<void> reset() => _save(SidebarLayoutConfig.defaults);
+}
+
+final sidebarLayoutProvider =
+    NotifierProvider<SidebarLayoutNotifier, SidebarLayoutConfig>(SidebarLayoutNotifier.new);
+
 final followedTagsProvider = FutureProvider<List<String>>((ref) async {
   final client = ref.watch(apiClientProvider);
   if (client == null) return const [];

@@ -649,4 +649,45 @@ void main() {
     expect(await service.unlock('NeuesKennwort2026!'), isTrue);
     expect(await store.read(key: 'tok'), 'portable-secret-xyz');
   });
+
+  test('SidebarLayoutConfig reorders groups & items, round-trips JSON, and merges missing defaults',
+      () {
+    var cfg = SidebarLayoutConfig.defaults;
+    expect(cfg.groupOrder, ['streams', 'communication', 'collections', 'tools', 'filters']);
+
+    // Drag 'collections' (index 2) to the very top (index 0)
+    cfg = cfg.reorderGroup(2, 0);
+    expect(cfg.groupOrder.first, 'collections');
+
+    // Move 'filters' up by 1 using arrow helper
+    cfg = cfg.moveGroup('filters', -1);
+    expect(cfg.groupOrder[3], 'filters');
+
+    // Reorder items inside 'tools' (move 'settings' from index 4 to index 0)
+    final visibleTools = cfg.itemsFor('tools');
+    cfg = cfg.reorderItem('tools', visibleTools, 4, 0);
+    expect(cfg.itemsFor('tools').first, 'settings');
+
+    // Move 'photos' down by 1 within 'tools'
+    cfg = cfg.moveItem('tools', cfg.itemsFor('tools'), 'photos', 1);
+    expect(cfg.itemsFor('tools')[2], 'photos');
+
+    // JSON round-trip preserves exact ordering
+    final decoded = SidebarLayoutConfig.fromJson(
+      jsonDecode(jsonEncode(cfg.toJson())) as Map<String, dynamic>,
+    );
+    expect(decoded.groupOrder, cfg.groupOrder);
+    expect(decoded.itemsFor('tools'), cfg.itemsFor('tools'));
+
+    // Partial/legacy JSON automatically appends missing groups & items
+    final partial = SidebarLayoutConfig.fromJson({
+      'groupOrder': ['tools', 'unknown_legacy'],
+      'itemOrders': {
+        'streams': ['federated', 'home'],
+      },
+    });
+    expect(partial.groupOrder.first, 'tools');
+    expect(partial.groupOrder.length, SidebarLayoutConfig.defaultGroupOrder.length);
+    expect(partial.itemsFor('streams'), ['federated', 'home', 'local', 'deck']);
+  });
 }

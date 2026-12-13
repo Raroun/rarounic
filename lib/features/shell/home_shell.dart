@@ -55,6 +55,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   _Section _section = _Section.timeline;
   TimelineSpec _activeStream = const TimelineSpec(kind: 'home', title: 'Netzwerk');
   bool _workspaceRestored = false;
+  bool _editingSidebar = false;
   _Section? _lastSavedSection;
   String? _lastSavedStreamJson;
 
@@ -740,6 +741,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final protoFilter = ref.watch(protocolFilterProvider);
     final accTypeFilter = ref.watch(accountTypeFilterProvider);
     final deckMode = ref.watch(deckModeProvider);
+    final sidebarLayout = ref.watch(sidebarLayoutProvider);
 
     void maybeClose() {
       if (closeDrawerOnTap && Navigator.of(context).canPop()) {
@@ -994,384 +996,99 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
         const SizedBox(height: 4),
 
-        // Scrollable Friendica Navigation Tree
+        // Optional Sidebar Reorder Banner (Drag & Drop + ↑/↓ arrows for Desktop & Mobile)
+        if (_editingSidebar)
+          Container(
+            margin: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: accent.primary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: accent.primary.withValues(alpha: 0.45)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.drag_indicator_rounded, size: 16, color: accent.primary),
+                    const SizedBox(width: 5),
+                    const Expanded(
+                      child: Text(
+                        'Menü sortieren',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: RarounicTheme.sidebarText,
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => ref.read(sidebarLayoutProvider.notifier).reset(),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: Text(
+                          'Standard',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: RarounicTheme.sidebarMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => setState(() => _editingSidebar = false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: accent.primary,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'Fertig',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'Gruppen & Einträge am ≡ Griff ziehen oder mit ↑ / ↓ verschieben.',
+                  style: TextStyle(fontSize: 10.5, color: RarounicTheme.sidebarMuted),
+                ),
+              ],
+            ),
+          ),
+
+        // Scrollable & Customizable Friendica Navigation Tree
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            children: [
-              const _SidebarSectionLabel('STREAMS'),
-              _DarkNavTile(
-                icon: Icons.dynamic_feed_rounded,
-                label: 'Netzwerk (Home)',
-                accent: accent.primary,
-                selected: _section == _Section.timeline &&
-                    !deckMode &&
-                    (_activeStream.kind == 'home' ||
-                        _activeStream.kind == 'personal' ||
-                        _activeStream.kind == 'bookmarks'),
-                onTap: () {
-                  ref.read(deckModeProvider.notifier).set(false);
-                  _openStream(const TimelineSpec(kind: 'home', title: 'Netzwerk'));
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.home_work_outlined,
-                label: 'Lokale Community',
-                accent: accent.primary,
-                selected: _section == _Section.timeline && !deckMode && _activeStream.kind == 'local',
-                onTap: () {
-                  ref.read(deckModeProvider.notifier).set(false);
-                  _openStream(const TimelineSpec(kind: 'local', title: 'Lokale Community'));
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.public_rounded,
-                label: 'Globales Fediverse',
-                accent: accent.primary,
-                selected:
-                    _section == _Section.timeline && !deckMode && _activeStream.kind == 'federated',
-                onTap: () {
-                  ref.read(deckModeProvider.notifier).set(false);
-                  _openStream(const TimelineSpec(kind: 'federated', title: 'Globales Fediverse'));
-                  maybeClose();
-                },
-              ),
-              if (isDesktop)
-                _DarkNavTile(
-                  icon: Icons.view_column_rounded,
-                  label: 'Deck-Modus (Multi-Spalten)',
-                  accent: accent.primary,
-                  selected: _section == _Section.timeline && deckMode,
-                  onTap: () {
-                    ref.read(deckModeProvider.notifier).toggle();
-                    setState(() => _section = _Section.timeline);
-                  },
-                ),
-
-              const SizedBox(height: 8),
-              const _SidebarSectionLabel('FRIENDICA MODULE'),
-              _DarkNavTile(
-                icon: Icons.notifications_outlined,
-                label: 'Benachrichtigungen',
-                accent: accent.primary,
-                badgeCount: unreadCount,
-                selected: _section == _Section.notifications,
-                onTap: () {
-                  setState(() => _section = _Section.notifications);
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.forum_outlined,
-                label: 'Private Nachrichten',
-                accent: accent.primary,
-                selected: _section == _Section.messages,
-                onTap: () {
-                  setState(() => _section = _Section.messages);
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.chat_rounded,
-                label: xmppState.status == XmppConnectionStatus.connected
-                    ? 'XMPP Chat (Online)'
-                    : 'XMPP Chat einblenden',
-                accent: xmppState.status == XmppConnectionStatus.connected
-                    ? xmppState.ownPresence.color
-                    : accent.primary,
-                badgeCount: xmppState.totalUnread,
-                selected: xmppState.isPanelOpen,
-                onTap: () {
-                  if (closeDrawerOnTap && Navigator.of(context).canPop()) {
-                    Navigator.of(context).pop();
-                    showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      useSafeArea: true,
-                      builder: (ctx) => SizedBox(
-                        height: MediaQuery.of(ctx).size.height * 0.85,
-                        child: XmppChatPanel(onClose: () => Navigator.of(ctx).pop()),
-                      ),
-                    );
-                  } else {
-                    ref.read(xmppProvider.notifier).togglePanel();
-                  }
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.calendar_month_outlined,
-                label: 'Kalender & Events',
-                accent: accent.primary,
-                selected: _section == _Section.events,
-                onTap: () {
-                  setState(() => _section = _Section.events);
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.photo_library_outlined,
-                label: 'Fotos & Fotoalben',
-                accent: accent.primary,
-                selected: _section == _Section.photos,
-                onTap: () {
-                  setState(() => _section = _Section.photos);
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.groups_rounded,
-                label: 'Kreise, Kontakte & Geplant',
-                accent: accent.primary,
-                selected: _section == _Section.contacts,
-                onTap: () {
-                  setState(() => _section = _Section.contacts);
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.search_rounded,
-                label: 'Suche, Filter & Entwürfe',
-                accent: accent.primary,
-                selected: _section == _Section.search,
-                onTap: () {
-                  setState(() => _section = _Section.search);
-                  maybeClose();
-                },
-              ),
-              _DarkNavTile(
-                icon: Icons.tune_rounded,
-                label: 'Einstellungen (Server & App)',
-                accent: accent.primary,
-                selected: _section == _Section.settings,
-                onTap: () {
-                  setState(() => _section = _Section.settings);
-                  maybeClose();
-                },
-              ),
-
-              const SizedBox(height: 8),
-              const _SidebarSectionLabel('KREISE, FOREN & KANÄLE'),
-
-              listsAsync.when(
-                loading: () => const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: LinearProgressIndicator(minHeight: 2),
-                ),
-                error: (_, _) => const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Text('Listen nicht ladbar',
-                      style: TextStyle(color: Colors.redAccent, fontSize: 12)),
-                ),
-                data: (lists) {
-                  final circles = lists.where((l) => l.kind == FriendicaListKind.circle).toList();
-                  final channels = lists.where((l) => l.kind == FriendicaListKind.channel).toList();
-                  final groups = lists.where((l) => l.kind == FriendicaListKind.group).toList();
-
-                  return Column(
-                    children: [
-                      if (circles.isNotEmpty)
-                        _DarkCollapsibleSection(
-                          title: 'Kreise (${circles.length})',
-                          icon: Icons.donut_large_rounded,
-                          accent: accent.primary,
-                          initiallyExpanded: true,
-                          trailingAction: IconButton(
-                            tooltip: 'Kreise bearbeiten',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.edit_outlined,
-                                size: 15, color: RarounicTheme.sidebarMuted),
-                            onPressed: () {
-                              setState(() => _section = _Section.contacts);
-                              maybeClose();
-                            },
-                          ),
-                          items: circles,
-                          activeParam: _section == _Section.timeline && _activeStream.kind == 'list'
-                              ? _activeStream.param
-                              : null,
-                          onSelect: (l) {
-                            ref.read(deckModeProvider.notifier).set(false);
-                            _openStream(
-                              TimelineSpec(kind: 'list', title: 'Kreis: ${l.title}', param: l.id),
-                            );
-                            maybeClose();
-                          },
-                        ),
-                      if (groups.isNotEmpty)
-                        _DarkCollapsibleSection(
-                          title: 'Gruppen & Foren (${groups.length})',
-                          icon: Icons.forum_outlined,
-                          accent: accent.primary,
-                          initiallyExpanded: false,
-                          items: groups,
-                          activeParam: _section == _Section.timeline && _activeStream.kind == 'list'
-                              ? _activeStream.param
-                              : null,
-                          onSelect: (l) {
-                            ref.read(deckModeProvider.notifier).set(false);
-                            _openStream(
-                              TimelineSpec(kind: 'list', title: 'Forum: ${l.title}', param: l.id),
-                            );
-                            maybeClose();
-                          },
-                        ),
-                      if (channels.isNotEmpty)
-                        _DarkCollapsibleSection(
-                          title: 'Kanäle (${channels.length})',
-                          icon: Icons.auto_awesome_rounded,
-                          accent: accent.primary,
-                          initiallyExpanded: false,
-                          items: channels,
-                          activeParam: _section == _Section.timeline && _activeStream.kind == 'list'
-                              ? _activeStream.param
-                              : null,
-                          onSelect: (l) {
-                            ref.read(deckModeProvider.notifier).set(false);
-                            _openStream(
-                              TimelineSpec(kind: 'list', title: 'Kanal: ${l.title}', param: l.id),
-                            );
-                            maybeClose();
-                          },
-                        ),
-                    ],
-                  );
-                },
-              ),
-
-              // Followed Hashtags Section
-              if (followedTags.isNotEmpty)
-                Theme(
-                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                  child: ExpansionTile(
-                    tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-                    childrenPadding: const EdgeInsets.only(left: 10),
-                    iconColor: accent.primary,
-                    collapsedIconColor: RarounicTheme.sidebarMuted,
-                    dense: true,
-                    leading: Icon(Icons.tag_rounded, size: 17, color: accent.primary),
-                    title: Text(
-                      'Gefolgte Hashtags (${followedTags.length})',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: RarounicTheme.sidebarText,
-                      ),
-                    ),
-                    children: followedTags
-                        .map(
-                          (t) => _DarkNavTile(
-                            icon: Icons.tag_rounded,
-                            label: '#$t',
-                            accent: accent.primary,
-                            selected: _section == _Section.timeline &&
-                                _activeStream.kind == 'tag' &&
-                                _activeStream.param == t,
-                            onTap: () {
-                              _openHashtag(t);
-                              maybeClose();
-                            },
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-
-              // Native Friendica Protocol Filter (like Frio Web Sidebar!)
-              const SizedBox(height: 6),
-              const _SidebarSectionLabel('FILTER (PROTOKOLLE & TYP)'),
-              Theme(
-                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-                  childrenPadding: const EdgeInsets.only(left: 10),
-                  iconColor: accent.primary,
-                  collapsedIconColor: RarounicTheme.sidebarMuted,
-                  dense: true,
-                  leading: Icon(Icons.hub_outlined, size: 17, color: accent.primary),
-                  title: Text(
-                    protoFilter == 'all' ? 'Protokolle (Alle)' : 'Protokoll: $protoFilter',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: RarounicTheme.sidebarText,
-                    ),
-                  ),
-                  children: [
-                    for (final p in const [
-                      ('all', 'Alle Protokolle', Icons.all_inclusive_rounded, null),
-                      ('activitypub', 'ActivityPub / Mastodon', Icons.public_rounded, 'activitypub'),
-                      ('at', 'AT Protokoll (Bluesky)', Icons.cloud_outlined, 'bluesky'),
-                      ('dfrn', 'DFRN (Friendica)', Icons.hub_rounded, 'friendica'),
-                      ('diaspora', 'Diaspora', Icons.star_outline_rounded, 'diaspora'),
-                      ('mail', 'E-Mail', Icons.mail_outline_rounded, 'email'),
-                      ('feed', 'RSS / Feeds', Icons.rss_feed_rounded, 'rss'),
-                    ])
-                      _DarkNavTile(
-                        icon: p.$3,
-                        leadingWidget: p.$4 != null
-                            ? PlatformLogo(
-                                platform: p.$4,
-                                size: 16,
-                                showTooltip: false,
-                              )
-                            : null,
-                        label: p.$2,
-                        accent: accent.primary,
-                        selected: protoFilter == p.$1,
-                        onTap: () {
-                          ref.read(protocolFilterProvider.notifier).set(p.$1);
-                          setState(() => _section = _Section.timeline);
-                          maybeClose();
-                        },
-                      ),
-                  ],
-                ),
-              ),
-              Theme(
-                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-                  childrenPadding: const EdgeInsets.only(left: 10),
-                  iconColor: accent.primary,
-                  collapsedIconColor: RarounicTheme.sidebarMuted,
-                  dense: true,
-                  leading: Icon(Icons.category_outlined, size: 17, color: accent.primary),
-                  title: Text(
-                    accTypeFilter == 'all' ? 'Kontenarten (Alle)' : 'Kontenart: $accTypeFilter',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: RarounicTheme.sidebarText,
-                    ),
-                  ),
-                  children: [
-                    for (final t in const [
-                      ('all', 'Alle Kontenarten', Icons.people_outline_rounded),
-                      ('person', 'Personen', Icons.person_outline_rounded),
-                      ('group', 'Gruppen & Foren', Icons.forum_outlined),
-                      ('bot', 'Seiten & Feeds/Bots', Icons.smart_toy_outlined),
-                    ])
-                      _DarkNavTile(
-                        icon: t.$3,
-                        label: t.$2,
-                        accent: accent.primary,
-                        selected: accTypeFilter == t.$1,
-                        onTap: () {
-                          ref.read(accountTypeFilterProvider.notifier).set(t.$1);
-                          setState(() => _section = _Section.timeline);
-                          maybeClose();
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ],
+          child: _buildSidebarNavTree(
+            context: context,
+            isDesktop: isDesktop,
+            closeDrawerOnTap: closeDrawerOnTap,
+            unreadCount: unreadCount,
+            accent: accent,
+            xmppState: xmppState,
+            deckMode: deckMode,
+            listsAsync: listsAsync,
+            followedTags: followedTags,
+            protoFilter: protoFilter,
+            accTypeFilter: accTypeFilter,
+            sidebarLayout: sidebarLayout,
+            maybeClose: maybeClose,
           ),
         ),
 
-        // Bottom Theme & Accent Quick Bar
+        // Bottom Theme, Accent & Menu-Order Bar
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: const BoxDecoration(
@@ -1403,6 +1120,33 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ),
                 ),
               const Spacer(),
+              Tooltip(
+                message: _editingSidebar
+                    ? 'Sortiermodus beenden'
+                    : 'Menü sortieren (Drag & Drop / ↑↓)',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _editingSidebar = !_editingSidebar),
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: _editingSidebar
+                          ? accent.primary.withValues(alpha: 0.25)
+                          : RarounicTheme.sidebarSurface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: _editingSidebar
+                          ? Border.all(color: accent.primary.withValues(alpha: 0.6))
+                          : null,
+                    ),
+                    child: Icon(
+                      _editingSidebar ? Icons.check_rounded : Icons.swap_vert_rounded,
+                      size: 15,
+                      color: _editingSidebar ? accent.primary : RarounicTheme.sidebarText,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
               Tooltip(
                 message: themeMode == ThemeMode.dark ? 'Helles Design' : 'Dunkles Design',
                 child: InkWell(
@@ -1445,6 +1189,684 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildSidebarNavTree({
+    required BuildContext context,
+    required bool isDesktop,
+    required bool closeDrawerOnTap,
+    required int unreadCount,
+    required AppAccent accent,
+    required XmppState xmppState,
+    required bool deckMode,
+    required AsyncValue<List<FriendicaList>> listsAsync,
+    required List<String> followedTags,
+    required String protoFilter,
+    required String accTypeFilter,
+    required SidebarLayoutConfig sidebarLayout,
+    required VoidCallback maybeClose,
+  }) {
+    final lists = listsAsync.asData?.value ?? const <FriendicaList>[];
+    final circles = lists.where((l) => l.kind == FriendicaListKind.circle).toList();
+    final channels = lists.where((l) => l.kind == FriendicaListKind.channel).toList();
+    final groups = lists.where((l) => l.kind == FriendicaListKind.group).toList();
+
+    String groupLabel(String groupId) => switch (groupId) {
+          'streams' => 'STREAMS',
+          'communication' => 'KOMMUNIKATION',
+          'collections' => 'KREISE, FOREN & KANÄLE',
+          'tools' => 'MEDIEN & WERKZEUGE',
+          'filters' => 'FILTER (PROTOKOLLE & TYP)',
+          _ => groupId.toUpperCase(),
+        };
+
+    ({IconData icon, String label}) itemMeta(String itemId) => switch (itemId) {
+          'home' => (icon: Icons.dynamic_feed_rounded, label: 'Netzwerk (Home)'),
+          'local' => (icon: Icons.home_work_outlined, label: 'Lokale Community'),
+          'federated' => (icon: Icons.public_rounded, label: 'Globales Fediverse'),
+          'deck' => (icon: Icons.view_column_rounded, label: 'Deck-Modus (Multi-Spalten)'),
+          'notifications' => (icon: Icons.notifications_outlined, label: 'Benachrichtigungen'),
+          'messages' => (icon: Icons.forum_outlined, label: 'Private Nachrichten'),
+          'xmpp' => (icon: Icons.chat_rounded, label: 'XMPP Chat'),
+          'circles' => (icon: Icons.donut_large_rounded, label: 'Kreise (${circles.length})'),
+          'groups' => (icon: Icons.forum_outlined, label: 'Gruppen & Foren (${groups.length})'),
+          'channels' => (icon: Icons.auto_awesome_rounded, label: 'Kanäle (${channels.length})'),
+          'hashtags' => (
+            icon: Icons.tag_rounded,
+            label: 'Gefolgte Hashtags (${followedTags.length})'
+          ),
+          'photos' => (icon: Icons.photo_library_outlined, label: 'Fotos & Fotoalben'),
+          'events' => (icon: Icons.calendar_month_outlined, label: 'Kalender & Events'),
+          'contacts' => (icon: Icons.groups_rounded, label: 'Kreise, Kontakte & Geplant'),
+          'search' => (icon: Icons.search_rounded, label: 'Suche, Filter & Entwürfe'),
+          'settings' => (icon: Icons.tune_rounded, label: 'Einstellungen (Server & App)'),
+          'protocols' => (icon: Icons.hub_outlined, label: 'Protokolle'),
+          'account_types' => (icon: Icons.category_outlined, label: 'Kontenarten'),
+          _ => (icon: Icons.circle_outlined, label: itemId),
+        };
+
+    bool isItemVisibleInNormalMode(String itemId) => switch (itemId) {
+          'deck' => isDesktop,
+          'circles' => circles.isNotEmpty,
+          'groups' => groups.isNotEmpty,
+          'channels' => channels.isNotEmpty,
+          'hashtags' => followedTags.isNotEmpty,
+          _ => true,
+        };
+
+    bool isItemVisibleInEditMode(String itemId) => switch (itemId) {
+          'deck' => isDesktop,
+          _ => true,
+        };
+
+    Widget buildNormalItem(String itemId) {
+      switch (itemId) {
+        case 'home':
+          return _DarkNavTile(
+            icon: Icons.dynamic_feed_rounded,
+            label: 'Netzwerk (Home)',
+            accent: accent.primary,
+            selected: _section == _Section.timeline &&
+                !deckMode &&
+                (_activeStream.kind == 'home' ||
+                    _activeStream.kind == 'personal' ||
+                    _activeStream.kind == 'bookmarks'),
+            onTap: () {
+              _openStream(const TimelineSpec(kind: 'home', title: 'Netzwerk'));
+              maybeClose();
+            },
+          );
+        case 'local':
+          return _DarkNavTile(
+            icon: Icons.home_work_outlined,
+            label: 'Lokale Community',
+            accent: accent.primary,
+            selected: _section == _Section.timeline && !deckMode && _activeStream.kind == 'local',
+            onTap: () {
+              _openStream(const TimelineSpec(kind: 'local', title: 'Lokale Community'));
+              maybeClose();
+            },
+          );
+        case 'federated':
+          return _DarkNavTile(
+            icon: Icons.public_rounded,
+            label: 'Globales Fediverse',
+            accent: accent.primary,
+            selected:
+                _section == _Section.timeline && !deckMode && _activeStream.kind == 'federated',
+            onTap: () {
+              _openStream(const TimelineSpec(kind: 'federated', title: 'Globales Fediverse'));
+              maybeClose();
+            },
+          );
+        case 'deck':
+          return _DarkNavTile(
+            icon: Icons.view_column_rounded,
+            label: 'Deck-Modus (Multi-Spalten)',
+            accent: accent.primary,
+            selected: _section == _Section.timeline && deckMode,
+            onTap: () {
+              ref.read(deckModeProvider.notifier).toggle();
+              setState(() => _section = _Section.timeline);
+            },
+          );
+        case 'notifications':
+          return _DarkNavTile(
+            icon: Icons.notifications_outlined,
+            label: 'Benachrichtigungen',
+            accent: accent.primary,
+            badgeCount: unreadCount,
+            selected: _section == _Section.notifications,
+            onTap: () {
+              setState(() => _section = _Section.notifications);
+              maybeClose();
+            },
+          );
+        case 'messages':
+          return _DarkNavTile(
+            icon: Icons.forum_outlined,
+            label: 'Private Nachrichten',
+            accent: accent.primary,
+            selected: _section == _Section.messages,
+            onTap: () {
+              setState(() => _section = _Section.messages);
+              maybeClose();
+            },
+          );
+        case 'xmpp':
+          return _DarkNavTile(
+            icon: Icons.chat_rounded,
+            label: xmppState.status == XmppConnectionStatus.connected
+                ? 'XMPP Chat (Online)'
+                : 'XMPP Chat einblenden',
+            accent: xmppState.status == XmppConnectionStatus.connected
+                ? xmppState.ownPresence.color
+                : accent.primary,
+            badgeCount: xmppState.totalUnread,
+            selected: xmppState.isPanelOpen,
+            onTap: () {
+              if (closeDrawerOnTap && Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  builder: (ctx) => SizedBox(
+                    height: MediaQuery.of(ctx).size.height * 0.85,
+                    child: XmppChatPanel(onClose: () => Navigator.of(ctx).pop()),
+                  ),
+                );
+              } else {
+                ref.read(xmppProvider.notifier).togglePanel();
+              }
+            },
+          );
+        case 'circles':
+          return _DarkCollapsibleSection(
+            title: 'Kreise (${circles.length})',
+            icon: Icons.donut_large_rounded,
+            accent: accent.primary,
+            initiallyExpanded: true,
+            trailingAction: IconButton(
+              tooltip: 'Kreise bearbeiten',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.edit_outlined, size: 15, color: RarounicTheme.sidebarMuted),
+              onPressed: () {
+                setState(() => _section = _Section.contacts);
+                maybeClose();
+              },
+            ),
+            items: circles,
+            activeParam: _section == _Section.timeline && !deckMode && _activeStream.kind == 'list'
+                ? _activeStream.param
+                : null,
+            onSelect: (l) {
+              _openStream(
+                TimelineSpec(kind: 'list', title: 'Kreis: ${l.title}', param: l.id),
+              );
+              maybeClose();
+            },
+          );
+        case 'groups':
+          return _DarkCollapsibleSection(
+            title: 'Gruppen & Foren (${groups.length})',
+            icon: Icons.forum_outlined,
+            accent: accent.primary,
+            initiallyExpanded: false,
+            items: groups,
+            activeParam: _section == _Section.timeline && !deckMode && _activeStream.kind == 'list'
+                ? _activeStream.param
+                : null,
+            onSelect: (l) {
+              _openStream(
+                TimelineSpec(kind: 'list', title: 'Forum: ${l.title}', param: l.id),
+              );
+              maybeClose();
+            },
+          );
+        case 'channels':
+          return _DarkCollapsibleSection(
+            title: 'Kanäle (${channels.length})',
+            icon: Icons.auto_awesome_rounded,
+            accent: accent.primary,
+            initiallyExpanded: false,
+            items: channels,
+            activeParam: _section == _Section.timeline && !deckMode && _activeStream.kind == 'list'
+                ? _activeStream.param
+                : null,
+            onSelect: (l) {
+              _openStream(
+                TimelineSpec(kind: 'list', title: 'Kanal: ${l.title}', param: l.id),
+              );
+              maybeClose();
+            },
+          );
+        case 'hashtags':
+          return Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+              childrenPadding: const EdgeInsets.only(left: 10),
+              iconColor: accent.primary,
+              collapsedIconColor: RarounicTheme.sidebarMuted,
+              dense: true,
+              leading: Icon(Icons.tag_rounded, size: 17, color: accent.primary),
+              title: Text(
+                'Gefolgte Hashtags (${followedTags.length})',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: RarounicTheme.sidebarText,
+                ),
+              ),
+              children: followedTags
+                  .map(
+                    (t) => _DarkNavTile(
+                      icon: Icons.tag_rounded,
+                      label: '#$t',
+                      accent: accent.primary,
+                      selected: _section == _Section.timeline &&
+                          !deckMode &&
+                          _activeStream.kind == 'tag' &&
+                          _activeStream.param == t,
+                      onTap: () {
+                        _openHashtag(t);
+                        maybeClose();
+                      },
+                    ),
+                  )
+                  .toList(),
+            ),
+          );
+        case 'photos':
+          return _DarkNavTile(
+            icon: Icons.photo_library_outlined,
+            label: 'Fotos & Fotoalben',
+            accent: accent.primary,
+            selected: _section == _Section.photos,
+            onTap: () {
+              setState(() => _section = _Section.photos);
+              maybeClose();
+            },
+          );
+        case 'events':
+          return _DarkNavTile(
+            icon: Icons.calendar_month_outlined,
+            label: 'Kalender & Events',
+            accent: accent.primary,
+            selected: _section == _Section.events,
+            onTap: () {
+              setState(() => _section = _Section.events);
+              maybeClose();
+            },
+          );
+        case 'contacts':
+          return _DarkNavTile(
+            icon: Icons.groups_rounded,
+            label: 'Kreise, Kontakte & Geplant',
+            accent: accent.primary,
+            selected: _section == _Section.contacts,
+            onTap: () {
+              setState(() => _section = _Section.contacts);
+              maybeClose();
+            },
+          );
+        case 'search':
+          return _DarkNavTile(
+            icon: Icons.search_rounded,
+            label: 'Suche, Filter & Entwürfe',
+            accent: accent.primary,
+            selected: _section == _Section.search,
+            onTap: () {
+              setState(() => _section = _Section.search);
+              maybeClose();
+            },
+          );
+        case 'settings':
+          return _DarkNavTile(
+            icon: Icons.tune_rounded,
+            label: 'Einstellungen (Server & App)',
+            accent: accent.primary,
+            selected: _section == _Section.settings,
+            onTap: () {
+              setState(() => _section = _Section.settings);
+              maybeClose();
+            },
+          );
+        case 'protocols':
+          return Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+              childrenPadding: const EdgeInsets.only(left: 10),
+              iconColor: accent.primary,
+              collapsedIconColor: RarounicTheme.sidebarMuted,
+              dense: true,
+              leading: Icon(Icons.hub_outlined, size: 17, color: accent.primary),
+              title: Text(
+                protoFilter == 'all' ? 'Protokolle (Alle)' : 'Protokoll: $protoFilter',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: RarounicTheme.sidebarText,
+                ),
+              ),
+              children: [
+                for (final p in const [
+                  ('all', 'Alle Protokolle', Icons.all_inclusive_rounded, null),
+                  ('activitypub', 'ActivityPub / Mastodon', Icons.public_rounded, 'activitypub'),
+                  ('at', 'AT Protokoll (Bluesky)', Icons.cloud_outlined, 'bluesky'),
+                  ('dfrn', 'DFRN (Friendica)', Icons.hub_rounded, 'friendica'),
+                  ('diaspora', 'Diaspora', Icons.star_outline_rounded, 'diaspora'),
+                  ('mail', 'E-Mail', Icons.mail_outline_rounded, 'email'),
+                  ('feed', 'RSS / Feeds', Icons.rss_feed_rounded, 'rss'),
+                ])
+                  _DarkNavTile(
+                    icon: p.$3,
+                    leadingWidget: p.$4 != null
+                        ? PlatformLogo(
+                            platform: p.$4,
+                            size: 16,
+                            showTooltip: false,
+                          )
+                        : null,
+                    label: p.$2,
+                    accent: accent.primary,
+                    selected: protoFilter == p.$1,
+                    onTap: () {
+                      ref.read(protocolFilterProvider.notifier).set(p.$1);
+                      setState(() => _section = _Section.timeline);
+                      maybeClose();
+                    },
+                  ),
+              ],
+            ),
+          );
+        case 'account_types':
+          return Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+              childrenPadding: const EdgeInsets.only(left: 10),
+              iconColor: accent.primary,
+              collapsedIconColor: RarounicTheme.sidebarMuted,
+              dense: true,
+              leading: Icon(Icons.category_outlined, size: 17, color: accent.primary),
+              title: Text(
+                accTypeFilter == 'all' ? 'Kontenarten (Alle)' : 'Kontenart: $accTypeFilter',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: RarounicTheme.sidebarText,
+                ),
+              ),
+              children: [
+                for (final t in const [
+                  ('all', 'Alle Kontenarten', Icons.people_outline_rounded),
+                  ('person', 'Personen', Icons.person_outline_rounded),
+                  ('group', 'Gruppen & Foren', Icons.forum_outlined),
+                  ('bot', 'Seiten & Feeds/Bots', Icons.smart_toy_outlined),
+                ])
+                  _DarkNavTile(
+                    icon: t.$3,
+                    label: t.$2,
+                    accent: accent.primary,
+                    selected: accTypeFilter == t.$1,
+                    onTap: () {
+                      ref.read(accountTypeFilterProvider.notifier).set(t.$1);
+                      setState(() => _section = _Section.timeline);
+                      maybeClose();
+                    },
+                  ),
+              ],
+            ),
+          );
+        default:
+          return const SizedBox.shrink();
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // EDIT MODE: Drag & Drop + ↑/↓ arrows for BOTH top-level groups & items!
+    // -------------------------------------------------------------------------
+    if (_editingSidebar) {
+      final layoutNotifier = ref.read(sidebarLayoutProvider.notifier);
+      final groupOrder = sidebarLayout.groupOrder;
+
+      return ReorderableListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        buildDefaultDragHandles: false,
+        proxyDecorator: (child, index, animation) => Material(
+          color: Colors.transparent,
+          elevation: 6,
+          shadowColor: Colors.black54,
+          borderRadius: BorderRadius.circular(12),
+          child: child,
+        ),
+        itemCount: groupOrder.length,
+        onReorderItem: (oldIndex, newIndex) => layoutNotifier.reorderGroup(oldIndex, newIndex),
+        itemBuilder: (context, gIdx) {
+          final groupId = groupOrder[gIdx];
+          final visibleItems =
+              sidebarLayout.itemsFor(groupId).where(isItemVisibleInEditMode).toList();
+
+          return Container(
+            key: ValueKey('sb_grp_$groupId'),
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: RarounicTheme.sidebarSurface.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: RarounicTheme.sidebarBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Draggable Group Header + ↑/↓ buttons
+                Container(
+                  padding: const EdgeInsets.fromLTRB(6, 5, 4, 5),
+                  decoration: BoxDecoration(
+                    color: accent.primary.withValues(alpha: 0.12),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
+                  ),
+                  child: Row(
+                    children: [
+                      ReorderableDragStartListener(
+                        index: gIdx,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.grab,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              Icons.drag_indicator_rounded,
+                              size: 16,
+                              color: accent.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          groupLabel(groupId),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            letterSpacing: 0.9,
+                            fontWeight: FontWeight.w800,
+                            color: RarounicTheme.sidebarText,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      _MiniMoveBtn(
+                        icon: Icons.keyboard_arrow_up_rounded,
+                        tooltip: 'Gruppe nach oben',
+                        enabled: gIdx > 0,
+                        onTap: () => layoutNotifier.moveGroup(groupId, -1),
+                      ),
+                      _MiniMoveBtn(
+                        icon: Icons.keyboard_arrow_down_rounded,
+                        tooltip: 'Gruppe nach unten',
+                        enabled: gIdx < groupOrder.length - 1,
+                        onTap: () => layoutNotifier.moveGroup(groupId, 1),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Draggable Items inside this Group + ↑/↓ buttons
+                ReorderableListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  buildDefaultDragHandles: false,
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+                  proxyDecorator: (child, index, animation) => Material(
+                    color: RarounicTheme.sidebarBg,
+                    elevation: 4,
+                    borderRadius: BorderRadius.circular(8),
+                    child: child,
+                  ),
+                  itemCount: visibleItems.length,
+                  onReorderItem: (oldIdx, newIdx) =>
+                      layoutNotifier.reorderItem(groupId, visibleItems, oldIdx, newIdx),
+                  itemBuilder: (context, iIdx) {
+                    final itemId = visibleItems[iIdx];
+                    final meta = itemMeta(itemId);
+                    return Container(
+                      key: ValueKey('sb_item_${groupId}_$itemId'),
+                      margin: const EdgeInsets.symmetric(vertical: 1.5),
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: RarounicTheme.sidebarBg.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          ReorderableDragStartListener(
+                            index: iIdx,
+                            child: const MouseRegion(
+                              cursor: SystemMouseCursors.grab,
+                              child: Padding(
+                                padding: EdgeInsets.all(3),
+                                child: Icon(
+                                  Icons.drag_handle_rounded,
+                                  size: 15,
+                                  color: RarounicTheme.sidebarMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(meta.icon, size: 15, color: accent.primary),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              meta.label,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: RarounicTheme.sidebarText,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          _MiniMoveBtn(
+                            icon: Icons.keyboard_arrow_up_rounded,
+                            tooltip: 'Nach oben',
+                            enabled: iIdx > 0,
+                            onTap: () =>
+                                layoutNotifier.moveItem(groupId, visibleItems, itemId, -1),
+                          ),
+                          _MiniMoveBtn(
+                            icon: Icons.keyboard_arrow_down_rounded,
+                            tooltip: 'Nach unten',
+                            enabled: iIdx < visibleItems.length - 1,
+                            onTap: () =>
+                                layoutNotifier.moveItem(groupId, visibleItems, itemId, 1),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // NORMAL MODE: Clean ordered sidebar according to user's saved layout
+    // -------------------------------------------------------------------------
+    final normalChildren = <Widget>[];
+    for (int gIdx = 0; gIdx < sidebarLayout.groupOrder.length; gIdx++) {
+      final groupId = sidebarLayout.groupOrder[gIdx];
+      final itemIds = sidebarLayout.itemsFor(groupId);
+
+      if (groupId == 'collections') {
+        final visibleCollectionItems = itemIds.where(isItemVisibleInNormalMode).toList();
+        if (listsAsync.isLoading) {
+          if (normalChildren.isNotEmpty) normalChildren.add(const SizedBox(height: 8));
+          normalChildren.add(_SidebarSectionLabel(groupLabel(groupId)));
+          normalChildren.add(
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          );
+          continue;
+        }
+        if (listsAsync.hasError) {
+          if (normalChildren.isNotEmpty) normalChildren.add(const SizedBox(height: 8));
+          normalChildren.add(_SidebarSectionLabel(groupLabel(groupId)));
+          normalChildren.add(
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text(
+                'Listen nicht ladbar',
+                style: TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ),
+          );
+          continue;
+        }
+        if (visibleCollectionItems.isEmpty) continue;
+        if (normalChildren.isNotEmpty) normalChildren.add(const SizedBox(height: 8));
+        normalChildren.add(_SidebarSectionLabel(groupLabel(groupId)));
+        for (final id in visibleCollectionItems) {
+          normalChildren.add(buildNormalItem(id));
+        }
+        continue;
+      }
+
+      final visibleItems = itemIds.where(isItemVisibleInNormalMode).toList();
+      if (visibleItems.isEmpty) continue;
+      if (normalChildren.isNotEmpty) normalChildren.add(const SizedBox(height: 8));
+      normalChildren.add(_SidebarSectionLabel(groupLabel(groupId)));
+      for (final id in visibleItems) {
+        normalChildren.add(buildNormalItem(id));
+      }
+    }
+
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      children: normalChildren,
+    );
+  }
+}
+
+class _MiniMoveBtn extends StatelessWidget {
+  const _MiniMoveBtn({
+    required this.icon,
+    required this.tooltip,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.all(2.5),
+          child: Icon(
+            icon,
+            size: 16,
+            color: enabled
+                ? RarounicTheme.sidebarText.withValues(alpha: 0.85)
+                : RarounicTheme.sidebarMuted.withValues(alpha: 0.25),
+          ),
+        ),
+      ),
     );
   }
 }
