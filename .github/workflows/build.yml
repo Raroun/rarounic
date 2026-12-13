@@ -47,8 +47,17 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: Check Azure Artifact Signing configuration
+        id: azure_signing
+        shell: pwsh
+        env:
+          HAS_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID != '' }}
+          HAS_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT != '' }}
+        run: |
+          $enabled = ($env:HAS_CLIENT_ID -eq 'true') -and ($env:HAS_ACCOUNT -eq 'true')
+          "enabled=$($enabled.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
       - name: Sign Windows app binaries (Azure Artifact Signing)
-        if: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SIGNING_ACCOUNT != '' }}
+        if: steps.azure_signing.outputs.enabled == 'true'
         uses: azure/artifact-signing-action@v2
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -68,7 +77,7 @@ jobs:
         shell: pwsh
         run: ./tool/build_portable_windows.ps1 -SkipFlutterBuild
       - name: Sign Windows Portable EXE (Azure Artifact Signing)
-        if: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SIGNING_ACCOUNT != '' }}
+        if: steps.azure_signing.outputs.enabled == 'true'
         uses: azure/artifact-signing-action@v2
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -85,7 +94,7 @@ jobs:
           description: 'Rarounic Portable — Native Friendica Client'
           description-url: 'https://github.com/Raroun/rarounic'
       - name: Verify Windows Authenticode signatures
-        if: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SIGNING_ACCOUNT != '' }}
+        if: steps.azure_signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
           foreach ($f in @('build\windows\x64\runner\Release\rarounic.exe', 'dist\windows\Rarounic-Portable.exe')) {
