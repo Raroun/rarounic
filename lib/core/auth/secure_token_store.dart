@@ -7,7 +7,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+
+import '../storage/app_data_dir.dart';
 
 /// Cross-platform secure token store.
 ///
@@ -18,7 +19,7 @@ import 'package:path_provider/path_provider.dart';
 ///   application support directory with restrictive file permissions (`0600`).
 class SecureTokenStore {
   SecureTokenStore({Future<Directory> Function()? directoryProvider})
-      : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
+      : _directoryProvider = directoryProvider ?? resolveAppDataDirectory;
 
   final Future<Directory> Function() _directoryProvider;
 
@@ -79,9 +80,14 @@ class SecureTokenStore {
     final stored = map[key];
     if (stored == null) return null;
     if (stored.startsWith('dpapi:') && Platform.isWindows) {
-      final cipher = base64Decode(stored.substring(6));
-      final plain = _WinDpapi.unprotect(cipher);
-      return utf8.decode(plain);
+      try {
+        final cipher = base64Decode(stored.substring(6));
+        final plain = _WinDpapi.unprotect(cipher);
+        return utf8.decode(plain);
+      } catch (_) {
+        // Portable vault moved to a different Windows user/PC: require fresh sign-in
+        return null;
+      }
     }
     if (stored.startsWith('b64:')) {
       return utf8.decode(base64Decode(stored.substring(4)));

@@ -4,10 +4,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models/friendica_models.dart';
+import '../storage/app_data_dir.dart';
 import '../xmpp/xmpp_models.dart';
 
 /// Cross-platform offline-first SQLite database with FTS5 full-text search,
@@ -28,7 +28,7 @@ class LocalDatabase {
       databaseFactory = databaseFactoryFfi;
     }
 
-    final dir = await getApplicationSupportDirectory();
+    final dir = await resolveAppDataDirectory();
     await dir.create(recursive: true);
     final dbPath = p.join(dir.path, 'rarounic_v1.db');
     final dbFile = File(dbPath);
