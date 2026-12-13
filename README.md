@@ -5,86 +5,76 @@
 <h1 align="center">Rarounic</h1>
 
 <p align="center">
-  <b>Friendica, ganz nah bei dir: schnell, übersichtlich und mit Freude zu bedienen.</b><br>
-  Für Windows, macOS, Linux, Android und iOS.
+  <b>Der native Friendica-Client für Windows, macOS, Linux, Android und iOS.</b><br>
+  Schnell, offline-fähig, anpassbar — gebaut für den Alltag mit Friendica.
 </p>
 
 ---
 
-## Was ist Rarounic?
+## Was Rarounic besonders macht
 
-**Friendica** ist eines der vielseitigsten Netzwerke im Fediverse: Kreise, Foren, Fotoalben, Events, feine Sichtbarkeitsrechte und Verbindungen zu Mastodon, Bluesky, Diaspora und mehr.
+Friendica bringt von Haus aus enorme Möglichkeiten mit. **Rarounic** unterstützt diese nativ — und setzt genau dort an, wo eine echte Desktop- und Mobile-App den Alltag spürbar schneller, ruhiger und angenehmer macht:
 
-**Rarounic** ist eine eigene App für dieses Netzwerk. Sie macht aus diesen Stärken ein Erlebnis, das auf deinem Rechner und Handy zu Hause ist. Sie ist von Grund auf für Friendica gebaut, nutzt dessen besondere Möglichkeiten direkt und ergänzt sie um Komfort für den Alltag:
+### 1. Multi-Deck & entspanntes Lesen ohne Sprünge
+- **Mehrere Streams nebeneinander:** Im Desktop-Deck liest du z. B. *Netzwerk*, *Lokale Community*, *Kreise*, *Foren* oder *#Hashtags* gleichzeitig in Live-Spalten. Jeden Stream heftest du mit einem Klick ans Deck.
+- **Kein Scroll-Sprung beim Nachladen:** Wenn neue Beiträge eintreffen, bleibt deine aktuelle Leseposition exakt stehen. Ein dezenter Hinweis (*„↑ N neue Beiträge“*) lässt dich selbst entscheiden, wann du nach oben springst.
+- **Live-Sync zwischen allen Ansichten:** Ein Like, Dislike, Lesezeichen oder Kommentar im Thread aktualisiert sich sofort auch in der Timeline und in allen offenen Deck-Spalten — ohne Neuladen.
 
-- **Alles an einem Ort:** Timeline, Nachrichten, Fotos, Kalender, Kreise und Chat in einer App.
-- **Flott und ruhig:** Die App fühlt sich schnell an, merkt sich deine Position und lädt Neues im Hintergrund nach.
-- **Ganz nach deinem Geschmack:** Du bestimmst, wie die App aussieht und wer deine Beiträge sieht.
+### 2. Schreiben mit Live-Split-Vorschau, Strg+V & Drag & Drop
+- **Sofort sehen, was du postest:** Im Split-Modus tippst du links BBCode oder Markdown und siehst rechts live die fertige Beitragskarte — genauso im großen Profil-Editor.
+- **Bilder direkt einfügen:** Einfach per **Strg+V** aus der Zwischenablage oder per **Drag & Drop** ins Fenster ziehen — funktioniert in Beiträgen, Kommentaren, privaten Nachrichten und im Profil.
+- **Sichtbarkeit immer im Blick & Vorlagen:** Die Berechtigungsleiste bleibt unten fixiert, damit du nie aus Versehen mit falscher Sichtbarkeit postest. Häufige Kreis-Kombinationen speicherst du lokal als **Datenschutz-Vorlage**.
+- **Lokale Offline-Entwürfe:** Angefangene Beiträge bleiben sicher auf deinem Gerät gespeichert.
+
+### 3. Profi-Foto-Studio für deine Alben
+- **Verwendungs-Check:** Sieh sofort, in welchen Beiträgen ein Foto verwendet wird — und filtere gezielt nach ungenutzten oder privat eingeschränkten Bildern.
+- **Smarte Suche:** Findet Fotos nach Dateiname, Beschreibung, Titel **und** sogar nach Wörtern oder `#Hashtags` aus den verknüpften Beiträgen.
+- **Stapel-Aktionen & leere Alben:** Alben auch ohne Fotos anlegen, mehrere Bilder gleichzeitig verschieben, löschen oder in der Sichtbarkeit anpassen — plus ein großer Alt-Text-Editor mit Zoom-Vorschau neben dem Textfeld.
+
+### 4. Komfortable Stapel-Verwaltung für Kreise
+- **Mehrere Personen auf einmal:** Kontakte direkt anhaken und gesammelt einem Kreis hinzufügen, entfernen, in einen anderen Kreis kopieren oder verschieben — und bei Bedarf mehrere Kreise auf einmal löschen.
+- **„Ohne Kreis“-Filter:** Zeigt dir auf einen Klick alle gefolgten Kontakte, die noch keinem Kreis zugeordnet sind.
+
+### 5. Integrierter XMPP-Chat mit OMEMO-Verschlüsselung
+- **Direkt neben deiner Timeline:** Ein- und ausblendbarer XMPP-Client für Einzelchats und Gruppenräume (MUC) mit Server-Verlauf (MAM).
+- **Ende-zu-Ende-Verschlüsselung (OMEMO):** Kompatibel mit Clients wie *Conversations*, inkl. Fingerabdruck-Ansicht zum Prüfen deiner Geräte und Kontakte.
+
+### 6. Offline-fähig, blitzschnelle Suche & eigene Filter
+- **Sofortige lokale Volltextsuche:** Bereits geladene Beiträge bleiben lokal zwischengespeichert und lassen sich auch offline in Millisekunden durchsuchen (inkl. Schnellstart über `Strg+K`).
+- **Eigene Client-Filterregeln:** Blende Beiträge nach Stichwort, Regex, Autor oder Netzwerk gezielt aus — zusätzlich zu deinen Friendica-Einstellungen.
+- **Multi-Account:** Wechsle nahtlos zwischen mehreren Friendica-Konten.
+
+### 7. Dein Arbeitsbereich, exakt wie du ihn verlässt
+- **Frei sortierbares Menü:** Ordne Obergruppen und Menüpunkte per Drag & Drop (oder mit `↑`/`↓`-Pfeilen auf dem Handy) nach deinen Vorlieben an.
+- **Merkt sich alles:** Deck-Spalten, Menü-Reihenfolge, Chat-Zustand, Dark/Light-Mode und Akzentfarben sind beim nächsten Start wieder genau so da.
+- **Angepasst für jedes Gerät:** Großzügige Eingabemasken auf dem Desktop, kompakte Einhand-Oberfläche auf Android und iOS.
+
+### 8. Portable Windows-Version mit Master-Kennwort
+- **Eine einzige `.exe` für den USB-Stick:** Ohne Installation direkt startbar; alle Daten liegen sauber im eigenen Ordner daneben.
+- **Stark verschlüsselter Tresor:** Zugangsdaten und OMEMO-Schlüssel sind auf allen Plattformen über den jeweiligen System-Tresor geschützt — und im Portable-Modus zusätzlich über ein **Master-Kennwort** (AES-256-GCM), damit der Stick auch bei Verlust sicher bleibt.
 
 ---
 
-## Das macht Rarounic besonders
+## Und natürlich: volle Friendica-Unterstützung
 
-### Lesen, ohne den Faden zu verlieren
-- **Deine Position bleibt stehen.** Wenn sich die Timeline aktualisiert, springt nichts. Neue Beiträge melden sich als dezenter Hinweis ("↑ N neue Beiträge"), und du entscheidest, wann du nach oben scrollst.
-- **Multi-Deck.** Zeige mehrere Streams nebeneinander, zum Beispiel Netzwerk, Lokale Community und einen Kreis. Jeden Stream, jeden Kreis und jeden Hashtag heftest du mit einem Klick als Spalte an.
-- **Alles ist immer aktuell.** Ein Like im Thread erscheint sofort auch in der Timeline und in allen Deck-Spalten.
-- **Klare Herkunft.** Plattform-Logos zeigen auf einen Blick, ob ein Beitrag von Friendica, Mastodon, Bluesky oder Diaspora stammt.
-- **Übersichtliche Beiträge.** Bilder und Hashtags erscheinen sauber und nur einmal.
+Rarounic behandelt Friendica nicht wie einen generischen Mastodon-Client, sondern unterstützt die nativen Friendica-Funktionen direkt:
+- 4-Wege-ACL (Erlauben & Ausschließen von Kreisen und Kontakten), Beitragstitel getrennt von Inhaltswarnungen, Dislikes, Zeitplanung, Zitate, Private Nachrichten, Kalender & Events, Kreise, Gruppen/Foren, Kanäle, Protokoll- & Kontenart-Filter sowie die Server-Einstellungen direkt aus der App heraus.
 
-### Schreiben macht Spaß
-- **Voller Editor mit Live-Vorschau.** Du siehst sofort, wie dein Beitrag aussehen wird, auch nebeneinander im Split-Modus.
-- **Bilder einfügen, wie es dir passt.** Mit Strg+V aus der Zwischenablage, per Drag & Drop oder per Dateiauswahl, in neuen Beiträgen, Kommentaren, privaten Nachrichten und im Profil.
-- **Du bestimmst, wer was sieht.** Erlaube oder verbirg Beiträge für ganze Kreise und einzelne Kontakte. Die Sichtbarkeit bleibt dabei immer im Blick. Deine Lieblingseinstellungen speicherst du als Vorlage.
-- **Entwürfe sind sicher.** Sie werden lokal gespeichert, auch ohne Internetverbindung.
-- **Beiträge planen**, mit Titel, Inhaltswarnung und Zitat-Beiträgen.
-
-### Kreise, die sich leicht pflegen lassen
-- **Mehrere Personen auf einmal.** Markieren, hinzufügen, entfernen, kopieren oder in einen anderen Kreis verschieben, alles in wenigen Klicks.
-- **Neue Kontakte schnell einsortieren.** Ein Filter zeigt dir alle Leute, die noch in keinem Kreis sind.
-- **Aufräumen mit Überblick.** Mehrere Kreise lassen sich gemeinsam löschen, und jeder Kreis zeigt seine Mitgliederzahl.
-
-### Foto-Studio
-- **Alben nach Wunsch.** Lege Alben auch ohne Fotos an und füge später etwas hinzu.
-- **Finden, was du suchst.** Die Suche kennt Dateinamen, Beschreibungen, Titel und sogar den Text der Beiträge, in denen ein Foto vorkommt.
-- **Immer wissen, wo ein Foto steckt.** Du siehst, in welchen Beiträgen es verwendet wird, welche Fotos noch unbenutzt sind und welche nur für bestimmte Kreise sichtbar sind.
-- **Viele Fotos auf einmal bearbeiten:** verschieben, Sichtbarkeit ändern, aufräumen und Beschreibungen pflegen.
-- **Zum Profilbild mit einem Klick**, natürlich mit Sicherheitsabfrage.
-
-### Chat mit Ende-zu-Ende-Verschlüsselung (XMPP)
-- **Ein Chat direkt in der App**, den du ein- und ausblenden kannst. Er unterstützt Einzelchats und Gruppenräume.
-- **Verschlüsselt mit OMEMO**, kompatibel mit Apps wie Conversations. Du kannst die Fingerabdrücke einsehen und prüfen.
-- **Dein Verlauf ist da.** Ältere Nachrichten werden vom Server nachgeladen und lokal gespeichert.
-
-### Gemacht für dich
-- **Dark Mode ab dem ersten Start**, dazu mehrere Akzentfarben und ein helles Design.
-- **Dein Menü, deine Reihenfolge.** Sortiere Gruppen und Einträge per Drag & Drop um, auf dem Handy mit Pfeilen. Die Anordnung bleibt erhalten.
-- **Genau da weitermachen, wo du aufgehört hast.** Die App merkt sich Deck-Spalten, geöffnete Bereiche und ob der Chat eingeblendet war.
-- **Mehrere Konten** lassen sich bequem umschalten.
-- **Blitzschnelle Suche.** Sie durchsucht auch schon geladene Beiträge ohne Wartezeit. Eigene Filterregeln blenden Unerwünschtes aus, zum Beispiel bestimmte Wörter, Autoren oder Netzwerke.
-- **Für jedes Gerät gemacht.** Auf dem Smartphone gibt es eine eigene, angepasste Oberfläche. Auf dem Desktop haben Eingabefenster viel Platz.
-- **Auch offline nützlich.** Bereits Gelesenes, deine Suche und deine Entwürfe bleiben verfügbar.
-
-### Sicher unterwegs
-- **Deine Zugangsdaten sind geschützt.** Sie werden mit den Sicherheitsfunktionen deines Systems verschlüsselt abgelegt (Windows, macOS, Android, iOS und Linux).
-- **Portable Windows-Version für den USB-Stick**, geschützt durch ein Master-Kennwort. So bleibt dein Konto auch dann sicher, wenn der Stick einmal verloren geht. Beim ersten Start erklärt dir die App, warum das sinnvoll ist.
-- **Kein Tracking, keine Werbung.** Rarounic redet nur mit deinem Friendica-Server (und, wenn du magst, mit deinem XMPP-Server).
+Getestet mit **Friendica 2026.08-rc**.
 
 ---
 
 ## Loslegen
 
-1. Starte Rarounic und gib die Adresse deiner Friendica-Instanz ein, zum Beispiel `friendica.example.org`.
-2. Melde dich an, am besten über die sichere Anmeldung deiner Instanz (OAuth), bei der die App dein Passwort gar nicht erst sieht.
-3. Fertig. Deine Streams, Kreise und Foren sind da.
-
-Rarounic ist mit **Friendica 2026.08-rc** getestet.
+1. Starte Rarounic und gib die Adresse deiner Friendica-Instanz ein (z. B. `friendica.example.org`).
+2. Melde dich sicher über deine Instanz (OAuth) an.
+3. Fertig — deine Streams, Kreise, Foren und Alben werden geladen.
 
 ---
 
 ## Für Entwickler
 
-Rarounic ist mit [Flutter](https://flutter.dev) gebaut.
+Rarounic ist mit [Flutter](https://flutter.dev) entwickelt.
 
 ```bash
 flutter pub get
@@ -95,10 +85,10 @@ flutter run -d windows
 flutter build windows --release
 ```
 
-Ein portabler Windows-Build entsteht mit `tool/build_portable_windows.ps1`. Die Builds für alle fünf Plattformen laufen über GitHub Actions (`.github/workflows/build.yml`), auf Wunsch oder bei einem Versions-Tag.
+Die portable Windows-Version wird mit `tool/build_portable_windows.ps1` gebaut. Multi-Plattform-Builds für Windows, macOS, Linux, Android und iOS laufen über `.github/workflows/build.yml`.
 
 ---
 
 ## Lizenz
 
-Rarounic ist freie Software unter der **GNU Affero General Public License v3.0 oder neuer**, siehe [LICENSE](LICENSE).
+Rarounic ist freie Software unter der **GNU Affero General Public License v3.0 oder neuer** — siehe [LICENSE](LICENSE).
