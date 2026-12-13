@@ -558,58 +558,60 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final circlesAsync = ref.watch(circlesWithMembersProvider);
+    final isWideScreen = MediaQuery.sizeOf(context).width >= 820;
 
     return Column(
       children: [
-        Container(
-          width: double.infinity,
-          height: RarounicTheme.topBarHeight,
-          padding: const EdgeInsets.fromLTRB(18, 0, 14, 0),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(9),
+        if (isWideScreen)
+          Container(
+            width: double.infinity,
+            height: RarounicTheme.topBarHeight,
+            padding: const EdgeInsets.fromLTRB(18, 0, 14, 0),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(Icons.groups_rounded, color: cs.primary, size: 18),
                 ),
-                child: Icon(Icons.groups_rounded, color: cs.primary, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Kreise, Kontakte & Geplante Posts',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Kreise, Kontakte & Geplante Posts',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              FilledButton.icon(
-                onPressed: _busy ? null : _createCircleDialog,
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('Neuer Kreis'),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: 'Aktualisieren',
-                onPressed: _busy
-                    ? null
-                    : () {
-                        _cachedFollowing = null;
-                        _refreshCircles();
-                        _loadExtras();
-                      },
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
+                FilledButton.icon(
+                  onPressed: _busy ? null : _createCircleDialog,
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Neuer Kreis'),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Aktualisieren',
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          _cachedFollowing = null;
+                          _refreshCircles();
+                          _loadExtras();
+                        },
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
           ),
-        ),
         Container(
           width: double.infinity,
           decoration: BoxDecoration(
@@ -618,14 +620,20 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
           ),
           child: TabBar(
             controller: _tabs,
-            tabs: [
-              const Tab(icon: Icon(Icons.donut_large_rounded), text: 'Kreise & Kontakte'),
-              const Tab(icon: Icon(Icons.explore_outlined), text: 'Entdecken & Verzeichnis'),
-              Tab(
-                icon: const Icon(Icons.schedule_send_outlined),
-                text: 'Geplant (${_scheduled.length})',
-              ),
-            ],
+            tabs: isWideScreen
+                ? [
+                    const Tab(icon: Icon(Icons.donut_large_rounded), text: 'Kreise & Kontakte'),
+                    const Tab(icon: Icon(Icons.explore_outlined), text: 'Entdecken & Verzeichnis'),
+                    Tab(
+                      icon: const Icon(Icons.schedule_send_outlined),
+                      text: 'Geplant (${_scheduled.length})',
+                    ),
+                  ]
+                : [
+                    const Tab(height: 40, text: 'Kreise'),
+                    const Tab(height: 40, text: 'Entdecken'),
+                    Tab(height: 40, text: 'Geplant (${_scheduled.length})'),
+                  ],
           ),
         ),
         if (_busy)
@@ -775,7 +783,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
               ),
               VerticalDivider(width: 1, color: cs.outlineVariant.withValues(alpha: 0.6)),
               Expanded(
-                child: _buildCircleDetailPane(context, activeCircle, circles),
+                child: _buildCircleDetailPane(context, activeCircle, circles, isWide: true),
               ),
             ],
           );
@@ -787,7 +795,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
             _buildMobileCircleStrip(context, circles, activeCircle),
             Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.5)),
             Expanded(
-              child: _buildCircleDetailPane(context, activeCircle, circles),
+              child: _buildCircleDetailPane(context, activeCircle, circles, isWide: false),
             ),
           ],
         );
@@ -1062,8 +1070,9 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
   Widget _buildCircleDetailPane(
     BuildContext context,
     FriendicaCircle circle,
-    List<FriendicaCircle> allCircles,
-  ) {
+    List<FriendicaCircle> allCircles, {
+    required bool isWide,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final deckCols = ref.watch(deckColumnsProvider);
     final circleCacheKey = 'list:${circle.gid}';
@@ -1089,9 +1098,9 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Circle Header & Primary Actions
+        // Circle Header & Search (compact single-row header on Mobile so the list gets max space!)
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+          padding: EdgeInsets.fromLTRB(isWide ? 18 : 10, isWide ? 14 : 8, isWide ? 18 : 10, isWide ? 12 : 8),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.5),
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
@@ -1099,90 +1108,143 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.donut_large_rounded, color: cs.primary, size: 22),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          circle.name,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: cs.primary.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${circle.members.length} Mitglieder',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: cs.primary,
+              if (isWide)
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.donut_large_rounded, color: cs.primary, size: 22),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            circle.name,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      FilledButton.icon(
-                        onPressed:
-                            _busy ? null : () => _openAddMembersDialog(circle, allCircles),
-                        icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                        label: const Text('Personen hinzufügen'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => widget.onOpenCircleStream(circle),
-                        icon: const Icon(Icons.dynamic_feed_rounded, size: 16),
-                        label: const Text('Stream'),
-                      ),
-                      if (widget.onAddCircleToDeck != null)
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            '${circle.members.length} Mitglieder',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed:
+                              _busy ? null : () => _openAddMembersDialog(circle, allCircles),
+                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                          label: const Text('Personen hinzufügen'),
+                        ),
                         OutlinedButton.icon(
-                          onPressed: () => widget.onAddCircleToDeck!(circle),
-                          icon: Icon(
-                            isInDeck ? Icons.check_rounded : Icons.view_column_outlined,
-                            size: 16,
-                          ),
-                          label: Text(isInDeck ? 'Im Deck' : '+ Multi-Deck'),
+                          onPressed: () => widget.onOpenCircleStream(circle),
+                          icon: const Icon(Icons.dynamic_feed_rounded, size: 16),
+                          label: const Text('Stream'),
                         ),
-                      IconButton.outlined(
-                        tooltip: 'Kreis umbenennen',
-                        onPressed: _busy ? null : () => _renameCircleDialog(circle),
-                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        if (widget.onAddCircleToDeck != null)
+                          OutlinedButton.icon(
+                            onPressed: () => widget.onAddCircleToDeck!(circle),
+                            icon: Icon(
+                              isInDeck ? Icons.check_rounded : Icons.view_column_outlined,
+                              size: 16,
+                            ),
+                            label: Text(isInDeck ? 'Im Deck' : '+ Multi-Deck'),
+                          ),
+                        IconButton.outlined(
+                          tooltip: 'Kreis umbenennen',
+                          onPressed: _busy ? null : () => _renameCircleDialog(circle),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                        ),
+                        IconButton.outlined(
+                          tooltip: 'Kreis löschen',
+                          onPressed: _busy ? null : () => _deleteCircles([circle]),
+                          icon: Icon(Icons.delete_outline_rounded, size: 18, color: cs.error),
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    Icon(Icons.donut_large_rounded, color: cs.primary, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${circle.name} (${circle.members.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      IconButton.outlined(
-                        tooltip: 'Kreis löschen',
-                        onPressed: _busy ? null : () => _deleteCircles([circle]),
-                        icon: Icon(Icons.delete_outline_rounded, size: 18, color: cs.error),
+                    ),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
+                      onPressed: _busy ? null : () => _openAddMembersDialog(circle, allCircles),
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                      label: const Text('Hinzufügen', style: TextStyle(fontSize: 12)),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Kreis-Aktionen',
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.more_vert_rounded, size: 20),
+                      onSelected: (v) {
+                        switch (v) {
+                          case 'stream':
+                            widget.onOpenCircleStream(circle);
+                          case 'new':
+                            _createCircleDialog();
+                          case 'rename':
+                            _renameCircleDialog(circle);
+                          case 'delete':
+                            _deleteCircles([circle]);
+                          case 'refresh':
+                            _cachedFollowing = null;
+                            _refreshCircles();
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'stream', child: Text('Stream öffnen')),
+                        PopupMenuItem(value: 'new', child: Text('Neuen Kreis erstellen')),
+                        PopupMenuItem(value: 'rename', child: Text('Kreis umbenennen')),
+                        PopupMenuItem(value: 'refresh', child: Text('Aktualisieren')),
+                        PopupMenuDivider(),
+                        PopupMenuItem(value: 'delete', child: Text('Kreis löschen')),
+                      ],
+                    ),
+                  ],
+                ),
+              SizedBox(height: isWide ? 12 : 6),
 
               // Search, Select All & Sort Bar
               Row(
                 children: [
                   Checkbox(
+                    visualDensity: VisualDensity.compact,
                     value: allVisibleSelected,
                     tristate: false,
                     onChanged: visibleMembers.isEmpty
@@ -1204,35 +1266,39 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                       controller: _memberSearchCtrl,
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
-                        hintText: 'Mitglieder in „${circle.name}“ suchen (Name, @Handle)…',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                        hintText: isWide
+                            ? 'Mitglieder in „${circle.name}“ suchen (Name, @Handle)…'
+                            : 'Mitglieder filtern…',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
                         suffixIcon: q.isNotEmpty
                             ? IconButton(
                                 tooltip: 'Suche leeren',
-                                icon: const Icon(Icons.clear_rounded, size: 18),
+                                icon: const Icon(Icons.clear_rounded, size: 17),
                                 onPressed: () => setState(() => _memberSearchCtrl.clear()),
                               )
                             : null,
                         isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
                     tooltip: _sortAscending ? 'Sortierung: A–Z' : 'Sortierung: Z–A',
                     onPressed: () => setState(() => _sortAscending = !_sortAscending),
                     icon: Icon(
                       _sortAscending
                           ? Icons.sort_by_alpha_rounded
                           : Icons.swap_vert_rounded,
-                      size: 19,
+                      size: 18,
                     ),
                   ),
                 ],
               ),
 
-              // Contextual Bulk Member Actions Bar (appears as soon as 1+ members are checked)
-              if (selectedMembers.isNotEmpty) ...[
+              // Desktop Bulk Member Actions Bar (inline above list when wide)
+              if (isWide && selectedMembers.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1444,6 +1510,91 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                   },
                 ),
         ),
+
+        // Mobile Sticky Single-Row Bottom Selection Bar (keeps member list tall & scrollable!)
+        if (!isWide && selectedMembers.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(top: BorderSide(color: cs.primary.withValues(alpha: 0.45))),
+              boxShadow: const [
+                BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, -2)),
+              ],
+            ),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Auswahl aufheben',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _selectedMemberCids.clear()),
+                    icon: const Icon(Icons.close_rounded, size: 19),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${selectedMembers.length}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (allCircles.length > 1) ...[
+                    IconButton.filledTonal(
+                      tooltip: 'In anderen Kreis kopieren',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _copyOrMoveMembers(
+                                sourceCircle: circle,
+                                allCircles: allCircles,
+                                members: selectedMembers,
+                                move: false,
+                              ),
+                      icon: const Icon(Icons.copy_all_rounded, size: 18),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton.filledTonal(
+                      tooltip: 'In anderen Kreis verschieben',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _copyOrMoveMembers(
+                                sourceCircle: circle,
+                                allCircles: allCircles,
+                                members: selectedMembers,
+                                move: true,
+                              ),
+                      icon: const Icon(Icons.drive_file_move_outlined, size: 18),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: cs.error,
+                      foregroundColor: cs.onError,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => _removeMembers(circle, selectedMembers, confirm: true),
+                    icon: const Icon(Icons.person_remove_rounded, size: 16),
+                    label: const Text('Entfernen', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
