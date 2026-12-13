@@ -742,6 +742,8 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       .textTheme
                       .titleMedium
                       ?.copyWith(fontWeight: FontWeight.bold),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (MediaQuery.sizeOf(context).width >= 600)

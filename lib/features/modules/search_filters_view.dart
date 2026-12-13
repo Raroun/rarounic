@@ -236,11 +236,23 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
           ),
           child: TabBar(
             controller: _tabs,
-            tabs: [
-              const Tab(icon: Icon(Icons.search), text: 'Suche & Trends'),
-              Tab(icon: const Icon(Icons.filter_alt_outlined), text: 'Filter (${filters.length})'),
-              Tab(icon: const Icon(Icons.drafts_outlined), text: 'Entwürfe (${drafts.length})'),
-            ],
+            tabs: isDesktop
+                ? [
+                    const Tab(icon: Icon(Icons.search), text: 'Suche & Trends'),
+                    Tab(
+                      icon: const Icon(Icons.filter_alt_outlined),
+                      text: 'Filter (${filters.length})',
+                    ),
+                    Tab(
+                      icon: const Icon(Icons.drafts_outlined),
+                      text: 'Entwürfe (${drafts.length})',
+                    ),
+                  ]
+                : [
+                    const Tab(height: 40, text: 'Suche'),
+                    Tab(height: 40, text: 'Filter (${filters.length})'),
+                    Tab(height: 40, text: 'Entwürfe (${drafts.length})'),
+                  ],
           ),
         ),
         Expanded(
@@ -256,10 +268,13 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                       Expanded(
                         child: TextField(
                           controller: _queryCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Suche (Offline-FTS5 + Friendica-Server)',
-                            prefixIcon: Icon(Icons.search),
-                            border: OutlineInputBorder(),
+                          decoration: InputDecoration(
+                            labelText: isDesktop
+                                ? 'Suche (Offline-FTS5 + Friendica-Server)'
+                                : 'Suchen (Offline & Server)…',
+                            prefixIcon: const Icon(Icons.search),
+                            border: const OutlineInputBorder(),
+                            isDense: !isDesktop,
                           ),
                           onSubmitted: (_) => _runSearch(),
                         ),

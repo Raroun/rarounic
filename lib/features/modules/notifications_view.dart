@@ -93,101 +93,128 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
     }).toList();
 
     final unreadTotal = _notifications.where((n) => !n.dismissed).length;
+    final isWide = MediaQuery.sizeOf(context).width >= 820;
 
     return Column(
       children: [
-        // Unified 56 px Full-Width Top Header
-        Container(
-          width: double.infinity,
-          height: RarounicTheme.topBarHeight,
-          padding: const EdgeInsets.fromLTRB(18, 0, 14, 0),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(9),
+        // Unified 56 px Full-Width Top Header (Desktop only — mobile uses AppBar title!)
+        if (isWide)
+          Container(
+            width: double.infinity,
+            height: RarounicTheme.topBarHeight,
+            padding: const EdgeInsets.fromLTRB(18, 0, 14, 0),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(Icons.notifications_rounded, color: cs.primary, size: 18),
                 ),
-                child: Icon(Icons.notifications_rounded, color: cs.primary, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Benachrichtigungen',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  Text(
-                    unreadTotal > 0 ? '$unreadTotal ungelesen' : 'Alles auf dem neuesten Stand',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              ),
-              const Spacer(),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final client = ref.read(apiClientProvider);
-                  if (client == null) return;
-                  await client.clearNotifications();
-                  _load();
-                },
-                icon: const Icon(Icons.done_all_rounded, size: 17),
-                label: const Text('Alle gelesen'),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: 'Aktualisieren',
-                onPressed: _load,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Benachrichtigungen',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      unreadTotal > 0 ? '$unreadTotal ungelesen' : 'Alles auf dem neuesten Stand',
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final client = ref.read(apiClientProvider);
+                    if (client == null) return;
+                    await client.clearNotifications();
+                    _load();
+                  },
+                  icon: const Icon(Icons.done_all_rounded, size: 17),
+                  label: const Text('Alle gelesen'),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Aktualisieren',
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
           ),
-        ),
-        // Secondary Filter Pill Bar below the unified top line
+        // Filter Pill Bar (with compact mobile action icons so the list has maximum vertical space)
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+          padding: EdgeInsets.symmetric(horizontal: isWide ? 18 : 10, vertical: 6),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
           ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final entry in const [
-                  ('all', 'Alle', Icons.all_inbox_outlined),
-                  ('unread', 'Ungelesen', Icons.mark_email_unread_outlined),
-                  ('mention', 'Erwähnungen', Icons.alternate_email_rounded),
-                  ('favourite', 'Likes', Icons.thumb_up_outlined),
-                  ('reblog', 'Geteilt', Icons.repeat_rounded),
-                  ('follow', 'Folgen', Icons.person_add_outlined),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      avatar: Icon(entry.$3, size: 15),
-                      label: Text(entry.$2, style: const TextStyle(fontSize: 12)),
-                      selected: _filter == entry.$1,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _filter = entry.$1),
-                    ),
+          child: Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final entry in const [
+                        ('all', 'Alle', Icons.all_inbox_outlined),
+                        ('unread', 'Ungelesen', Icons.mark_email_unread_outlined),
+                        ('mention', 'Erwähnungen', Icons.alternate_email_rounded),
+                        ('favourite', 'Likes', Icons.thumb_up_outlined),
+                        ('reblog', 'Geteilt', Icons.repeat_rounded),
+                        ('follow', 'Folgen', Icons.person_add_outlined),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            avatar: Icon(entry.$3, size: 15),
+                            label: Text(entry.$2, style: const TextStyle(fontSize: 12)),
+                            selected: _filter == entry.$1,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _filter = entry.$1),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
+              ),
+              if (!isWide) ...[
+                IconButton(
+                  tooltip: 'Alle als gelesen markieren',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () async {
+                    final client = ref.read(apiClientProvider);
+                    if (client == null) return;
+                    await client.clearNotifications();
+                    _load();
+                  },
+                  icon: const Icon(Icons.done_all_rounded, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Aktualisieren',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh_rounded, size: 19),
+                ),
               ],
-            ),
+            ],
           ),
         ),
         if (_error != null)
@@ -214,53 +241,133 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                               margin: const EdgeInsets.only(bottom: 8),
                               child: Padding(
                                 padding: const EdgeInsets.all(12),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 22,
-                                      backgroundImage: req.avatar.isNotEmpty
-                                          ? CachedNetworkImageProvider(req.avatar)
-                                          : null,
-                                      child: req.avatar.isEmpty ? const Icon(Icons.person) : null,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                child: isWide
+                                    ? Row(
                                         children: [
-                                          Text(
-                                            req.effectiveName,
-                                            style: const TextStyle(fontWeight: FontWeight.w700),
+                                          CircleAvatar(
+                                            radius: 22,
+                                            backgroundImage: req.avatar.isNotEmpty
+                                                ? CachedNetworkImageProvider(req.avatar)
+                                                : null,
+                                            child: req.avatar.isEmpty
+                                                ? const Icon(Icons.person)
+                                                : null,
                                           ),
-                                          Text(
-                                            '@${req.acct}',
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(color: cs.onSurfaceVariant),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  req.effectiveName,
+                                                  style:
+                                                      const TextStyle(fontWeight: FontWeight.w700),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                Text(
+                                                  '@${req.acct}',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(color: cs.onSurfaceVariant),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Wrap(
+                                            spacing: 6,
+                                            children: [
+                                              FilledButton.tonal(
+                                                onPressed: () =>
+                                                    _handleFollowRequest(req, 'authorize'),
+                                                child: const Text('Annehmen'),
+                                              ),
+                                              OutlinedButton(
+                                                onPressed: () =>
+                                                    _handleFollowRequest(req, 'reject'),
+                                                child: const Text('Ablehnen'),
+                                              ),
+                                              TextButton(
+                                                onPressed: () =>
+                                                    _handleFollowRequest(req, 'ignore'),
+                                                child: const Text('Ignorieren'),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      )
+                                    : Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              CircleAvatar(
+                                                radius: 20,
+                                                backgroundImage: req.avatar.isNotEmpty
+                                                    ? CachedNetworkImageProvider(req.avatar)
+                                                    : null,
+                                                child: req.avatar.isEmpty
+                                                    ? const Icon(Icons.person)
+                                                    : null,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      req.effectiveName,
+                                                      style: const TextStyle(
+                                                          fontWeight: FontWeight.w700),
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                    Text(
+                                                      '@${req.acct}',
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .bodySmall
+                                                          ?.copyWith(color: cs.onSurfaceVariant),
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              FilledButton.tonal(
+                                                style: FilledButton.styleFrom(
+                                                  visualDensity: VisualDensity.compact,
+                                                ),
+                                                onPressed: () =>
+                                                    _handleFollowRequest(req, 'authorize'),
+                                                child: const Text('Annehmen'),
+                                              ),
+                                              OutlinedButton(
+                                                style: OutlinedButton.styleFrom(
+                                                  visualDensity: VisualDensity.compact,
+                                                ),
+                                                onPressed: () =>
+                                                    _handleFollowRequest(req, 'reject'),
+                                                child: const Text('Ablehnen'),
+                                              ),
+                                              TextButton(
+                                                style: TextButton.styleFrom(
+                                                  visualDensity: VisualDensity.compact,
+                                                ),
+                                                onPressed: () =>
+                                                    _handleFollowRequest(req, 'ignore'),
+                                                child: const Text('Ignorieren'),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ),
-                                    Wrap(
-                                      spacing: 6,
-                                      children: [
-                                        FilledButton.tonal(
-                                          onPressed: () => _handleFollowRequest(req, 'authorize'),
-                                          child: const Text('Annehmen'),
-                                        ),
-                                        OutlinedButton(
-                                          onPressed: () => _handleFollowRequest(req, 'reject'),
-                                          child: const Text('Ablehnen'),
-                                        ),
-                                        TextButton(
-                                          onPressed: () => _handleFollowRequest(req, 'ignore'),
-                                          child: const Text('Ignorieren'),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
                               ),
                             ),
                           const SizedBox(height: 12),
