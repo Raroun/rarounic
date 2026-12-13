@@ -742,6 +742,48 @@ class SelectedThreadNotifier extends Notifier<FriendicaStatus?> {
 final selectedThreadProvider =
     NotifierProvider<SelectedThreadNotifier, FriendicaStatus?>(SelectedThreadNotifier.new);
 
+/// Server-confirmed live status synchronization event across all mounted views
+/// (Timeline, Multi-Deck columns, Thread pane, Profile).
+class StatusSyncEvent {
+  const StatusSyncEvent._({
+    required this.seq,
+    this.updatedStatus,
+    this.deletedStatusId,
+  });
+
+  factory StatusSyncEvent.updated(int seq, FriendicaStatus status) =>
+      StatusSyncEvent._(seq: seq, updatedStatus: status);
+
+  factory StatusSyncEvent.deleted(int seq, String statusId) =>
+      StatusSyncEvent._(seq: seq, deletedStatusId: statusId);
+
+  final int seq;
+  final FriendicaStatus? updatedStatus;
+  final String? deletedStatusId;
+}
+
+class StatusSyncNotifier extends Notifier<StatusSyncEvent?> {
+  int _seq = 0;
+
+  @override
+  StatusSyncEvent? build() => null;
+
+  int notifyUpdated(FriendicaStatus status) {
+    final nextSeq = ++_seq;
+    state = StatusSyncEvent.updated(nextSeq, status);
+    return nextSeq;
+  }
+
+  int notifyDeleted(String statusId) {
+    final nextSeq = ++_seq;
+    state = StatusSyncEvent.deleted(nextSeq, statusId);
+    return nextSeq;
+  }
+}
+
+final statusSyncProvider =
+    NotifierProvider<StatusSyncNotifier, StatusSyncEvent?>(StatusSyncNotifier.new);
+
 /// Describes which timeline stream is currently displayed.
 class TimelineSpec {
   const TimelineSpec({

@@ -83,6 +83,8 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
           _focal = freshStatus;
           _context = ctx;
         });
+        // Sync updated counts (e.g. likes / comments after replying) back to Timeline & Deck columns.
+        ref.read(statusSyncProvider.notifier).notifyUpdated(freshStatus);
       }
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -152,9 +154,14 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     } catch (_) {}
   }
 
-  void _replaceStatus(FriendicaStatus updated) {
+  void _applyStatusUpdateLocally(FriendicaStatus updated) {
+    final matchesFocal = _focal.id == updated.id;
+    final matchesContext = _context != null &&
+        (_context!.ancestors.any((s) => s.id == updated.id) ||
+            _context!.descendants.any((s) => s.id == updated.id));
+    if (!matchesFocal && !matchesContext) return;
     setState(() {
-      if (_focal.id == updated.id) _focal = updated;
+      if (matchesFocal) _focal = updated;
       if (_context != null) {
         _context = ThreadContext(
           ancestors: _context!.ancestors.map((s) => s.id == updated.id ? updated : s).toList(),
@@ -165,8 +172,32 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     });
   }
 
+  void _replaceStatus(FriendicaStatus updated) {
+    _applyStatusUpdateLocally(updated);
+    ref.read(statusSyncProvider.notifier).notifyUpdated(updated);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<StatusSyncEvent?>(statusSyncProvider, (_, event) {
+      if (event == null || !mounted) return;
+      if (event.updatedStatus != null) {
+        _applyStatusUpdateLocally(event.updatedStatus!);
+      } else if (event.deletedStatusId != null && _context != null) {
+        final delId = event.deletedStatusId!;
+        final hadMatch = _context!.ancestors.any((s) => s.id == delId) ||
+            _context!.descendants.any((s) => s.id == delId);
+        if (hadMatch) {
+          setState(() {
+            _context = ThreadContext(
+              ancestors: _context!.ancestors.where((s) => s.id != delId).toList(),
+              descendants: _context!.descendants.where((s) => s.id != delId).toList(),
+              nextCursor: _context!.nextCursor,
+            );
+          });
+        }
+      }
+    });
     final cs = Theme.of(context).colorScheme;
     final tree = _context?.buildDescendantTree(_focal.id) ?? const <ThreadNode>[];
 

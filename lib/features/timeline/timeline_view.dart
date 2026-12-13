@@ -390,14 +390,47 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     }
   }
 
-  void _replaceStatusInList(FriendicaStatus updated) {
-    setState(() {
-      _statuses = _statuses.map((s) {
-        if (s.id == updated.id) return updated;
-        if (s.reblog?.id == updated.id) return s.copyWith(reblog: updated);
+  bool _applyStatusUpdateLocally(FriendicaStatus updated) {
+    bool changed = false;
+    List<FriendicaStatus> patchList(List<FriendicaStatus> list) {
+      return list.map((s) {
+        if (s.id == updated.id) {
+          changed = true;
+          return updated;
+        }
+        if (s.reblog?.id == updated.id) {
+          changed = true;
+          return s.copyWith(reblog: updated);
+        }
         return s;
       }).toList();
+    }
+
+    final nextStatuses = patchList(_statuses);
+    final nextPending = patchList(_pendingNewStatuses);
+    if (!changed) return false;
+    setState(() {
+      _statuses = nextStatuses;
+      _pendingNewStatuses = nextPending;
     });
+    return true;
+  }
+
+  void _applyStatusDeleteLocally(String statusId) {
+    final hadMatch = _statuses.any((s) => s.id == statusId || s.reblog?.id == statusId) ||
+        _pendingNewStatuses.any((s) => s.id == statusId || s.reblog?.id == statusId);
+    if (!hadMatch) return;
+    setState(() {
+      _statuses = _statuses.where((s) => s.id != statusId && s.reblog?.id != statusId).toList();
+      _pendingNewStatuses = _pendingNewStatuses
+          .where((s) => s.id != statusId && s.reblog?.id != statusId)
+          .toList();
+    });
+  }
+
+  void _replaceStatusInList(FriendicaStatus updated) {
+    _applyStatusUpdateLocally(updated);
+    ref.read(statusSyncProvider.notifier).notifyUpdated(updated);
   }
 
   Future<void> _toggleFavourite(FriendicaStatus outer) async {
@@ -565,7 +598,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     if (confirmed != true) return;
     try {
       await client.deleteStatus(outer.displayStatus.id);
-      setState(() => _statuses.removeWhere((s) => s.id == outer.id));
+      _applyStatusDeleteLocally(outer.displayStatus.id);
+      ref.read(statusSyncProvider.notifier).notifyDeleted(outer.displayStatus.id);
     } catch (e) {
       _showErr(e);
     }
@@ -618,6 +652,15 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<StatusSyncEvent?>(statusSyncProvider, (_, event) {
+      if (event == null || !mounted) return;
+      if (event.updatedStatus != null) {
+        _applyStatusUpdateLocally(event.updatedStatus!);
+      } else if (event.deletedStatusId != null) {
+        _applyStatusDeleteLocally(event.deletedStatusId!);
+      }
+    });
+
     final cs = Theme.of(context).colorScheme;
     final order = ref.watch(timelineOrderProvider);
     final filters = ref.watch(localFiltersProvider);
