@@ -652,6 +652,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Widget _buildMainContent(bool hasSplitPane, FriendicaStatus? selectedThread) {
     return switch (_section) {
       _Section.timeline => TimelineView(
+          key: ValueKey('main_${_activeStream.cacheKey}'),
           spec: _activeStream,
           selectedStatusId: selectedThread?.id,
           onSelectStatus: (s) => _selectStatus(s, hasSplitPane),

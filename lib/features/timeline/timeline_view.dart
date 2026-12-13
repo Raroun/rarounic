@@ -121,6 +121,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   bool _loadingMore = false;
   bool _showingCacheOnly = false;
   String? _error;
+  int _loadGeneration = 0;
 
   bool _onlyMedia = false;
   bool _excludeReplies = true;
@@ -148,9 +149,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void didUpdateWidget(covariant TimelineView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.spec != widget.spec) {
+      _loadGeneration++;
       _statuses = [];
       _pendingNewStatuses = [];
       _nextCursor = null;
+      _loading = false;
+      _loadingMore = false;
+      _showingCacheOnly = false;
+      _error = null;
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -176,31 +182,37 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   }
 
   Future<void> _loadInitial() async {
+    final gen = ++_loadGeneration;
+    final requestedSpec = widget.spec;
     final account = ref.read(accountsProvider).activeAccount;
     final db = ref.read(localDatabaseProvider);
     if (account != null) {
       final cached = await db.loadCachedStatuses(
         accountId: account.id,
-        streamKey: widget.spec.cacheKey,
+        streamKey: requestedSpec.cacheKey,
       );
-      if (mounted && cached.isNotEmpty) {
+      if (!mounted || gen != _loadGeneration || widget.spec != requestedSpec) return;
+      if (cached.isNotEmpty) {
         setState(() {
           _statuses = cached;
           _showingCacheOnly = true;
         });
       }
     }
-    await _refreshFromServer();
+    await _refreshFromServer(expectedGeneration: gen);
   }
 
   Future<void> _refreshFromServer({
     bool hardReset = false,
     bool backgroundPoll = false,
+    int? expectedGeneration,
   }) async {
     final client = ref.read(apiClientProvider);
     final account = ref.read(accountsProvider).activeAccount;
     if (client == null || account == null) return;
 
+    final gen = hardReset ? ++_loadGeneration : (expectedGeneration ?? _loadGeneration);
+    final requestedSpec = widget.spec;
     final order = ref.read(timelineOrderProvider);
     if (!backgroundPoll) {
       setState(() {
@@ -210,8 +222,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     }
 
     try {
-      final page = await _fetchPage(client, order: order);
-      if (!mounted) return;
+      final page = await _fetchPage(client, spec: requestedSpec, order: order);
+      if (!mounted || gen != _loadGeneration || widget.spec != requestedSpec) return;
 
       // Keep the reading position completely stable whenever:
       // 1) this is an automatic background poll, OR
@@ -226,14 +238,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         existingPending: _pendingNewStatuses,
         incoming: page.items,
         preservePosition: preservePosition,
-        hardReset: hardReset,
+        hardReset: hardReset || _showingCacheOnly && !_isScrolledDown,
       );
 
       final hadStatusesBefore = _statuses.isNotEmpty;
       setState(() {
         _statuses = merged.visibleStatuses;
         _pendingNewStatuses = merged.pendingNewStatuses;
-        if (hardReset || !hadStatusesBefore || _nextCursor == null) {
+        if (hardReset || !hadStatusesBefore || _showingCacheOnly || _nextCursor == null) {
           _nextCursor = page.nextCursor;
         }
         _showingCacheOnly = false;
@@ -245,17 +257,21 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
       await ref.read(localDatabaseProvider).cacheStatuses(
             accountId: account.id,
-            streamKey: widget.spec.cacheKey,
+            streamKey: requestedSpec.cacheKey,
             statuses: page.items,
-            replaceStream: hardReset || !hadStatusesBefore,
+            replaceStream: true,
           );
-      if (widget.spec.kind == 'home' && !preservePosition && page.items.isNotEmpty) {
+      if (requestedSpec.kind == 'home' && !preservePosition && page.items.isNotEmpty) {
         client.saveMarker(timeline: 'home', lastReadId: page.items.first.id);
       }
     } catch (e) {
-      if (mounted && !backgroundPoll) setState(() => _error = e.toString());
+      if (mounted && gen == _loadGeneration && !backgroundPoll) {
+        setState(() => _error = e.toString());
+      }
     } finally {
-      if (mounted && !backgroundPoll) setState(() => _loading = false);
+      if (mounted && gen == _loadGeneration && !backgroundPoll) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -285,11 +301,18 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final account = ref.read(accountsProvider).activeAccount;
     if (client == null || account == null || _nextCursor == null) return;
 
+    final gen = _loadGeneration;
+    final requestedSpec = widget.spec;
     final order = ref.read(timelineOrderProvider);
     setState(() => _loadingMore = true);
     try {
-      final page = await _fetchPage(client, order: order, maxId: _nextCursor);
-      if (!mounted) return;
+      final page = await _fetchPage(
+        client,
+        spec: requestedSpec,
+        order: order,
+        maxId: _nextCursor,
+      );
+      if (!mounted || gen != _loadGeneration || widget.spec != requestedSpec) return;
       final existingIds = _statuses.map((s) => s.id).toSet();
       final merged = [
         ..._statuses,
@@ -301,26 +324,27 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       });
       await ref.read(localDatabaseProvider).cacheStatuses(
             accountId: account.id,
-            streamKey: widget.spec.cacheKey,
+            streamKey: requestedSpec.cacheKey,
             statuses: page.items,
           );
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _loadGeneration) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Weitere Beiträge konnten nicht geladen werden: $e')),
         );
       }
     } finally {
-      if (mounted) setState(() => _loadingMore = false);
+      if (mounted && gen == _loadGeneration) setState(() => _loadingMore = false);
     }
   }
 
   Future<PageResult<FriendicaStatus>> _fetchPage(
     dynamic client, {
+    required TimelineSpec spec,
     required TimelineOrder order,
     String? maxId,
   }) async {
-    switch (widget.spec.kind) {
+    switch (spec.kind) {
       case 'home':
         return client.getHomeTimeline(
           order: order,
@@ -348,14 +372,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         );
       case 'list':
         return client.getListTimeline(
-          widget.spec.param ?? '',
+          spec.param ?? '',
           order: order,
           maxId: maxId,
           excludeReplies: _excludeReplies,
           onlyMedia: _onlyMedia,
         );
       case 'tag':
-        return client.getTagTimeline(widget.spec.param ?? '', maxId: maxId);
+        return client.getTagTimeline(spec.param ?? '', maxId: maxId);
       case 'bookmarks':
         return client.getBookmarks(maxId: maxId);
       default:
