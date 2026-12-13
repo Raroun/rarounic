@@ -10,6 +10,7 @@ import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
+import 'package:rarounic/features/timeline/widgets/status_card.dart';
 import 'package:rarounic/shared/platform_logo.dart';
 import 'package:rarounic/core/xmpp/xmpp_scram.dart';
 
@@ -339,5 +340,41 @@ void main() {
       ),
     );
     expect(previewHtml.contains('<a href="https://friendica.opensocial.space/photo/abc123-0.png"><p>'), isFalse);
+  });
+
+  test('StatusCard.filterNonInlineAttachments deduplicates remote Friendica proxy attachments via remote_url', () {
+    final status = FriendicaStatus.fromJson({
+      'id': '555',
+      'created_at': '2026-12-13T09:49:00.000Z',
+      'content': '<p>Gleiches Bild</p>',
+      'account': {'id': '7', 'username': 'feb', 'acct': 'feb@loma.ml', 'display_name': 'Matthias (feb)'},
+      'friendica': {
+        'content': '<p>Gleiches Bild</p>'
+            '<a href="https://loma.ml/photo/18523097486b1dd5c1866ae060756398-0.png">'
+            '<img src="https://loma.ml/photo/18523097486b1dd5c1866ae060756398-1.png" alt="Zwei Artikel"/></a>',
+      },
+      'media_attachments': [
+        {
+          'id': '98765',
+          'type': 'image',
+          'url': 'https://friendica.opensocial.space/photo/preview/98765',
+          'preview_url': 'https://friendica.opensocial.space/photo/preview/640/98765',
+          'remote_url': 'https://loma.ml/photo/18523097486b1dd5c1866ae060756398-0.png',
+          'description': 'Zwei Artikel',
+        },
+        {
+          'id': '98766',
+          'type': 'image',
+          'url': 'https://friendica.opensocial.space/photo/preview/98766',
+          'preview_url': 'https://friendica.opensocial.space/photo/preview/640/98766',
+          'remote_url': 'https://loma.ml/photo/ffffffffffffffffffffffffffffffff-0.png',
+          'description': 'Zweites separates Bild',
+        },
+      ],
+    });
+
+    final remaining = StatusCard.filterNonInlineAttachments(status);
+    expect(remaining, hasLength(1));
+    expect(remaining.first.id, '98766');
   });
 }

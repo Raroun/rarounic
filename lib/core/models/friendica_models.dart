@@ -438,6 +438,8 @@ class MediaAttachment {
     required this.type,
     required this.url,
     this.previewUrl,
+    this.remoteUrl,
+    this.previewRemoteUrl,
     this.description,
     this.width,
     this.height,
@@ -447,11 +449,16 @@ class MediaAttachment {
   final String type; // image, video, gifv, audio, unknown
   final String url;
   final String? previewUrl;
+  final String? remoteUrl;
+  final String? previewRemoteUrl;
   final String? description;
   final int? width;
   final int? height;
 
-  bool get isGif => url.toLowerCase().endsWith('.gif');
+  bool get isGif =>
+      type == 'gifv' ||
+      url.toLowerCase().endsWith('.gif') ||
+      (remoteUrl?.toLowerCase().endsWith('.gif') ?? false);
 
   /// Friendica-native clickable BBCode for embedding this uploaded image inline
   /// so Friendica Web opens the full-resolution Fancybox lightbox on click.
@@ -469,6 +476,8 @@ class MediaAttachment {
       type: json['type']?.toString() ?? 'unknown',
       url: json['url']?.toString() ?? '',
       previewUrl: json['preview_url']?.toString(),
+      remoteUrl: json['remote_url']?.toString(),
+      previewRemoteUrl: json['preview_remote_url']?.toString(),
       description: json['description']?.toString(),
       width: (orig?['width'] as num?)?.toInt(),
       height: (orig?['height'] as num?)?.toInt(),
@@ -480,6 +489,9 @@ class MediaAttachment {
         'type': type,
         'url': url,
         'preview_url': previewUrl,
+        if (remoteUrl != null && remoteUrl!.isNotEmpty) 'remote_url': remoteUrl,
+        if (previewRemoteUrl != null && previewRemoteUrl!.isNotEmpty)
+          'preview_remote_url': previewRemoteUrl,
         'description': description,
         if (width != null || height != null)
           'meta': {

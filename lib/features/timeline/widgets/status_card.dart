@@ -50,6 +50,10 @@ class StatusCard extends StatefulWidget {
   final VoidCallback? onToggleMute;
   final VoidCallback? onShowReactions;
 
+  /// Filters out image/gif attachments already rendered inline inside `s.richHtml`.
+  static List<MediaAttachment> filterNonInlineAttachments(FriendicaStatus s) =>
+      _StatusCardState.filterNonInlineAttachments(s);
+
   @override
   State<StatusCard> createState() => _StatusCardState();
 }
@@ -549,37 +553,110 @@ class _StatusCardState extends State<StatusCard> {
   }
 
   static final _photoIdRegex = RegExp(r'/photo/([a-fA-F0-9]{16,})');
-  static final _imgSrcRegex = RegExp(r'<img\b[^>]*\bsrc=["' "'" r']([^"' "'" r']+)["' "'" r']', caseSensitive: false);
+  static final _photoPageIdRegex =
+      RegExp(r'/photos/[^/]+/image/([a-fA-F0-9]{16,})', caseSensitive: false);
+  static final _previewMediaIdRegex =
+      RegExp(r'/photo/(?:preview|media)/(?:\d+/)?(\d+)(?:[/?#]|$)', caseSensitive: false);
+  static final _imgSrcRegex =
+      RegExp(r'<img\b[^>]*\bsrc=["' "'" r']([^"' "'" r']+)["' "'" r']', caseSensitive: false);
+  static final _aHrefRegex =
+      RegExp(r'<a\b[^>]*\bhref=["' "'" r']([^"' "'" r']+)["' "'" r']', caseSensitive: false);
+  static final _imgAltRegex =
+      RegExp(r'<img\b[^>]*\balt=["' "'" r']([^"' "'" r']+)["' "'" r']', caseSensitive: false);
 
-  /// Filters out image attachments that are already rendered inline as `<img>`
-  /// inside `s.richHtml` (prevents Friendica `[img]` posts from showing the same image twice).
-  List<MediaAttachment> _nonInlineAttachments(FriendicaStatus s) {
+  static String _normalizeImageUrl(String raw) {
+    final trimmed = raw.trim().toLowerCase();
+    if (trimmed.isEmpty) return '';
+    final noFrag = trimmed.split('#').first;
+    final noQuery = noFrag.split('?').first;
+    return noQuery.replaceFirst(RegExp(r'^https?://'), '').replaceAll(RegExp(r'/+$'), '');
+  }
+
+  static void _collectUrlIdentifiers(
+    String rawUrl, {
+    required Set<String> urls,
+    required Set<String> photoIds,
+    required Set<String> mediaIds,
+  }) {
+    final norm = _normalizeImageUrl(rawUrl);
+    if (norm.isEmpty) return;
+    urls.add(norm);
+
+    final pid = _photoIdRegex.firstMatch(rawUrl)?.group(1)?.toLowerCase() ??
+        _photoPageIdRegex.firstMatch(rawUrl)?.group(1)?.toLowerCase();
+    if (pid != null && pid.isNotEmpty) photoIds.add(pid);
+
+    final mid = _previewMediaIdRegex.firstMatch(rawUrl)?.group(1);
+    if (mid != null && mid.isNotEmpty) mediaIds.add(mid);
+  }
+
+  /// Filters out image/gif attachments that are already rendered inline as `<img>`
+  /// inside `s.richHtml` — covering both local Friendica `/photo/<hash>` posts AND
+  /// federated remote posts where `media_attachments` uses local `/photo/preview/<id>`
+  /// proxy URLs while `remote_url` holds the remote image URL embedded in `richHtml`.
+  List<MediaAttachment> _nonInlineAttachments(FriendicaStatus s) =>
+      filterNonInlineAttachments(s);
+
+  static List<MediaAttachment> filterNonInlineAttachments(FriendicaStatus s) {
     if (s.mediaAttachments.isEmpty) return const [];
     final html = s.richHtml;
     if (!html.toLowerCase().contains('<img')) return s.mediaAttachments;
 
     final inlineUrls = <String>{};
     final inlinePhotoIds = <String>{};
+    final inlineMediaIds = <String>{};
+    final inlineAlts = <String>{};
+
     for (final m in _imgSrcRegex.allMatches(html)) {
-      final src = (m.group(1) ?? '').trim().toLowerCase();
-      if (src.isEmpty) continue;
-      inlineUrls.add(src);
-      final pid = _photoIdRegex.firstMatch(src)?.group(1);
-      if (pid != null) inlinePhotoIds.add(pid);
+      _collectUrlIdentifiers(
+        m.group(1) ?? '',
+        urls: inlineUrls,
+        photoIds: inlinePhotoIds,
+        mediaIds: inlineMediaIds,
+      );
     }
+    for (final m in _aHrefRegex.allMatches(html)) {
+      _collectUrlIdentifiers(
+        m.group(1) ?? '',
+        urls: inlineUrls,
+        photoIds: inlinePhotoIds,
+        mediaIds: inlineMediaIds,
+      );
+    }
+    for (final m in _imgAltRegex.allMatches(html)) {
+      final alt = (m.group(1) ?? '').trim().toLowerCase();
+      if (alt.length >= 8) inlineAlts.add(alt);
+    }
+
     if (inlineUrls.isEmpty) return s.mediaAttachments;
 
     return s.mediaAttachments.where((att) {
-      if (att.type != 'image') return true;
-      final u = att.url.trim().toLowerCase();
-      final p = (att.previewUrl ?? '').trim().toLowerCase();
-      if (inlineUrls.contains(u) || (p.isNotEmpty && inlineUrls.contains(p))) {
-        return false;
+      if (att.type != 'image' && att.type != 'gifv') return true;
+      if (att.id.isNotEmpty && inlineMediaIds.contains(att.id)) return false;
+
+      final candidates = <String>[
+        att.url,
+        if (att.previewUrl != null) att.previewUrl!,
+        if (att.remoteUrl != null) att.remoteUrl!,
+        if (att.previewRemoteUrl != null) att.previewRemoteUrl!,
+      ];
+
+      for (final raw in candidates) {
+        final norm = _normalizeImageUrl(raw);
+        if (norm.isEmpty) continue;
+        if (inlineUrls.contains(norm)) return false;
+
+        final pid = _photoIdRegex.firstMatch(raw)?.group(1)?.toLowerCase() ??
+            _photoPageIdRegex.firstMatch(raw)?.group(1)?.toLowerCase();
+        if (pid != null && inlinePhotoIds.contains(pid)) return false;
+
+        final mid = _previewMediaIdRegex.firstMatch(raw)?.group(1);
+        if (mid != null && inlineMediaIds.contains(mid)) return false;
       }
-      final uPid = _photoIdRegex.firstMatch(u)?.group(1);
-      if (uPid != null && inlinePhotoIds.contains(uPid)) return false;
-      final pPid = _photoIdRegex.firstMatch(p)?.group(1);
-      if (pPid != null && inlinePhotoIds.contains(pPid)) return false;
+
+      final desc = (att.description ?? '').trim().toLowerCase();
+      if (desc.length >= 8 && inlineAlts.contains(desc)) return false;
+
       return true;
     }).toList();
   }
