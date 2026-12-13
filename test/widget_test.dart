@@ -11,6 +11,7 @@ import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
 import 'package:rarounic/core/xmpp/xmpp_omemo.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
+import 'package:rarounic/features/timeline/timeline_view.dart';
 import 'package:rarounic/features/timeline/widgets/status_card.dart';
 import 'package:rarounic/shared/platform_logo.dart';
 import 'package:rarounic/core/xmpp/xmpp_scram.dart';
@@ -505,5 +506,51 @@ void main() {
       expect(dec3.status, OmemoDecryptStatus.success);
       expect(dec3.plaintext, msg3);
     });
+  });
+
+  test('TimelineView.mergeRefreshedStatuses keeps scroll position stable & buffers new posts', () {
+    FriendicaStatus makeStatus(String id, {int favs = 0}) => FriendicaStatus.fromJson({
+          'id': id,
+          'created_at': '2026-12-13T10:00:00.000Z',
+          'content': '<p>Post $id</p>',
+          'favourites_count': favs,
+          'account': {'id': '1', 'username': 'u', 'acct': 'u@example.org', 'display_name': 'U'},
+        });
+
+    final current = [makeStatus('3', favs: 1), makeStatus('2'), makeStatus('1')];
+    final incoming = [makeStatus('5'), makeStatus('4'), makeStatus('3', favs: 9), makeStatus('2')];
+
+    // While scrolled down (preservePosition = true): existing indices stay identical,
+    // counts update in-place, and new posts go into pendingNewStatuses (0 px shift!).
+    final preserved = TimelineView.mergeRefreshedStatuses(
+      current: current,
+      existingPending: const [],
+      incoming: incoming,
+      preservePosition: true,
+    );
+    expect(preserved.visibleStatuses.map((s) => s.id).toList(), ['3', '2', '1']);
+    expect(preserved.visibleStatuses.first.favouritesCount, 9);
+    expect(preserved.pendingNewStatuses.map((s) => s.id).toList(), ['5', '4']);
+
+    // Subsequent poll accumulates even newer posts without duplicates
+    final preserved2 = TimelineView.mergeRefreshedStatuses(
+      current: preserved.visibleStatuses,
+      existingPending: preserved.pendingNewStatuses,
+      incoming: [makeStatus('6'), makeStatus('5'), makeStatus('4'), makeStatus('3', favs: 12)],
+      preservePosition: true,
+    );
+    expect(preserved2.visibleStatuses.map((s) => s.id).toList(), ['3', '2', '1']);
+    expect(preserved2.visibleStatuses.first.favouritesCount, 12);
+    expect(preserved2.pendingNewStatuses.map((s) => s.id).toList(), ['6', '5', '4']);
+
+    // Manual refresh at top (preservePosition = false) prepends new items while keeping older pages
+    final atTop = TimelineView.mergeRefreshedStatuses(
+      current: current,
+      existingPending: preserved.pendingNewStatuses,
+      incoming: incoming,
+      preservePosition: false,
+    );
+    expect(atTop.visibleStatuses.map((s) => s.id).toList(), ['5', '4', '3', '2', '1']);
+    expect(atTop.pendingNewStatuses, isEmpty);
   });
 }

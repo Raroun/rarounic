@@ -602,6 +602,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             itemBuilder: (context, idx) {
               final spec = columns[idx];
               return Container(
+                key: ValueKey('deck_${spec.cacheKey}'),
                 width: 430,
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
