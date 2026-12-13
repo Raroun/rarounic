@@ -57,6 +57,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   bool _loadingAlbums = true;
   bool _loadingPhotos = false;
   bool _loadingMore = false;
+  bool _loadingAllAlbum = false;
   bool _hasMore = false;
   String? _error;
 
@@ -346,6 +347,50 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       }
     } finally {
       if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  /// Loads all remaining pages of the currently selected album so search & filters
+  /// cover every single photo (e.g. all 402 photos instead of only the first 60).
+  Future<void> _loadAllAlbumPhotos() async {
+    final client = ref.read(apiClientProvider);
+    final album = _selectedAlbum;
+    if (client == null ||
+        album == null ||
+        _loadingAllAlbum ||
+        _loadingMore ||
+        !_hasMore ||
+        _isAlbumLocalOnly(album)) {
+      return;
+    }
+
+    setState(() => _loadingAllAlbum = true);
+    try {
+      while (mounted && _selectedAlbum == album && _hasMore) {
+        final more = await client.getPhotoAlbumPhotos(
+          album,
+          limit: _pageSize,
+          offset: _photos.length,
+          latestFirst: true,
+        );
+        if (!mounted || _selectedAlbum != album) break;
+        if (more.isEmpty) {
+          setState(() => _hasMore = false);
+          break;
+        }
+        final existingIds = _photos.map((p) => p.id).toSet();
+        final fresh = more.where((p) => !existingIds.contains(p.id)).toList();
+        setState(() {
+          _photos = [..._photos, ...fresh];
+          _hasMore = more.length >= _pageSize && fresh.isNotEmpty;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingAllAlbum = false);
     }
   }
 
@@ -1075,14 +1120,43 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   // ---------------------------------------------------------------------------
 
   List<FriendicaPhoto> _visiblePhotos() {
-    final q = _searchCtrl.text.trim().toLowerCase();
+    final rawQ = _searchCtrl.text.trim().toLowerCase();
+    final terms = rawQ.isEmpty
+        ? const <String>[]
+        : rawQ.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
     var list = _photos.where((photo) {
-      if (q.isNotEmpty) {
-        final match = photo.filename.toLowerCase().contains(q) ||
-            photo.desc.toLowerCase().contains(q) ||
-            photo.title.toLowerCase().contains(q) ||
-            photo.id.toLowerCase().contains(q);
-        if (!match) return false;
+      if (terms.isNotEmpty) {
+        final linkedPosts = _postsUsingPhoto(photo);
+        final buf = StringBuffer()
+          ..write(photo.filename.toLowerCase())
+          ..write(' ')
+          ..write(photo.desc.toLowerCase())
+          ..write(' ')
+          ..write(photo.title.toLowerCase())
+          ..write(' ')
+          ..write(photo.id.toLowerCase());
+        for (final post in linkedPosts) {
+          buf
+            ..write(' ')
+            ..write(post.plainText.toLowerCase())
+            ..write(' ')
+            ..write((post.friendica?.title ?? '').toLowerCase())
+            ..write(' ')
+            ..write(post.spoilerText.toLowerCase());
+          for (final tag in post.tags) {
+            final cleanTag = tag.toLowerCase();
+            buf
+              ..write(' #')
+              ..write(cleanTag)
+              ..write(' ')
+              ..write(cleanTag);
+          }
+        }
+        final haystack = buf.toString();
+        for (final term in terms) {
+          if (!haystack.contains(term)) return false;
+        }
       }
       return switch (_filter) {
         _PhotoFilter.all => true,
@@ -1601,7 +1675,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                           controller: _searchCtrl,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
-                            hintText: 'Foto suchen…',
+                            hintText: 'Dateiname, Beschreibung, Beitragstext, #Hashtag…',
                             prefixIcon: const Icon(Icons.search_rounded, size: 17),
                             suffixIcon: _searchCtrl.text.isNotEmpty
                                 ? IconButton(
@@ -1729,7 +1803,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                 controller: _searchCtrl,
                                 onChanged: (_) => setState(() {}),
                                 decoration: InputDecoration(
-                                  hintText: 'Foto suchen…',
+                                  hintText: 'Dateiname, Beschreibung, #Tag…',
                                   prefixIcon: const Icon(Icons.search_rounded, size: 17),
                                   suffixIcon: _searchCtrl.text.isNotEmpty
                                       ? IconButton(
@@ -1801,6 +1875,67 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         ),
                       ],
                     ),
+            ),
+
+          if (_hasMore && (_searchCtrl.text.trim().isNotEmpty || _filter != _PhotoFilter.all || _loadingAllAlbum))
+            Builder(
+              builder: (context) {
+                final activeAlbum = _albums
+                    .where((a) => a.name == _selectedAlbum)
+                    .firstOrNull;
+                final totalInAlbum = activeAlbum?.count ?? 0;
+                return Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(horizontal: isWide ? 16 : 10, vertical: 6),
+                  color: cs.primaryContainer.withValues(alpha: 0.28),
+                  child: Row(
+                    children: [
+                      if (_loadingAllAlbum) ...[
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            totalInAlbum > _photos.length
+                                ? 'Lade komplettes Album (${_photos.length} / $totalInAlbum Fotos)…'
+                                : 'Lade weitere Fotos (${_photos.length} geladen)…',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ] else ...[
+                        Icon(Icons.info_outline_rounded, size: 16, color: cs.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            totalInAlbum > _photos.length
+                                ? 'Suche/Filter prüft aktuell ${_photos.length} von $totalInAlbum Fotos in diesem Album.'
+                                : 'Es gibt noch weitere Fotos in diesem Album (${_photos.length} geladen).',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          ),
+                          onPressed: _loadAllAlbumPhotos,
+                          icon: const Icon(Icons.download_for_offline_outlined, size: 16),
+                          label: Text(
+                            totalInAlbum > _photos.length
+                                ? 'Alle $totalInAlbum Fotos laden'
+                                : 'Komplettes Album laden',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
             ),
 
           const Divider(height: 1),
@@ -2100,12 +2235,24 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         if (_hasMore)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: _loadingMore
+            child: (_loadingMore || _loadingAllAlbum)
                 ? const CircularProgressIndicator()
-                : OutlinedButton.icon(
-                    onPressed: _loadMorePhotos,
-                    icon: const Icon(Icons.expand_more_rounded),
-                    label: const Text('Weitere Fotos laden'),
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _loadMorePhotos,
+                        icon: const Icon(Icons.expand_more_rounded),
+                        label: const Text('Weitere 60 laden'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _loadAllAlbumPhotos,
+                        icon: const Icon(Icons.download_for_offline_outlined, size: 17),
+                        label: const Text('Komplettes Album laden'),
+                      ),
+                    ],
                   ),
           ),
       ],
