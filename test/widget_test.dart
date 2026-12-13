@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
 import 'package:rarounic/core/api/link_header_parser.dart';
+import 'package:rarounic/core/auth/master_password_service.dart';
 import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
@@ -592,5 +593,60 @@ void main() {
     final migratedRaw = await vaultFile.readAsString();
     expect(migratedRaw, contains('aes256gcm:'));
     expect(migratedRaw, isNot(contains('b64:')));
+  });
+
+  test('MasterPasswordService portable setup, unlock, wrong-password rejection, and rotation', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('rarounic_master_pw_test_');
+    addTearDown(() {
+      MasterPasswordService.lock();
+      tmpDir.deleteSync(recursive: true);
+    });
+    MasterPasswordService.lock();
+
+    final service = MasterPasswordService(
+      directoryProvider: () async => tmpDir,
+      portableModeDetector: () async => true,
+      pbkdf2Iterations: 5000, // fast iterations for unit test; prod uses 210,000
+    );
+
+    // First run in portable mode requires setup
+    expect(await service.checkStatus(), MasterPasswordStatus.needsSetup);
+
+    await service.setupMasterPassword('MeinStarkesKennwort!');
+    expect(await service.checkStatus(), MasterPasswordStatus.unlocked);
+
+    // Vault now encrypts with Master Password AES-256-GCM (even on Windows!)
+    final store = SecureTokenStore(directoryProvider: () async => tmpDir);
+    await store.write(key: 'tok', value: 'portable-secret-xyz');
+    final rawVault = await File('${tmpDir.path}${Platform.pathSeparator}rarounic_vault.json').readAsString();
+    expect(rawVault, contains('aes256gcm:'));
+    expect(rawVault, isNot(contains('portable-secret-xyz')));
+
+    // Simulate app restart (lock clears RAM key)
+    MasterPasswordService.lock();
+    expect(await service.checkStatus(), MasterPasswordStatus.locked);
+    expect(await service.unlock('FalschesPasswort'), isFalse);
+    expect(await service.unlock('MeinStarkesKennwort!'), isTrue);
+    expect(await store.read(key: 'tok'), 'portable-secret-xyz');
+
+    // Rotate Master Password and verify secret remains readable under new password only
+    expect(
+      await service.changeMasterPassword(
+        currentPassword: 'Falsch',
+        newPassword: 'NeuesKennwort2026!',
+      ),
+      isFalse,
+    );
+    expect(
+      await service.changeMasterPassword(
+        currentPassword: 'MeinStarkesKennwort!',
+        newPassword: 'NeuesKennwort2026!',
+      ),
+      isTrue,
+    );
+    MasterPasswordService.lock();
+    expect(await service.unlock('MeinStarkesKennwort!'), isFalse);
+    expect(await service.unlock('NeuesKennwort2026!'), isTrue);
+    expect(await store.read(key: 'tok'), 'portable-secret-xyz');
   });
 }

@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/auth/master_password_service.dart';
+import '../../core/state/app_providers.dart';
+
+/// Startup gate that checks whether a Master Password needs to be set up
+/// (first run of Portable Mode) or unlocked before mounting the authenticated app.
+class MasterPasswordGate extends ConsumerStatefulWidget {
+  const MasterPasswordGate({super.key, required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<MasterPasswordGate> createState() => _MasterPasswordGateState();
+}
+
+class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
+  final _service = MasterPasswordService();
+  final _passCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+
+  MasterPasswordStatus? _status;
+  bool _busy = false;
+  bool _obscure = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  @override
+  void dispose() {
+    _passCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final status = await _service.checkStatus();
+    if (mounted) {
+      setState(() => _status = status);
+    }
+  }
+
+  Future<void> _handleSetup() async {
+    final p1 = _passCtrl.text;
+    final p2 = _confirmCtrl.text;
+    if (p1.length < 6) {
+      setState(() => _error = 'Bitte mindestens 6 Zeichen für das Master-Kennwort wählen.');
+      return;
+    }
+    if (p1 != p2) {
+      setState(() => _error = 'Die beiden Kennwörter stimmen nicht überein.');
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await _service.setupMasterPassword(
+        p1,
+        database: ref.read(localDatabaseProvider),
+      );
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _status = MasterPasswordStatus.unlocked;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Einrichtung fehlgeschlagen: $e';
+        });
+      }
+    }
+  }
+
+  Future<void> _handleUnlock() async {
+    final p = _passCtrl.text;
+    if (p.isEmpty) {
+      setState(() => _error = 'Bitte Master-Kennwort eingeben.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final ok = await _service.unlock(p);
+    if (!mounted) return;
+    if (ok) {
+      setState(() {
+        _busy = false;
+        _status = MasterPasswordStatus.unlocked;
+      });
+    } else {
+      setState(() {
+        _busy = false;
+        _error = 'Falsches Master-Kennwort. Bitte erneut versuchen.';
+      });
+    }
+  }
+
+  Future<void> _handleSkip() async {
+    setState(() => _busy = true);
+    await _service.skipPortableSetup();
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _status = MasterPasswordStatus.notRequired;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    if (status == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (status == MasterPasswordStatus.unlocked || status == MasterPasswordStatus.notRequired) {
+      return widget.child;
+    }
+
+    final cs = Theme.of(context).colorScheme;
+    final isSetup = status == MasterPasswordStatus.needsSetup;
+
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Card(
+              elevation: 4,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          isSetup ? Icons.enhanced_encryption_rounded : Icons.lock_rounded,
+                          size: 36,
+                          color: cs.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      isSetup
+                          ? 'Master-Kennwort festlegen'
+                          : 'Rarounic Portable entsperren',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      isSetup
+                          ? 'Du nutzt Rarounic im Portable-Modus. Ein Master-Kennwort verschlüsselt deine Zugangsdaten und OMEMO-Schlüssel per PBKDF2 + AES-256-GCM – sicher auf dem USB-Stick und nutzbar auf jedem PC.'
+                          : 'Gib dein Master-Kennwort ein, um deine verschlüsselten Zugangsdaten und OMEMO-Schlüssel freizugeben.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant, height: 1.4),
+                    ),
+                    const SizedBox(height: 22),
+                    TextField(
+                      controller: _passCtrl,
+                      autofocus: true,
+                      obscureText: _obscure,
+                      enabled: !_busy,
+                      decoration: InputDecoration(
+                        labelText: 'Master-Kennwort',
+                        prefixIcon: const Icon(Icons.key_rounded),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                        ),
+                      ),
+                      onSubmitted: (_) {
+                        if (!isSetup && !_busy) _handleUnlock();
+                      },
+                    ),
+                    if (isSetup) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _confirmCtrl,
+                        obscureText: _obscure,
+                        enabled: !_busy,
+                        decoration: const InputDecoration(
+                          labelText: 'Master-Kennwort wiederholen',
+                          prefixIcon: Icon(Icons.verified_user_outlined),
+                        ),
+                        onSubmitted: (_) {
+                          if (!_busy) _handleSetup();
+                        },
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: cs.errorContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: TextStyle(color: cs.onErrorContainer, fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      onPressed: _busy ? null : (isSetup ? _handleSetup : _handleUnlock),
+                      icon: _busy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(isSetup ? Icons.shield_rounded : Icons.lock_open_rounded, size: 18),
+                      label: Text(
+                        _busy
+                            ? 'Schlüssel wird berechnet…'
+                            : (isSetup ? 'Master-Kennwort aktivieren' : 'Entsperren'),
+                      ),
+                    ),
+                    if (isSetup) ...[
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: _busy ? null : _handleSkip,
+                        child: const Text('Ohne Master-Kennwort fortfahren'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

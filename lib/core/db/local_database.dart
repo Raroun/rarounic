@@ -2,10 +2,13 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../auth/master_password_service.dart';
+import '../auth/secure_token_store.dart';
 import '../models/friendica_models.dart';
 import '../storage/app_data_dir.dart';
 import '../xmpp/xmpp_models.dart';
@@ -624,6 +627,7 @@ class LocalDatabase {
 
   // ---------------------------------------------------------------------------
   // XMPP OMEMO Key / Session Persistence (XEP-0384)
+  // Automatically AES-256-GCM encrypted at rest when Master Password is active!
   // ---------------------------------------------------------------------------
 
   Future<String?> getOmemoEntry(String accountJid, String bucket, String key) async {
@@ -635,18 +639,20 @@ class LocalDatabase {
       whereArgs: [accountJid.toLowerCase(), bucket, key],
       limit: 1,
     );
-    return rows.isEmpty ? null : rows.first['v'] as String;
+    if (rows.isEmpty) return null;
+    return _decodeOmemoValue(rows.first['v'] as String);
   }
 
   Future<void> setOmemoEntry(String accountJid, String bucket, String key, String value) async {
     final database = await db;
+    final stored = await _encodeOmemoValue(value);
     await database.insert(
       'xmpp_omemo_kv',
       {
         'account_jid': accountJid.toLowerCase(),
         'bucket': bucket,
         'k': key,
-        'v': value,
+        'v': stored,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -669,7 +675,14 @@ class LocalDatabase {
       where: 'account_jid = ? AND bucket = ?',
       whereArgs: [accountJid.toLowerCase(), bucket],
     );
-    return {for (final r in rows) r['k'] as String: r['v'] as String};
+    final result = <String, String>{};
+    for (final r in rows) {
+      final decoded = await _decodeOmemoValue(r['v'] as String);
+      if (decoded != null) {
+        result[r['k'] as String] = decoded;
+      }
+    }
+    return result;
   }
 
   Future<void> clearOmemoAccount(String accountJid) async {
@@ -679,6 +692,55 @@ class LocalDatabase {
       where: 'account_jid = ?',
       whereArgs: [accountJid.toLowerCase()],
     );
+  }
+
+  /// Re-encrypts all OMEMO key/session rows under [newKey] (used when enabling
+  /// or rotating the Master Password).
+  Future<void> reencryptAllOmemoEntries({
+    required Uint8List newKey,
+    Uint8List? oldKey,
+  }) async {
+    final database = await db;
+    final rows = await database.query('xmpp_omemo_kv');
+    if (rows.isEmpty) return;
+    await database.transaction((txn) async {
+      for (final r in rows) {
+        final raw = r['v'] as String;
+        String? plain = raw;
+        if (raw.startsWith('aes256gcm:')) {
+          if (oldKey == null) continue;
+          try {
+            plain = await SecureTokenStore.decryptAes256Gcm(raw, oldKey);
+          } catch (_) {
+            continue;
+          }
+        }
+        final encrypted = await SecureTokenStore.encryptAes256Gcm(plain, newKey);
+        await txn.update(
+          'xmpp_omemo_kv',
+          {'v': encrypted},
+          where: 'account_jid = ? AND bucket = ? AND k = ?',
+          whereArgs: [r['account_jid'], r['bucket'], r['k']],
+        );
+      }
+    });
+  }
+
+  Future<String> _encodeOmemoValue(String plain) async {
+    final mk = MasterPasswordService.activeKey;
+    if (mk == null) return plain;
+    return SecureTokenStore.encryptAes256Gcm(plain, mk);
+  }
+
+  Future<String?> _decodeOmemoValue(String stored) async {
+    if (!stored.startsWith('aes256gcm:')) return stored;
+    final mk = MasterPasswordService.activeKey;
+    if (mk == null) return null;
+    try {
+      return await SecureTokenStore.decryptAes256Gcm(stored, mk);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<({int cachedPosts, int drafts, int filters, int presets})> getCacheStats(

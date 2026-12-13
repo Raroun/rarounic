@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../storage/app_data_dir.dart';
+import 'master_password_service.dart';
 
 /// Cross-platform authenticated secure token store:
 ///
@@ -90,6 +91,10 @@ class SecureTokenStore {
     if (_customMasterKeyProvider != null) {
       final mk = await _getMasterKey();
       map[key] = await encryptAes256Gcm(value, mk);
+    } else if (MasterPasswordService.activeKey != null) {
+      // Master Password mode (e.g. Portable USB): encrypt with user-derived AES-256-GCM key
+      // so the vault is protected against theft AND works seamlessly across different PCs.
+      map[key] = await encryptAes256Gcm(value, MasterPasswordService.activeKey!);
     } else if (Platform.isWindows) {
       final encrypted = _WinDpapi.protect(Uint8List.fromList(utf8.encode(value)));
       map[key] = 'dpapi:${base64Encode(encrypted)}';
@@ -98,6 +103,22 @@ class SecureTokenStore {
       map[key] = await encryptAes256Gcm(value, mk);
     }
     await _writeAllRaw(map);
+  }
+
+  /// Reads every currently decryptable entry and re-encrypts the vault with [newKey].
+  Future<void> reencryptAllWithKey(Uint8List newKey) async {
+    final raw = await _readAllRaw();
+    if (raw.isEmpty) return;
+    final updated = <String, String>{};
+    for (final entry in raw.entries) {
+      final plain = await read(key: entry.key);
+      if (plain != null) {
+        updated[entry.key] = await encryptAes256Gcm(plain, newKey);
+      } else {
+        updated[entry.key] = entry.value;
+      }
+    }
+    await _writeAllRaw(updated);
   }
 
   Future<String?> read({required String key}) async {
@@ -118,7 +139,9 @@ class SecureTokenStore {
 
     if (stored.startsWith(_aesPrefix)) {
       try {
-        final mk = await _getMasterKey();
+        final mk = (_customMasterKeyProvider == null && MasterPasswordService.activeKey != null)
+            ? MasterPasswordService.activeKey!
+            : await _getMasterKey();
         return await decryptAes256Gcm(stored, mk);
       } catch (_) {
         return null;

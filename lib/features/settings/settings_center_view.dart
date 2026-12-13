@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/auth/master_password_service.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
@@ -1310,11 +1311,187 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+
+              // Master Password & Vault Encryption
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            MasterPasswordService.isActive
+                                ? Icons.enhanced_encryption_rounded
+                                : Icons.shield_outlined,
+                            color: MasterPasswordService.isActive
+                                ? const Color(0xFF22C55E)
+                                : cs.primary,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Tresor & Master-Kennwort',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        MasterPasswordService.isActive
+                            ? 'Aktiv: Zugangsdaten & OMEMO-Schlüssel sind mit deinem Master-Kennwort (PBKDF2-SHA256 + AES-256-GCM) geschützt und auf jedem PC portabel nutzbar.'
+                            : 'Aktuell über den Betriebssystem-Schlüsselspeicher (DPAPI / Keystore / Keychain) geschützt. Für USB-Sticks oder gemeinsamen PC-Zugriff kannst du zusätzlich ein Master-Kennwort aktivieren.',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _showMasterPasswordDialog(context),
+                        icon: Icon(
+                          MasterPasswordService.isActive
+                              ? Icons.password_rounded
+                              : Icons.lock_outline_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          MasterPasswordService.isActive
+                              ? 'Master-Kennwort ändern'
+                              : 'Master-Kennwort aktivieren',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _showMasterPasswordDialog(BuildContext context) async {
+    final isActive = MasterPasswordService.isActive;
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    final service = MasterPasswordService();
+    bool busy = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(isActive ? 'Master-Kennwort ändern' : 'Master-Kennwort aktivieren'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isActive) ...[
+                  TextField(
+                    controller: currentCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Aktuelles Master-Kennwort'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: newCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Neues Master-Kennwort (min. 6 Zeichen)'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Neues Master-Kennwort wiederholen'),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 10),
+                  Text(err!, style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (newCtrl.text.length < 6) {
+                        setLocal(() => err = 'Mindestens 6 Zeichen erforderlich.');
+                        return;
+                      }
+                      if (newCtrl.text != confirmCtrl.text) {
+                        setLocal(() => err = 'Kennwörter stimmen nicht überein.');
+                        return;
+                      }
+                      setLocal(() {
+                        busy = true;
+                        err = null;
+                      });
+                      final db = ref.read(localDatabaseProvider);
+                      bool ok = true;
+                      if (isActive) {
+                        ok = await service.changeMasterPassword(
+                          currentPassword: currentCtrl.text,
+                          newPassword: newCtrl.text,
+                          database: db,
+                        );
+                      } else {
+                        await service.setupMasterPassword(newCtrl.text, database: db);
+                      }
+                      if (!ctx.mounted) return;
+                      if (!ok) {
+                        setLocal(() {
+                          busy = false;
+                          err = 'Aktuelles Master-Kennwort ist falsch.';
+                        });
+                        return;
+                      }
+                      Navigator.pop(ctx);
+                      if (mounted) {
+                        setState(() {});
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              isActive
+                                  ? 'Master-Kennwort aktualisiert & Tresor neu verschlüsselt.'
+                                  : 'Master-Kennwort aktiviert – Tresor & OMEMO-Schlüssel sind geschützt.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Speichern'),
+            ),
+          ],
+        ),
+      ),
+    );
+    currentCtrl.dispose();
+    newCtrl.dispose();
+    confirmCtrl.dispose();
   }
 }
 

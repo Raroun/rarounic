@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app/theme.dart';
 import 'core/state/app_providers.dart';
 import 'features/auth/login_screen.dart';
+import 'features/auth/master_password_gate.dart';
 import 'features/shell/home_shell.dart';
 
 void main() {
@@ -20,7 +21,6 @@ class RarounicApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
     final accent = ref.watch(appAccentProvider);
-    final accState = ref.watch(accountsProvider);
 
     return MaterialApp(
       title: 'Rarounic',
@@ -28,11 +28,20 @@ class RarounicApp extends ConsumerWidget {
       themeMode: themeMode,
       theme: RarounicTheme.light(accent),
       darkTheme: RarounicTheme.dark(accent),
-      home: !accState.initialized
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : accState.isLoggedIn
-              ? const HomeShell()
-              : const LoginScreen(),
+      home: const MasterPasswordGate(child: _UnlockedRarounicRoot()),
     );
+  }
+}
+
+class _UnlockedRarounicRoot extends ConsumerWidget {
+  const _UnlockedRarounicRoot();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accState = ref.watch(accountsProvider);
+    if (!accState.initialized) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return accState.isLoggedIn ? const HomeShell() : const LoginScreen();
   }
 }

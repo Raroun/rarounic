@@ -5,6 +5,26 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+/// Returns `true` when Rarounic is running in portable mode (either via
+/// `Rarounic-Portable.exe` setting `RAROUNIC_DATA_DIR`, or via a `portable.txt`
+/// marker / `RarounicData` folder next to the desktop executable).
+Future<bool> isPortableMode() async {
+  final envDir = Platform.environment['RAROUNIC_DATA_DIR']?.trim();
+  if (envDir != null && envDir.isNotEmpty) return true;
+
+  if (Platform.isWindows || Platform.isLinux) {
+    try {
+      final exeDir = p.dirname(Platform.resolvedExecutable);
+      final marker = File(p.join(exeDir, 'portable.txt'));
+      final portableFolder = Directory(p.join(exeDir, 'RarounicData'));
+      if (await marker.exists() || await portableFolder.exists()) {
+        return true;
+      }
+    } catch (_) {}
+  }
+  return false;
+}
+
 /// Resolves the active Rarounic application data directory.
 ///
 /// Portable mode precedence:
