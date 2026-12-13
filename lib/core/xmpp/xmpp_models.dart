@@ -164,6 +164,8 @@ class XmppChatMessage {
     this.isArchive = false,
     this.replacesId,
     this.edited = false,
+    this.isEncrypted = false,
+    this.isOmemoUndecryptable = false,
   });
 
   final String id;
@@ -178,6 +180,8 @@ class XmppChatMessage {
   final bool isArchive;
   final String? replacesId;
   final bool edited;
+  final bool isEncrypted;
+  final bool isOmemoUndecryptable;
 
   XmppChatMessage copyWith({
     String? body,
@@ -186,6 +190,8 @@ class XmppChatMessage {
     bool? isArchive,
     String? replacesId,
     bool? edited,
+    bool? isEncrypted,
+    bool? isOmemoUndecryptable,
   }) =>
       XmppChatMessage(
         id: id,
@@ -200,6 +206,8 @@ class XmppChatMessage {
         isArchive: isArchive ?? this.isArchive,
         replacesId: replacesId ?? this.replacesId,
         edited: edited ?? this.edited,
+        isEncrypted: isEncrypted ?? this.isEncrypted,
+        isOmemoUndecryptable: isOmemoUndecryptable ?? this.isOmemoUndecryptable,
       );
 
   Map<String, Object?> toDbMap(String accountJid) => {
@@ -213,6 +221,8 @@ class XmppChatMessage {
         'is_outgoing': isOutgoing ? 1 : 0,
         'is_groupchat': isGroupchat ? 1 : 0,
         'delivered': delivered ? 1 : 0,
+        'is_encrypted': isEncrypted ? 1 : 0,
+        'edited': edited ? 1 : 0,
       };
 
   factory XmppChatMessage.fromDbMap(Map<String, Object?> m) => XmppChatMessage(
@@ -225,6 +235,8 @@ class XmppChatMessage {
         isOutgoing: (m['is_outgoing'] as int) == 1,
         isGroupchat: (m['is_groupchat'] as int) == 1,
         delivered: (m['delivered'] as int) == 1,
+        isEncrypted: ((m['is_encrypted'] as int?) ?? 0) == 1,
+        edited: ((m['edited'] as int?) ?? 0) == 1,
       );
 }
 

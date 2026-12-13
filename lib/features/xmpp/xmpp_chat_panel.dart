@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/state/app_providers.dart';
 import '../../app/theme.dart';
 import '../../core/xmpp/xmpp_models.dart';
+import '../../core/xmpp/xmpp_omemo.dart';
 import '../../core/xmpp/xmpp_provider.dart';
 
 /// Toggleable XMPP Chat Panel that docks beside the Friendica timeline on Desktop
@@ -188,6 +190,146 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             nickname: nickCtrl.text.trim(),
           );
     }
+  }
+
+  void _showOmemoKeysDialog(String? activeChatJid) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final cs = Theme.of(ctx).colorScheme;
+          return AlertDialog(
+            title: Row(
+              children: [
+                Icon(Icons.verified_user_rounded, color: cs.primary, size: 22),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('OMEMO-Schlüssel & Fingerabdrücke')),
+              ],
+            ),
+            content: SizedBox(
+              width: 480,
+              height: 380,
+              child: FutureBuilder<List<OmemoDeviceFingerprint>>(
+                future: ref.read(xmppProvider.notifier).getFingerprintsForChat(activeChatJid),
+                builder: (ctx, snap) {
+                  if (!snap.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final items = snap.data!;
+                  if (items.isEmpty) {
+                    return const Center(
+                      child: Text('OMEMO wird initialisiert… Bitte kurz warten.'),
+                    );
+                  }
+                  return ListView.separated(
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (ctx, idx) {
+                      final fp = items[idx];
+                      final isThisApp = fp.deviceId == ref.read(xmppProvider).omemoDeviceId &&
+                          fp.isOwnDevice;
+                      return Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: isThisApp
+                              ? cs.primary.withValues(alpha: 0.1)
+                              : cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isThisApp
+                                ? cs.primary.withValues(alpha: 0.45)
+                                : cs.outlineVariant.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  isThisApp
+                                      ? Icons.devices_rounded
+                                      : (fp.hasSession
+                                          ? Icons.lock_rounded
+                                          : Icons.lock_clock_rounded),
+                                  size: 15,
+                                  color: fp.hasSession ? const Color(0xFF22C55E) : cs.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    isThisApp
+                                        ? 'Dieses Gerät (Rarounic) • ID ${fp.deviceId}'
+                                        : '${fp.bareJid} • ID ${fp.deviceId}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12.5,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Fingerabdruck kopieren',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.copy_rounded, size: 15),
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(text: fp.fingerprint));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('OMEMO-Fingerabdruck kopiert'),
+                                        duration: Duration(seconds: 2),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(
+                              fp.fingerprint,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11.5,
+                                color: cs.onSurface,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              isThisApp
+                                  ? 'Eigener Identitätsschlüssel (XEP-0384 / Conversations-kompatibel)'
+                                  : (fp.hasSession
+                                      ? 'Aktive Signal-Sitzung (vertraut via BTBV)'
+                                      : 'Gerät bekannt – Schlüsselbund wird bei Bedarf geladen'),
+                              style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: () async {
+                  await ref.read(xmppProvider.notifier).refreshOmemoKeysForChat(activeChatJid);
+                  await Future<void>.delayed(const Duration(milliseconds: 600));
+                  setDialogState(() {});
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Schlüssel aktualisieren'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Schließen'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   void _showDiagnosticsDialog() {
@@ -383,6 +525,26 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   ),
                 ),
                 if (connected) ...[
+                  if (xmpp.activeChatJid != null && xmpp.omemoReady)
+                    Builder(
+                      builder: (context) {
+                        final omemoOn = xmpp.omemoEnabledChats.contains(xmpp.activeChatJid);
+                        return IconButton(
+                          tooltip: omemoOn
+                              ? 'OMEMO Ende-zu-Ende-Verschlüsselung aktiv (klicken zum Deaktivieren)'
+                              : 'OMEMO Ende-zu-Ende-Verschlüsselung aktivieren',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            omemoOn ? Icons.lock_rounded : Icons.lock_open_rounded,
+                            size: 19,
+                            color: omemoOn ? const Color(0xFF22C55E) : cs.onSurfaceVariant,
+                          ),
+                          onPressed: () => ref
+                              .read(xmppProvider.notifier)
+                              .toggleOmemoForChat(xmpp.activeChatJid!),
+                        );
+                      },
+                    ),
                   if (xmpp.activeChatJid != null &&
                       xmpp.contacts[xmpp.activeChatJid]?.isMuc == true)
                     IconButton(
@@ -432,6 +594,9 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                             ),
                           );
                           break;
+                        case 'omemo_keys':
+                          _showOmemoKeysDialog(xmpp.activeChatJid);
+                          break;
                         case 'diagnostics':
                           _showDiagnosticsDialog();
                           break;
@@ -449,6 +614,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                       PopupMenuItem(
                         value: 'sync_bookmarks',
                         child: Text('Gruppenräume (Bookmarks) synchronisieren'),
+                      ),
+                      PopupMenuItem(
+                        value: 'omemo_keys',
+                        child: Text('OMEMO-Schlüssel & Fingerabdrücke'),
                       ),
                       PopupMenuItem(
                         value: 'diagnostics',
@@ -866,12 +1035,20 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     final showTopLoaderRow = xmpp.status == XmppConnectionStatus.connected &&
         (isLoadingMam || !mamComplete);
 
+    final isOmemoActive = xmpp.omemoEnabledChats.contains(chatJid);
+
     Future<void> sendNow() async {
       final text = _msgCtrl.text.trim();
       if (text.isEmpty) return;
+      final messenger = ScaffoldMessenger.of(context);
       _msgCtrl.clear();
-      await ref.read(xmppProvider.notifier).sendMessage(chatJid, text);
-      _scrollToBottom();
+      final err = await ref.read(xmppProvider.notifier).sendMessage(chatJid, text);
+      if (err != null && mounted) {
+        _msgCtrl.text = text;
+        messenger.showSnackBar(SnackBar(content: Text(err)));
+      } else {
+        _scrollToBottom();
+      }
     }
 
     String dayLabel(DateTime dt) {
@@ -1042,8 +1219,17 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                 SelectableText(
                                   m.body,
                                   style: TextStyle(
-                                    fontSize: 13,
-                                    color: m.isOutgoing ? cs.onPrimary : cs.onSurface,
+                                    fontSize: m.isOmemoUndecryptable ? 12 : 13,
+                                    fontStyle: m.isOmemoUndecryptable
+                                        ? FontStyle.italic
+                                        : FontStyle.normal,
+                                    color: m.isOutgoing
+                                        ? cs.onPrimary.withValues(
+                                            alpha: m.isOmemoUndecryptable ? 0.8 : 1.0,
+                                          )
+                                        : (m.isOmemoUndecryptable
+                                            ? cs.onSurfaceVariant
+                                            : cs.onSurface),
                                     height: 1.35,
                                   ),
                                 ),
@@ -1051,6 +1237,20 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (m.isEncrypted) ...[
+                                      Icon(
+                                        m.isOmemoUndecryptable
+                                            ? Icons.lock_outline_rounded
+                                            : Icons.lock_rounded,
+                                        size: 11,
+                                        color: m.isOutgoing
+                                            ? cs.onPrimary.withValues(alpha: 0.85)
+                                            : (m.isOmemoUndecryptable
+                                                ? cs.onSurfaceVariant
+                                                : const Color(0xFF22C55E)),
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
                                     Text(
                                       DateFormat('HH:mm').format(m.timestamp.toLocal()),
                                       style: TextStyle(
@@ -1116,10 +1316,15 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                     });
                   },
                   onSubmitted: (_) => sendNow(),
-                  decoration: const InputDecoration(
-                    hintText: 'XMPP-Nachricht…',
+                  decoration: InputDecoration(
+                    hintText: isOmemoActive
+                        ? 'OMEMO-verschlüsselte Nachricht…'
+                        : 'XMPP-Nachricht…',
+                    prefixIcon: isOmemoActive
+                        ? const Icon(Icons.lock_rounded, size: 17, color: Color(0xFF22C55E))
+                        : null,
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   ),
                 ),
               ),

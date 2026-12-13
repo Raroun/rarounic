@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import '../auth/secure_token_store.dart';
 import '../state/app_providers.dart';
 import 'xmpp_client.dart';
 import 'xmpp_models.dart';
+import 'xmpp_omemo.dart';
 
 class XmppState {
   const XmppState({
@@ -25,6 +27,10 @@ class XmppState {
     this.mamFirstIdByChat = const {},
     this.mamCompleteChats = const {},
     this.mamSyncedChats = const {},
+    this.omemoReady = false,
+    this.omemoDeviceId,
+    this.omemoOwnFingerprint,
+    this.omemoEnabledChats = const {},
   });
 
   final XmppConnectionStatus status;
@@ -41,6 +47,10 @@ class XmppState {
   final Map<String, String?> mamFirstIdByChat;
   final Set<String> mamCompleteChats;
   final Set<String> mamSyncedChats;
+  final bool omemoReady;
+  final int? omemoDeviceId;
+  final String? omemoOwnFingerprint;
+  final Set<String> omemoEnabledChats;
 
   int get totalUnread =>
       contacts.values.fold<int>(0, (sum, c) => sum + c.unreadCount) + pendingSubscriptions.length;
@@ -80,6 +90,10 @@ class XmppState {
     Map<String, String?>? mamFirstIdByChat,
     Set<String>? mamCompleteChats,
     Set<String>? mamSyncedChats,
+    bool? omemoReady,
+    int? omemoDeviceId,
+    String? omemoOwnFingerprint,
+    Set<String>? omemoEnabledChats,
   }) =>
       XmppState(
         status: status ?? this.status,
@@ -96,6 +110,10 @@ class XmppState {
         mamFirstIdByChat: mamFirstIdByChat ?? this.mamFirstIdByChat,
         mamCompleteChats: mamCompleteChats ?? this.mamCompleteChats,
         mamSyncedChats: mamSyncedChats ?? this.mamSyncedChats,
+        omemoReady: omemoReady ?? this.omemoReady,
+        omemoDeviceId: omemoDeviceId ?? this.omemoDeviceId,
+        omemoOwnFingerprint: omemoOwnFingerprint ?? this.omemoOwnFingerprint,
+        omemoEnabledChats: omemoEnabledChats ?? this.omemoEnabledChats,
       );
 }
 
@@ -109,7 +127,13 @@ class XmppNotifier extends Notifier<XmppState> {
 
   final _tokenStore = SecureTokenStore();
   XmppClient? _client;
+  OmemoManager? _omemo;
   bool _panelDirty = false;
+  final Set<String> _fetchedDeviceListJids = {};
+  final Set<String> _inFlightBundles = {};
+  final Map<String, List<Completer<void>>> _deviceListWaiters = {};
+  final Map<String, List<Completer<void>>> _bundleWaiters = {};
+  Future<void> _decryptQueue = Future<void>.value();
 
   @override
   XmppState build() {
@@ -195,10 +219,51 @@ class XmppNotifier extends Notifier<XmppState> {
       onBookmarksReceived: _onBookmarksReceived,
       onBookmarkRetracted: _onBookmarkRetracted,
       onMamFinished: _onMamFinished,
+      onEncryptedMessageReceived: _onEncryptedMessageReceived,
+      onOmemoDeviceListReceived: _onOmemoDeviceListReceived,
+      onOmemoBundleReceived: _onOmemoBundleReceived,
+      onMucMemberDiscovered: _onMucMemberDiscovered,
       onDiagnosticLog: _onDiagnosticLog,
     );
 
+    _fetchedDeviceListJids.clear();
+    _inFlightBundles.clear();
+    await _initOmemo(config.bareJid);
     await _client!.connect(config, password);
+  }
+
+  Future<void> _initOmemo(String bareJid) async {
+    final clean = bareJid.toLowerCase();
+    if (_omemo != null && _omemo!.ownBareJid == clean && _omemo!.isInitialized) {
+      return;
+    }
+    final db = ref.read(localDatabaseProvider);
+    final manager = OmemoManager(
+      ownBareJid: clean,
+      storage: SqliteOmemoStorageBackend(db, clean),
+    );
+    await manager.initialize();
+    _omemo = manager;
+    final fp = await manager.getOwnFingerprint();
+    state = state.copyWith(
+      omemoReady: true,
+      omemoDeviceId: manager.ownDeviceId,
+      omemoOwnFingerprint: fp,
+      omemoEnabledChats: manager.enabledChats,
+    );
+  }
+
+  Future<void> _publishOwnOmemoIdentity() async {
+    final omemo = _omemo;
+    final client = _client;
+    if (omemo == null || !omemo.isInitialized || client == null || !client.isConnected) return;
+    final bundleXml = await omemo.buildLocalBundleXml();
+    client.publishOmemoBundle(omemo.ownDeviceId, bundleXml);
+    // Fetch existing own devicelist first so we merge without wiping Conversations' device ID!
+    client.requestOmemoDeviceList(omemo.ownBareJid);
+    _onDiagnosticLog(
+      'OMEMO bereit (Geräte-ID ${omemo.ownDeviceId}) – Bundle veröffentlicht & Geräteliste angefragt',
+    );
   }
 
   Future<void> disconnect() async {
@@ -260,6 +325,92 @@ class XmppNotifier extends Notifier<XmppState> {
     if (_client?.isConnected == true && !state.mamSyncedChats.contains(clean)) {
       loadOlderHistory(clean);
     }
+
+    // Proactively prefetch OMEMO device lists for this chat (1:1 or MUC members)
+    if (_client?.isConnected == true) {
+      _prefetchOmemoForChat(clean);
+    }
+  }
+
+  void _prefetchOmemoForChat(String chatJid) {
+    final client = _client;
+    if (client == null || !client.isConnected) return;
+    final contact = state.contacts[chatJid];
+    final isMuc = contact?.isMuc ?? chatJid.contains('@conference.');
+    if (isMuc) {
+      client.requestMucMembers(chatJid);
+      for (final member in client.getMucMemberJids(chatJid)) {
+        _requestDeviceListOnce(member);
+      }
+    } else {
+      _requestDeviceListOnce(chatJid);
+    }
+  }
+
+  void _requestDeviceListOnce(String bareJid, {bool force = false}) {
+    final clean = bareJid.toLowerCase();
+    if (clean.isEmpty || !clean.contains('@')) return;
+    if (!force && !_fetchedDeviceListJids.add(clean)) return;
+    _fetchedDeviceListJids.add(clean);
+    _client?.requestOmemoDeviceList(clean);
+  }
+
+  void _requestBundleIfNeeded(String bareJid, int deviceId) {
+    final omemo = _omemo;
+    final client = _client;
+    if (omemo == null || client == null || !client.isConnected) return;
+    final clean = bareJid.toLowerCase();
+    if (clean == omemo.ownBareJid && deviceId == omemo.ownDeviceId) return;
+    final key = '$clean:$deviceId';
+    if (!_inFlightBundles.add(key)) return;
+    client.requestOmemoBundle(clean, deviceId);
+  }
+
+  Future<void> toggleOmemoForChat(String chatJid) async {
+    final omemo = _omemo;
+    if (omemo == null || !omemo.isInitialized) return;
+    final clean = chatJid.toLowerCase();
+    final next = !omemo.isChatEnabled(clean);
+    await omemo.setChatEnabled(clean, next);
+    state = state.copyWith(omemoEnabledChats: Set<String>.from(omemo.enabledChats));
+    if (next && _client?.isConnected == true) {
+      _prefetchOmemoForChat(clean);
+    }
+  }
+
+  Future<List<OmemoDeviceFingerprint>> getFingerprintsForChat(String? chatJid) async {
+    final omemo = _omemo;
+    if (omemo == null || !omemo.isInitialized) return const [];
+    final jids = <String>{};
+    if (chatJid != null && chatJid.isNotEmpty) {
+      final clean = chatJid.toLowerCase();
+      final isMuc = state.contacts[clean]?.isMuc ?? clean.contains('@conference.');
+      if (isMuc) {
+        jids.addAll(_client?.getMucMemberJids(clean) ?? const <String>{});
+      } else {
+        jids.add(clean);
+      }
+    }
+    return omemo.getFingerprintsForJids(jids);
+  }
+
+  Future<void> refreshOmemoKeysForChat(String? chatJid) async {
+    if (_client == null || !_client!.isConnected) return;
+    if (_omemo != null) {
+      await _publishOwnOmemoIdentity();
+    }
+    if (chatJid != null && chatJid.isNotEmpty) {
+      final clean = chatJid.toLowerCase();
+      final isMuc = state.contacts[clean]?.isMuc ?? clean.contains('@conference.');
+      if (isMuc) {
+        _client!.requestMucMembers(clean);
+        for (final m in _client!.getMucMemberJids(clean)) {
+          _requestDeviceListOnce(m, force: true);
+        }
+      } else {
+        _requestDeviceListOnce(clean, force: true);
+      }
+    }
   }
 
   /// Fetches archived messages for [bareJid] via XEP-0313 MAM v2.
@@ -310,12 +461,76 @@ class XmppNotifier extends Notifier<XmppState> {
     );
   }
 
-  Future<void> sendMessage(String toBareJid, String body) async {
+  /// Sends a chat message (plain or OMEMO-encrypted if OMEMO is active for [toBareJid]).
+  /// Returns an error message string if OMEMO encryption could not be completed (never
+  /// silently downgrades to plaintext!), or `null` on success.
+  Future<String?> sendMessage(String toBareJid, String body) async {
     final text = body.trim();
-    if (text.isEmpty || _client == null || !_client!.isConnected) return;
+    if (text.isEmpty || _client == null || !_client!.isConnected) return null;
     final clean = toBareJid.toLowerCase();
     final contact = state.contacts[clean];
     final isGroupchat = contact?.isMuc ?? false;
+
+    final useOmemo = state.omemoEnabledChats.contains(clean) && _omemo?.isInitialized == true;
+    if (useOmemo) {
+      final omemo = _omemo!;
+      final recipients = <String>{};
+      if (isGroupchat) {
+        recipients.addAll(_client!.getMucMemberJids(clean));
+        if (recipients.isEmpty) {
+          _client!.requestMucMembers(clean);
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          recipients.addAll(_client!.getMucMemberJids(clean));
+        }
+      } else {
+        recipients.add(clean);
+      }
+
+      // Fetch any missing device lists first (with short timeout)
+      final dlWaiters = <Future<void>>[];
+      for (final jid in {...recipients, omemo.ownBareJid}) {
+        if (omemo.getDeviceIds(jid).isEmpty) {
+          dlWaiters.add(_waitForDeviceList(jid));
+        }
+      }
+      if (dlWaiters.isNotEmpty) {
+        await Future.wait(dlWaiters).timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => const [],
+        );
+      }
+
+      // Fetch any missing Signal PreKey bundles and establish X3DH sessions
+      final missingSessions = await omemo.findMissingSessions(recipients);
+      if (missingSessions.isNotEmpty) {
+        final bndWaiters = <Future<void>>[
+          for (final m in missingSessions) _waitForBundle(m.bareJid, m.deviceId),
+        ];
+        await Future.wait(bndWaiters).timeout(
+          const Duration(seconds: 4),
+          onTimeout: () => const [],
+        );
+      }
+
+      final enc = await omemo.encryptMessage(
+        recipientBareJids: recipients,
+        plaintext: text,
+      );
+      if (!enc.isSuccess || enc.encryptedXml == null) {
+        return enc.error ??
+            'OMEMO-Verschlüsselung fehlgeschlagen: Keine Empfänger-Schlüssel gefunden.';
+      }
+
+      final sent = _client!.sendEncryptedMessage(
+        toBareJid: clean,
+        encryptedXml: enc.encryptedXml!,
+        plaintext: text,
+        isGroupchat: isGroupchat,
+      );
+      // Store immediately for BOTH 1:1 and MUC (we don't encrypt a key for our own device!)
+      await _appendMessage(sent);
+      return null;
+    }
 
     final sent = _client!.sendMessage(
       toBareJid: clean,
@@ -327,6 +542,24 @@ class XmppNotifier extends Notifier<XmppState> {
     if (!isGroupchat) {
       await _appendMessage(sent);
     }
+    return null;
+  }
+
+  Future<void> _waitForDeviceList(String bareJid) {
+    final clean = bareJid.toLowerCase();
+    final c = Completer<void>();
+    (_deviceListWaiters[clean] ??= []).add(c);
+    _requestDeviceListOnce(clean, force: true);
+    return c.future;
+  }
+
+  Future<void> _waitForBundle(String bareJid, int deviceId) {
+    final key = '${bareJid.toLowerCase()}:$deviceId';
+    final c = Completer<void>();
+    (_bundleWaiters[key] ??= []).add(c);
+    _inFlightBundles.remove(key);
+    _requestBundleIfNeeded(bareJid, deviceId);
+    return c.future;
   }
 
   void sendTypingState(String toBareJid, bool composing) {
@@ -473,11 +706,209 @@ class XmppNotifier extends Notifier<XmppState> {
       error: error,
       clearError: error == null,
     );
-    if (status == XmppConnectionStatus.connected &&
-        state.activeChatJid != null &&
-        !state.mamSyncedChats.contains(state.activeChatJid)) {
-      loadOlderHistory(state.activeChatJid!);
+    if (status == XmppConnectionStatus.connected) {
+      Future.microtask(_publishOwnOmemoIdentity);
+      if (state.activeChatJid != null && !state.mamSyncedChats.contains(state.activeChatJid)) {
+        loadOlderHistory(state.activeChatJid!);
+      }
+      if (state.activeChatJid != null) {
+        _prefetchOmemoForChat(state.activeChatJid!);
+      }
     }
+  }
+
+  void _onMucMemberDiscovered(String roomJid, String memberBareJid, {String? nick}) {
+    final omemo = _omemo;
+    if (omemo == null || memberBareJid.toLowerCase() == omemo.ownBareJid) return;
+    _requestDeviceListOnce(memberBareJid);
+  }
+
+  Future<void> _onOmemoDeviceListReceived(
+    String bareJid,
+    List<int> deviceIds, {
+    bool failed = false,
+  }) async {
+    final omemo = _omemo;
+    final client = _client;
+    if (omemo == null || !omemo.isInitialized) return;
+    final clean = bareJid.toLowerCase();
+
+    if (clean == omemo.ownBareJid) {
+      final merged = omemo.buildMergedOwnDeviceList(deviceIds);
+      await omemo.updateDeviceList(clean, merged);
+      if (failed || !deviceIds.contains(omemo.ownDeviceId)) {
+        client?.publishOmemoDeviceList(merged);
+      }
+      for (final devId in merged) {
+        if (devId != omemo.ownDeviceId && !await omemo.hasSession(clean, devId)) {
+          _requestBundleIfNeeded(clean, devId);
+        }
+      }
+    } else if (!failed) {
+      await omemo.updateDeviceList(clean, deviceIds);
+      for (final devId in deviceIds) {
+        if (!await omemo.hasSession(clean, devId)) {
+          _requestBundleIfNeeded(clean, devId);
+        }
+      }
+    }
+
+    final waiters = _deviceListWaiters.remove(clean);
+    if (waiters != null) {
+      for (final w in waiters) {
+        if (!w.isCompleted) w.complete();
+      }
+    }
+  }
+
+  Future<void> _onOmemoBundleReceived(
+    String bareJid,
+    int deviceId,
+    OmemoBundle? bundle,
+  ) async {
+    final clean = bareJid.toLowerCase();
+    final key = '$clean:$deviceId';
+    _inFlightBundles.remove(key);
+    final omemo = _omemo;
+    if (omemo != null && omemo.isInitialized && bundle != null) {
+      await omemo.processRemoteBundle(clean, deviceId, bundle);
+    }
+    final waiters = _bundleWaiters.remove(key);
+    if (waiters != null) {
+      for (final w in waiters) {
+        if (!w.isCompleted) w.complete();
+      }
+    }
+  }
+
+  void _onEncryptedMessageReceived(XmppIncomingEncryptedMessage encMsg) {
+    // Serialize decryptions sequentially so Signal ratchet updates never race!
+    _decryptQueue = _decryptQueue.then((_) => _handleEncryptedMessageSerial(encMsg));
+  }
+
+  Future<void> _handleEncryptedMessageSerial(XmppIncomingEncryptedMessage encMsg) async {
+    final omemo = _omemo;
+    if (omemo == null || !omemo.isInitialized) return;
+
+    final chatJid = encMsg.chatJid.toLowerCase();
+    final accJid = state.config?.bareJid;
+
+    // 1. If we already decrypted/sent this stanza ID and stored it locally, skip re-decryption!
+    // (Signal forward secrecy deletes message keys after first decryption.)
+    final existingInMemory = state.messagesByChat[chatJid]
+        ?.where((m) => m.id == encMsg.id)
+        .firstOrNull;
+    if (existingInMemory != null && !existingInMemory.isOmemoUndecryptable) {
+      return;
+    }
+    if (accJid != null) {
+      final existingInDb =
+          await ref.read(localDatabaseProvider).getXmppMessageById(accJid, encMsg.id);
+      if (existingInDb != null) {
+        // Ensure it's present in memory list
+        await _appendMessage(existingInDb);
+        return;
+      }
+    }
+
+    var isOutgoing = encMsg.isOutgoing;
+    var senderBare = encMsg.senderBareJid.toLowerCase();
+    if (encMsg.isGroupchat) {
+      final contact = state.contacts[chatJid];
+      final myNick = (contact?.mucNick.isNotEmpty == true)
+          ? contact!.mucNick
+          : (state.config?.localPart ?? '');
+      if ((myNick.isNotEmpty && encMsg.senderName.toLowerCase() == myNick.toLowerCase()) ||
+          senderBare == omemo.ownBareJid) {
+        isOutgoing = true;
+        senderBare = omemo.ownBareJid;
+      }
+    }
+
+    // 2. Decrypt via Signal + AES-128-GCM
+    final res = await omemo.decryptEncryptedElement(
+      encryptedEl: encMsg.encryptedElement,
+      senderBareJid: senderBare,
+    );
+
+    if (res.needsBundleRepublish && _client?.isConnected == true) {
+      final bundleXml = await omemo.buildLocalBundleXml();
+      _client!.publishOmemoBundle(omemo.ownDeviceId, bundleXml);
+    }
+
+    switch (res.status) {
+      case OmemoDecryptStatus.success:
+        // Auto-enable OMEMO in this chat once we receive a valid encrypted message?
+        // Leave user toggle explicit, just display the decrypted bubble with 🔒 badge!
+        await _appendMessage(
+          XmppChatMessage(
+            id: encMsg.id,
+            chatJid: chatJid,
+            senderJid: encMsg.senderJid,
+            senderName: encMsg.senderName,
+            body: res.plaintext ?? '',
+            timestamp: encMsg.timestamp,
+            isOutgoing: isOutgoing,
+            isGroupchat: encMsg.isGroupchat,
+            isArchive: encMsg.isArchive,
+            replacesId: encMsg.replacesId,
+            isEncrypted: true,
+          ),
+        );
+        break;
+      case OmemoDecryptStatus.keyTransportOnly:
+      case OmemoDecryptStatus.duplicateOrAlreadyDecrypted:
+        break;
+      case OmemoDecryptStatus.notForThisDevice:
+        // Do not persist undecryptable placeholders into SQLite so future retries aren't blocked
+        _appendInMemoryOnly(
+          XmppChatMessage(
+            id: encMsg.id,
+            chatJid: chatJid,
+            senderJid: encMsg.senderJid,
+            senderName: encMsg.senderName,
+            body: '🔒 Ältere OMEMO-Nachricht (nicht für dieses Rarounic-Gerät verschlüsselt)',
+            timestamp: encMsg.timestamp,
+            isOutgoing: isOutgoing,
+            isGroupchat: encMsg.isGroupchat,
+            isArchive: encMsg.isArchive,
+            isEncrypted: true,
+            isOmemoUndecryptable: true,
+          ),
+        );
+        break;
+      case OmemoDecryptStatus.error:
+        _onDiagnosticLog(
+          'OMEMO Entschlüsselung fehlgeschlagen ($senderBare#${res.senderDeviceId}): ${res.error}',
+        );
+        _appendInMemoryOnly(
+          XmppChatMessage(
+            id: encMsg.id,
+            chatJid: chatJid,
+            senderJid: encMsg.senderJid,
+            senderName: encMsg.senderName,
+            body: '🔒 OMEMO-Nachricht konnte nicht entschlüsselt werden',
+            timestamp: encMsg.timestamp,
+            isOutgoing: isOutgoing,
+            isGroupchat: encMsg.isGroupchat,
+            isArchive: encMsg.isArchive,
+            isEncrypted: true,
+            isOmemoUndecryptable: true,
+          ),
+        );
+        break;
+    }
+  }
+
+  void _appendInMemoryOnly(XmppChatMessage msg) {
+    final chatJid = msg.chatJid.toLowerCase();
+    final map = Map<String, List<XmppChatMessage>>.from(state.messagesByChat);
+    final list = List<XmppChatMessage>.from(map[chatJid] ?? const []);
+    if (list.any((m) => m.id == msg.id)) return;
+    list.add(msg);
+    list.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    map[chatJid] = list;
+    state = state.copyWith(messagesByChat: map);
   }
 
   void _onRosterUpdated(List<XmppContact> incoming, {bool isPush = false}) {

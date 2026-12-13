@@ -47,10 +47,13 @@ class LocalDatabase {
 
     return openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createXmppTable(db);
+        }
+        if (oldVersion < 3) {
+          await _upgradeToV3Omemo(db);
         }
       },
       onCreate: (db, version) async {
@@ -152,6 +155,7 @@ class LocalDatabase {
         }
 
         await _createXmppTable(db);
+        await _createOmemoTable(db);
       },
     );
   }
@@ -168,13 +172,37 @@ class LocalDatabase {
         timestamp INTEGER NOT NULL,
         is_outgoing INTEGER NOT NULL,
         is_groupchat INTEGER NOT NULL DEFAULT 0,
-        delivered INTEGER NOT NULL DEFAULT 0
+        delivered INTEGER NOT NULL DEFAULT 0,
+        is_encrypted INTEGER NOT NULL DEFAULT 0,
+        edited INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''
       CREATE INDEX IF NOT EXISTS idx_xmpp_messages_chat
       ON xmpp_messages (account_jid, chat_jid, timestamp ASC)
     ''');
+  }
+
+  Future<void> _createOmemoTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS xmpp_omemo_kv (
+        account_jid TEXT NOT NULL,
+        bucket TEXT NOT NULL,
+        k TEXT NOT NULL,
+        v TEXT NOT NULL,
+        PRIMARY KEY (account_jid, bucket, k)
+      )
+    ''');
+  }
+
+  Future<void> _upgradeToV3Omemo(Database db) async {
+    try {
+      await db.execute('ALTER TABLE xmpp_messages ADD COLUMN is_encrypted INTEGER NOT NULL DEFAULT 0');
+    } catch (_) {}
+    try {
+      await db.execute('ALTER TABLE xmpp_messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0');
+    } catch (_) {}
+    await _createOmemoTable(db);
   }
 
   // ---------------------------------------------------------------------------
@@ -579,6 +607,77 @@ class LocalDatabase {
       'xmpp_messages',
       where: 'account_jid = ? AND chat_jid = ?',
       whereArgs: [accountJid, chatJid],
+    );
+  }
+
+  Future<XmppChatMessage?> getXmppMessageById(String accountJid, String messageId) async {
+    final database = await db;
+    final rows = await database.query(
+      'xmpp_messages',
+      where: 'account_jid = ? AND id = ?',
+      whereArgs: [accountJid, messageId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return XmppChatMessage.fromDbMap(rows.first);
+  }
+
+  // ---------------------------------------------------------------------------
+  // XMPP OMEMO Key / Session Persistence (XEP-0384)
+  // ---------------------------------------------------------------------------
+
+  Future<String?> getOmemoEntry(String accountJid, String bucket, String key) async {
+    final database = await db;
+    final rows = await database.query(
+      'xmpp_omemo_kv',
+      columns: ['v'],
+      where: 'account_jid = ? AND bucket = ? AND k = ?',
+      whereArgs: [accountJid.toLowerCase(), bucket, key],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['v'] as String;
+  }
+
+  Future<void> setOmemoEntry(String accountJid, String bucket, String key, String value) async {
+    final database = await db;
+    await database.insert(
+      'xmpp_omemo_kv',
+      {
+        'account_jid': accountJid.toLowerCase(),
+        'bucket': bucket,
+        'k': key,
+        'v': value,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteOmemoEntry(String accountJid, String bucket, String key) async {
+    final database = await db;
+    await database.delete(
+      'xmpp_omemo_kv',
+      where: 'account_jid = ? AND bucket = ? AND k = ?',
+      whereArgs: [accountJid.toLowerCase(), bucket, key],
+    );
+  }
+
+  Future<Map<String, String>> getOmemoBucket(String accountJid, String bucket) async {
+    final database = await db;
+    final rows = await database.query(
+      'xmpp_omemo_kv',
+      columns: ['k', 'v'],
+      where: 'account_jid = ? AND bucket = ?',
+      whereArgs: [accountJid.toLowerCase(), bucket],
+    );
+    return {for (final r in rows) r['k'] as String: r['v'] as String};
+  }
+
+  Future<void> clearOmemoAccount(String accountJid) async {
+    final database = await db;
+    await database.delete(
+      'xmpp_omemo_kv',
+      where: 'account_jid = ?',
+      whereArgs: [accountJid.toLowerCase()],
     );
   }
 

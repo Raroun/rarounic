@@ -9,7 +9,39 @@ import 'dart:typed_data';
 import 'package:xml/xml.dart';
 
 import 'xmpp_models.dart';
+import 'xmpp_omemo.dart';
 import 'xmpp_scram.dart';
+
+/// Raw incoming OMEMO `<message>` stanza before decryption in [XmppNotifier].
+class XmppIncomingEncryptedMessage {
+  const XmppIncomingEncryptedMessage({
+    required this.id,
+    required this.chatJid,
+    required this.senderJid,
+    required this.senderBareJid,
+    required this.senderName,
+    required this.timestamp,
+    required this.isOutgoing,
+    required this.isGroupchat,
+    required this.isArchive,
+    required this.encryptedElement,
+    this.replacesId,
+    this.fallbackBody = '',
+  });
+
+  final String id;
+  final String chatJid;
+  final String senderJid;
+  final String senderBareJid;
+  final String senderName;
+  final DateTime timestamp;
+  final bool isOutgoing;
+  final bool isGroupchat;
+  final bool isArchive;
+  final XmlElement encryptedElement;
+  final String? replacesId;
+  final String fallbackBody;
+}
 
 /// Pure-Dart RFC 6120 / RFC 6121 XMPP Client with:
 /// - TCP + STARTTLS (5222) and Direct TLS (5223)
@@ -18,6 +50,7 @@ import 'xmpp_scram.dart';
 /// - XEP-0045 MUC (Groupchat), XEP-0085 Chat States, XEP-0184 Delivery Receipts
 /// - XEP-0199 Ping keepalive, XEP-0280 Message Carbons
 /// - XEP-0308 Last Message Correction, XEP-0313 Message Archive Management (MAM v2)
+/// - XEP-0384 OMEMO End-to-End Encryption (PEP devicelists, bundles & encrypted stanzas)
 class XmppClient {
   XmppClient({
     required this.onStatusChanged,
@@ -30,6 +63,10 @@ class XmppClient {
     this.onBookmarksReceived,
     this.onBookmarkRetracted,
     this.onMamFinished,
+    this.onEncryptedMessageReceived,
+    this.onOmemoDeviceListReceived,
+    this.onOmemoBundleReceived,
+    this.onMucMemberDiscovered,
     this.onDiagnosticLog,
   });
 
@@ -48,6 +85,12 @@ class XmppClient {
     required bool complete,
     bool failed,
   })? onMamFinished;
+  final void Function(XmppIncomingEncryptedMessage message)? onEncryptedMessageReceived;
+  final void Function(String bareJid, List<int> deviceIds, {bool failed})?
+      onOmemoDeviceListReceived;
+  final void Function(String bareJid, int deviceId, OmemoBundle? bundle)? onOmemoBundleReceived;
+  final void Function(String roomBareJid, String memberBareJid, {String? nick})?
+      onMucMemberDiscovered;
   final void Function(String line)? onDiagnosticLog;
 
   Socket? _socket;
@@ -62,9 +105,23 @@ class XmppClient {
   XmppScramAuthenticator? _scram;
   final _framer = XmlStanzaFramer();
   final Map<String, ({String chatJid, bool isMuc})> _pendingMamQueries = {};
+  final Map<String, String> _pendingOmemoDeviceLists = {};
+  final Map<String, ({String bareJid, int deviceId})> _pendingOmemoBundles = {};
+  final Map<String, String> _pendingOmemoPublishFallbacks = {};
+  final Map<String, String> _pendingMucMemberQueries = {};
+
+  /// Non-anonymous MUC member tracking: roomBareJid -> {nickLower -> realBareJid}
+  final Map<String, Map<String, String>> _mucNickToBareJid = {};
+  final Map<String, Set<String>> _mucMembers = {};
 
   String? get boundJid => _config?.bareJid;
   bool get isConnected => _bound && _socket != null;
+
+  Set<String> getMucMemberJids(String roomBareJid) =>
+      Set.unmodifiable(_mucMembers[roomBareJid.toLowerCase()] ?? const {});
+
+  String? resolveMucSenderBareJid(String roomBareJid, String nick) =>
+      _mucNickToBareJid[roomBareJid.toLowerCase()]?[nick.toLowerCase()];
 
   Future<void> connect(XmppConfig config, String password) async {
     await disconnect(silent: true);
@@ -386,6 +443,34 @@ class XmppClient {
       return;
     }
 
+    // Respond to XEP-0030 Service Discovery (disco#info) advertising OMEMO & Bookmarks PEP notify
+    final discoQuery = iq.childElements
+        .where(
+          (e) =>
+              e.name.local == 'query' &&
+              e.getAttribute('xmlns') == 'http://jabber.org/protocol/disco#info',
+        )
+        .firstOrNull;
+    if (type == 'get' && discoQuery != null) {
+      final toAttr = from != null ? ' to="${_xmlEscape(from)}"' : '';
+      final nodeAttr = discoQuery.getAttribute('node');
+      final nodePart = nodeAttr != null ? ' node="${_xmlEscape(nodeAttr)}"' : '';
+      _sendRaw(
+        '<iq type="result" id="${_xmlEscape(id)}"$toAttr>'
+        '<query xmlns="http://jabber.org/protocol/disco#info"$nodePart>'
+        '<identity category="client" type="pc" name="Rarounic"/>'
+        '<feature var="http://jabber.org/protocol/disco#info"/>'
+        '<feature var="http://jabber.org/protocol/chatstates"/>'
+        '<feature var="urn:xmpp:receipts"/>'
+        '<feature var="urn:xmpp:message-correct:0"/>'
+        '<feature var="urn:xmpp:bookmarks:1+notify"/>'
+        '<feature var="$omemoDeviceListNode+notify"/>'
+        '</query>'
+        '</iq>',
+      );
+      return;
+    }
+
     // Bind response -> finalize connection, request roster, enable carbons, send presence!
     if (id.startsWith('bind_') && type == 'result') {
       _bound = true;
@@ -480,6 +565,70 @@ class XmppClient {
       return;
     }
 
+    // OMEMO PEP device list response
+    if (_pendingOmemoDeviceLists.containsKey(id)) {
+      final targetJid = _pendingOmemoDeviceLists.remove(id)!;
+      if (type == 'result') {
+        final ids = OmemoManager.parseDeviceListFromElement(iq);
+        onDiagnosticLog?.call('OMEMO Geräteliste ($targetJid): ${ids.join(", ")}');
+        onOmemoDeviceListReceived?.call(targetJid, ids);
+      } else {
+        onDiagnosticLog?.call('OMEMO Geräteliste ($targetJid): keine/Fehler ($type)');
+        onOmemoDeviceListReceived?.call(targetJid, const [], failed: true);
+      }
+      return;
+    }
+
+    // OMEMO PEP bundle response
+    if (_pendingOmemoBundles.containsKey(id)) {
+      final meta = _pendingOmemoBundles.remove(id)!;
+      if (type == 'result') {
+        final bundle = OmemoBundle.parseFromElement(iq, meta.deviceId);
+        onDiagnosticLog?.call(
+          'OMEMO Bundle (${meta.bareJid}#${meta.deviceId}): '
+          '${bundle != null ? "${bundle.preKeys.length} PreKeys" : "ungültig"}',
+        );
+        onOmemoBundleReceived?.call(meta.bareJid, meta.deviceId, bundle);
+      } else {
+        onDiagnosticLog?.call('OMEMO Bundle Fehler (${meta.bareJid}#${meta.deviceId})');
+        onOmemoBundleReceived?.call(meta.bareJid, meta.deviceId, null);
+      }
+      return;
+    }
+
+    // OMEMO PEP publish fallback (retry without <publish-options> if server rejects precondition)
+    if (_pendingOmemoPublishFallbacks.containsKey(id)) {
+      final fallbackXml = _pendingOmemoPublishFallbacks.remove(id)!;
+      if (type == 'error') {
+        onDiagnosticLog?.call('OMEMO Publish ($id) Fallback ohne publish-options');
+        _sendRaw(fallbackXml);
+      } else {
+        onDiagnosticLog?.call('OMEMO Publish ($id) erfolgreich');
+      }
+      return;
+    }
+
+    // XEP-0045 MUC affiliation member list response (for discovering offline MUC members for OMEMO)
+    if (_pendingMucMemberQueries.containsKey(id)) {
+      final roomJid = _pendingMucMemberQueries.remove(id)!;
+      if (type == 'result') {
+        for (final item in iq.descendants
+            .whereType<XmlElement>()
+            .where((e) => e.name.local == 'item')) {
+          final memberJid = _bareJid(item.getAttribute('jid') ?? '');
+          final nick = item.getAttribute('nick')?.trim();
+          if (memberJid.isNotEmpty && memberJid.contains('@')) {
+            (_mucMembers[roomJid] ??= <String>{}).add(memberJid);
+            if (nick != null && nick.isNotEmpty) {
+              (_mucNickToBareJid[roomJid] ??= <String, String>{})[nick.toLowerCase()] = memberJid;
+            }
+            onMucMemberDiscovered?.call(roomJid, memberJid, nick: nick);
+          }
+        }
+      }
+      return;
+    }
+
     // Roster result or push
     final query = iq.childElements.where(
       (e) => e.name.local == 'query' && e.getAttribute('xmlns') == 'jabber:iq:roster',
@@ -518,13 +667,27 @@ class XmppClient {
     }
 
     // For MUC rooms (presences containing MUC user namespace), never mark the whole room
-    // offline when another participant leaves!
-    final isMucPresence = p.childElements.any(
-      (e) =>
-          e.name.local == 'x' &&
-          (e.getAttribute('xmlns')?.startsWith('http://jabber.org/protocol/muc') ?? false),
-    );
-    if (isMucPresence) {
+    // offline when another participant leaves — and record real member JIDs for OMEMO!
+    final mucX = p.childElements
+        .where(
+          (e) =>
+              e.name.local == 'x' &&
+              (e.getAttribute('xmlns')?.startsWith('http://jabber.org/protocol/muc') ?? false),
+        )
+        .firstOrNull;
+    if (mucX != null) {
+      final slash = from.indexOf('/');
+      final nick = slash > 0 ? from.substring(slash + 1) : '';
+      for (final item in mucX.childElements.where((e) => e.name.local == 'item')) {
+        final realBare = _bareJid(item.getAttribute('jid') ?? '');
+        if (realBare.isNotEmpty && realBare.contains('@')) {
+          (_mucMembers[bare] ??= <String>{}).add(realBare);
+          if (nick.isNotEmpty) {
+            (_mucNickToBareJid[bare] ??= <String, String>{})[nick.toLowerCase()] = realBare;
+          }
+          onMucMemberDiscovered?.call(bare, realBare, nick: nick.isNotEmpty ? nick : null);
+        }
+      }
       if (type == null || type == 'available') {
         onPresenceReceived(bare, XmppPresenceState.online, '');
       }
@@ -566,6 +729,13 @@ class XmppClient {
           if (roomId.isNotEmpty) {
             onBookmarkRetracted?.call(roomId);
           }
+        }
+      } else if (node == omemoDeviceListNode && itemsEl != null) {
+        final owner = _bareJid(msg.getAttribute('from') ?? _config?.bareJid ?? '');
+        if (owner.isNotEmpty) {
+          final ids = OmemoManager.parseDeviceListFromElement(itemsEl);
+          onDiagnosticLog?.call('OMEMO PEP Event ($owner): ${ids.join(", ")}');
+          onOmemoDeviceListReceived?.call(owner, ids);
         }
       }
       return;
@@ -760,6 +930,130 @@ class XmppClient {
       }
     }
 
+    // Check for XEP-0384 OMEMO <encrypted xmlns="eu.siacs.conversations.axolotl">
+    final encryptedEl = msg.childElements
+        .where((e) => e.name.local == 'encrypted' && e.getAttribute('xmlns') == omemoNs)
+        .firstOrNull;
+    if (encryptedEl != null && onEncryptedMessageReceived != null) {
+      final to = msg.getAttribute('to') ?? '';
+      final toBare = _bareJid(to);
+      final ownBare = _config?.bareJid ?? '';
+      final isGroupchat = archiveIsMuc ?? (type == 'groupchat');
+      final isOutgoing =
+          forceOutgoing || (!isGroupchat && ownBare.isNotEmpty && fromBare == ownBare);
+      final chatJid = archiveChatJid ?? (isGroupchat ? fromBare : (isOutgoing ? toBare : fromBare));
+      if (chatJid.isEmpty) return;
+
+      String msgId = (msg.getAttribute('id') ?? '').trim();
+      if (msgId.isEmpty) {
+        final originId = msg.childElements
+            .where((e) => e.name.local == 'origin-id' && e.getAttribute('xmlns') == 'urn:xmpp:sid:0')
+            .map((e) => e.getAttribute('id') ?? '')
+            .firstOrNull;
+        if (originId != null && originId.isNotEmpty) msgId = originId;
+      }
+      if (msgId.isEmpty) {
+        final stanzaId = msg.childElements
+            .where((e) => e.name.local == 'stanza-id' && e.getAttribute('xmlns') == 'urn:xmpp:sid:0')
+            .map((e) => e.getAttribute('id') ?? '')
+            .firstOrNull;
+        if (stanzaId != null && stanzaId.isNotEmpty) msgId = stanzaId;
+      }
+      if (msgId.isEmpty) {
+        msgId = fallbackId ?? 'xmpp_${DateTime.now().microsecondsSinceEpoch}';
+      }
+
+      DateTime timestamp = overrideTimestamp ?? DateTime.now();
+      if (overrideTimestamp == null) {
+        final delay = msg.childElements.where((e) => e.name.local == 'delay').firstOrNull;
+        final stamp = delay?.getAttribute('stamp');
+        if (stamp != null) {
+          timestamp = DateTime.tryParse(stamp)?.toLocal() ?? timestamp;
+        }
+      }
+
+      String senderName;
+      String senderBare = fromBare;
+      if (isGroupchat) {
+        final slash = from.indexOf('/');
+        senderName = slash > 0 ? from.substring(slash + 1) : fromBare;
+        // Prefer embedded MUC <x><item jid="..."/> (present in Prosody/ejabberd MAM)
+        final mucItemJid = msg.childElements
+            .where(
+              (e) =>
+                  e.name.local == 'x' &&
+                  (e.getAttribute('xmlns')?.startsWith('http://jabber.org/protocol/muc') ?? false),
+            )
+            .expand((x) => x.childElements)
+            .where((i) => i.name.local == 'item')
+            .map((i) => _bareJid(i.getAttribute('jid') ?? ''))
+            .where((j) => j.isNotEmpty && j.contains('@'))
+            .firstOrNull;
+        if (mucItemJid != null) {
+          senderBare = mucItemJid;
+          (_mucMembers[chatJid] ??= <String>{}).add(mucItemJid);
+          if (senderName.isNotEmpty) {
+            (_mucNickToBareJid[chatJid] ??= <String, String>{})[senderName.toLowerCase()] =
+                mucItemJid;
+          }
+        } else {
+          final mapped = resolveMucSenderBareJid(chatJid, senderName);
+          if (mapped != null) senderBare = mapped;
+        }
+      } else {
+        final at = fromBare.indexOf('@');
+        senderName = at > 0 ? fromBare.substring(0, at) : fromBare;
+      }
+
+      final replaceEl = msg.childElements
+          .where(
+            (e) =>
+                e.name.local == 'replace' &&
+                e.getAttribute('xmlns') == 'urn:xmpp:message-correct:0',
+          )
+          .firstOrNull;
+      final replacesId = replaceEl?.getAttribute('id')?.trim();
+      final fallbackBody = msg.childElements
+          .where((e) => e.name.local == 'body')
+          .map((e) => e.innerText)
+          .firstOrNull ??
+          '';
+
+      if (!isArchive) {
+        if (fromBare.isNotEmpty && !isGroupchat) {
+          onChatStateReceived(fromBare, false);
+        }
+        final wantsReceipt = msg.childElements.any(
+          (e) => e.name.local == 'request' && e.getAttribute('xmlns') == 'urn:xmpp:receipts',
+        );
+        if (wantsReceipt && !isOutgoing && from.isNotEmpty) {
+          _sendRaw(
+            '<message to="${_xmlEscape(from)}" id="rcpt_${_iqSeq++}">'
+            '<received xmlns="urn:xmpp:receipts" id="${_xmlEscape(msgId)}"/>'
+            '</message>',
+          );
+        }
+      }
+
+      onEncryptedMessageReceived!(
+        XmppIncomingEncryptedMessage(
+          id: msgId,
+          chatJid: chatJid,
+          senderJid: from,
+          senderBareJid: senderBare,
+          senderName: senderName,
+          timestamp: timestamp,
+          isOutgoing: isOutgoing,
+          isGroupchat: isGroupchat,
+          isArchive: isArchive,
+          encryptedElement: encryptedEl,
+          replacesId: (replacesId != null && replacesId.isNotEmpty) ? replacesId : null,
+          fallbackBody: fallbackBody,
+        ),
+      );
+      return;
+    }
+
     final parsed = parseChatMessageElement(
       msg,
       ownBareJid: _config?.bareJid ?? '',
@@ -877,6 +1171,158 @@ class XmppClient {
     );
   }
 
+  XmppChatMessage sendEncryptedMessage({
+    required String toBareJid,
+    required String encryptedXml,
+    required String plaintext,
+    bool isGroupchat = false,
+  }) {
+    final id = 'fv_${DateTime.now().millisecondsSinceEpoch}_${_iqSeq++}';
+    final type = isGroupchat ? 'groupchat' : 'chat';
+    _sendRaw(
+      '<message to="${_xmlEscape(toBareJid)}" type="$type" id="$id">'
+      '$encryptedXml'
+      '<encryption xmlns="urn:xmpp:eme:0" namespace="$omemoNs" name="OMEMO"/>'
+      '<store xmlns="urn:xmpp:hints"/>'
+      '<active xmlns="http://jabber.org/protocol/chatstates"/>'
+      '${isGroupchat ? "" : '<request xmlns="urn:xmpp:receipts"/>'}'
+      '<body>${_xmlEscape(omemoFallbackBody)}</body>'
+      '</message>',
+    );
+    return XmppChatMessage(
+      id: id,
+      chatJid: toBareJid,
+      senderJid: _config?.bareJid ?? '',
+      senderName: _config?.localPart ?? 'Ich',
+      body: plaintext,
+      timestamp: DateTime.now(),
+      isOutgoing: true,
+      isGroupchat: isGroupchat,
+      isEncrypted: true,
+    );
+  }
+
+  /// Queries PEP `eu.siacs.conversations.axolotl.devicelist` for [bareJid].
+  void requestOmemoDeviceList(String bareJid) {
+    if (!isConnected) return;
+    final clean = _bareJid(bareJid);
+    if (clean.isEmpty || !clean.contains('@')) return;
+    final id = 'omemo_dl_${_iqSeq++}';
+    _pendingOmemoDeviceLists[id] = clean;
+    _sendRaw(
+      '<iq type="get" to="${_xmlEscape(clean)}" id="$id">'
+      '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+      '<items node="$omemoDeviceListNode"/>'
+      '</pubsub>'
+      '</iq>',
+    );
+  }
+
+  /// Publishes our OMEMO device list to PEP with `access_model=open` (and automatic fallback).
+  void publishOmemoDeviceList(List<int> deviceIds) {
+    if (!isConnected || _config == null) return;
+    final id = 'omemo_pub_dl_${_iqSeq++}';
+    final listXml = OmemoManager.buildDeviceListXml(deviceIds);
+    final fallback =
+        '<iq type="set" id="omemo_pub_dl_fb_${_iqSeq++}">'
+        '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+        '<publish node="$omemoDeviceListNode">'
+        '<item id="current">$listXml</item>'
+        '</publish>'
+        '</pubsub>'
+        '</iq>';
+    _pendingOmemoPublishFallbacks[id] = fallback;
+    _sendRaw(
+      '<iq type="set" id="$id">'
+      '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+      '<publish node="$omemoDeviceListNode">'
+      '<item id="current">$listXml</item>'
+      '</publish>'
+      '<publish-options>'
+      '<x xmlns="jabber:x:data" type="submit">'
+      '<field var="FORM_TYPE" type="hidden">'
+      '<value>http://jabber.org/protocol/pubsub#publish-options</value>'
+      '</field>'
+      '<field var="pubsub#access_model"><value>open</value></field>'
+      '<field var="pubsub#persist_items"><value>true</value></field>'
+      '<field var="pubsub#max_items"><value>1</value></field>'
+      '</x>'
+      '</publish-options>'
+      '</pubsub>'
+      '</iq>',
+    );
+  }
+
+  /// Queries PEP `eu.siacs.conversations.axolotl.bundles:<deviceId>` for [bareJid].
+  void requestOmemoBundle(String bareJid, int deviceId) {
+    if (!isConnected) return;
+    final clean = _bareJid(bareJid);
+    if (clean.isEmpty || !clean.contains('@') || deviceId <= 0) return;
+    final id = 'omemo_bnd_${_iqSeq++}';
+    _pendingOmemoBundles[id] = (bareJid: clean, deviceId: deviceId);
+    _sendRaw(
+      '<iq type="get" to="${_xmlEscape(clean)}" id="$id">'
+      '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+      '<items node="$omemoBundleNodePrefix$deviceId"/>'
+      '</pubsub>'
+      '</iq>',
+    );
+  }
+
+  /// Publishes our OMEMO PreKey bundle to PEP with `access_model=open` (and automatic fallback).
+  void publishOmemoBundle(int deviceId, String bundleXml) {
+    if (!isConnected || _config == null) return;
+    final id = 'omemo_pub_bnd_${_iqSeq++}';
+    final node = '$omemoBundleNodePrefix$deviceId';
+    final fallback =
+        '<iq type="set" id="omemo_pub_bnd_fb_${_iqSeq++}">'
+        '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+        '<publish node="$node">'
+        '<item id="current">$bundleXml</item>'
+        '</publish>'
+        '</pubsub>'
+        '</iq>';
+    _pendingOmemoPublishFallbacks[id] = fallback;
+    _sendRaw(
+      '<iq type="set" id="$id">'
+      '<pubsub xmlns="http://jabber.org/protocol/pubsub">'
+      '<publish node="$node">'
+      '<item id="current">$bundleXml</item>'
+      '</publish>'
+      '<publish-options>'
+      '<x xmlns="jabber:x:data" type="submit">'
+      '<field var="FORM_TYPE" type="hidden">'
+      '<value>http://jabber.org/protocol/pubsub#publish-options</value>'
+      '</field>'
+      '<field var="pubsub#access_model"><value>open</value></field>'
+      '<field var="pubsub#persist_items"><value>true</value></field>'
+      '<field var="pubsub#max_items"><value>1</value></field>'
+      '</x>'
+      '</publish-options>'
+      '</pubsub>'
+      '</iq>',
+    );
+  }
+
+  /// Queries MUC room affiliation lists (member/admin/owner) to discover offline
+  /// room members' real JIDs for group OMEMO encryption.
+  void requestMucMembers(String roomBareJid) {
+    if (!isConnected) return;
+    final clean = _bareJid(roomBareJid);
+    if (clean.isEmpty) return;
+    for (final aff in const ['member', 'admin', 'owner']) {
+      final id = 'muc_aff_${aff}_${_iqSeq++}';
+      _pendingMucMemberQueries[id] = clean;
+      _sendRaw(
+        '<iq type="get" to="${_xmlEscape(clean)}" id="$id">'
+        '<query xmlns="http://jabber.org/protocol/muc#admin">'
+        '<item affiliation="$aff"/>'
+        '</query>'
+        '</iq>',
+      );
+    }
+  }
+
   void sendChatState(String toBareJid, String state) {
     if (!isConnected) return;
     _sendRaw(
@@ -922,7 +1368,8 @@ class XmppClient {
 
   void joinMucRoom(String roomBareJid, String nickname, {String? password}) {
     if (!isConnected) return;
-    final full = '${_bareJid(roomBareJid)}/$nickname';
+    final clean = _bareJid(roomBareJid);
+    final full = '$clean/$nickname';
     final passTag = (password != null && password.isNotEmpty)
         ? '<password>${_xmlEscape(password)}</password>'
         : '';
@@ -933,6 +1380,8 @@ class XmppClient {
       '<history maxstanzas="40"/>'
       '</x></presence>',
     );
+    // Discover offline room members' real JIDs (for non-anonymous MUC OMEMO)
+    requestMucMembers(clean);
   }
 
   /// Queries all XMPP MUC bookmark stores on the server (`urn:xmpp:bookmarks:1`,

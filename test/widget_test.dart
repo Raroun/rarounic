@@ -9,6 +9,7 @@ import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
+import 'package:rarounic/core/xmpp/xmpp_omemo.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/features/timeline/widgets/status_card.dart';
 import 'package:rarounic/shared/platform_logo.dart';
@@ -399,5 +400,110 @@ void main() {
     expect(parsed.body, 'Korrigierter Text');
     expect(parsed.isArchive, isTrue);
     expect(parsed.replacesId, 'orig_1');
+  });
+
+  group('XEP-0384 OMEMO End-to-End Encryption', () {
+    test('full Alice <-> Bob Signal X3DH + Double Ratchet + AES-128-GCM round-trip', () async {
+      final alice = OmemoManager(
+        ownBareJid: 'alice@trashserver.net',
+        storage: InMemoryOmemoStorageBackend(),
+      );
+      final bob = OmemoManager(
+        ownBareJid: 'bob@trashserver.net',
+        storage: InMemoryOmemoStorageBackend(),
+      );
+      final eve = OmemoManager(
+        ownBareJid: 'eve@trashserver.net',
+        storage: InMemoryOmemoStorageBackend(),
+      );
+
+      await alice.initialize();
+      await bob.initialize();
+      await eve.initialize();
+
+      // Fingerprint must follow Conversations 8x8 hex group format (64 hex + 7 spaces = 71 chars)
+      final aliceFp = await alice.getOwnFingerprint();
+      expect(aliceFp.split(' '), hasLength(8));
+      expect(aliceFp.length, 71);
+
+      // Merging own device list preserves existing devices (e.g. Conversations on Android)
+      final merged = alice.buildMergedOwnDeviceList([987654321]);
+      expect(merged, containsAll([987654321, alice.ownDeviceId]));
+
+      // Publish & parse Bob's PEP bundle XML
+      final bobBundleXml = await bob.buildLocalBundleXml();
+      final bobBundleParsed = OmemoBundle.parseFromElement(
+        XmlDocument.parse(bobBundleXml).rootElement,
+        bob.ownDeviceId,
+      );
+      expect(bobBundleParsed, isNotNull);
+      expect(bobBundleParsed!.preKeys.length, greaterThanOrEqualTo(50));
+
+      // Alice learns Bob's device list & establishes X3DH session from Bob's bundle
+      await alice.updateDeviceList('bob@trashserver.net', [bob.ownDeviceId]);
+      final okSession = await alice.processRemoteBundle(
+        'bob@trashserver.net',
+        bob.ownDeviceId,
+        bobBundleParsed,
+      );
+      expect(okSession, isTrue);
+
+      // 1. Alice -> Bob first message (PreKeySignalMessage, prekey="true")
+      const msg1 = 'Hallo Bob! Schöne Grüße aus Rarounic 🔐✨';
+      final enc1 = await alice.encryptMessage(
+        recipientBareJids: ['bob@trashserver.net'],
+        plaintext: msg1,
+      );
+      expect(enc1.isSuccess, isTrue);
+      expect(enc1.encryptedXml, contains('prekey="true"'));
+      expect(enc1.encryptedXml, contains('xmlns="eu.siacs.conversations.axolotl"'));
+
+      final encEl1 = XmlDocument.parse(enc1.encryptedXml!).rootElement;
+
+      // Bob decrypts Alice's PreKey message
+      final dec1 = await bob.decryptEncryptedElement(
+        encryptedEl: encEl1,
+        senderBareJid: 'alice@trashserver.net',
+      );
+      expect(dec1.status, OmemoDecryptStatus.success);
+      expect(dec1.plaintext, msg1);
+
+      // Eve (different device ID) receives graceful notForThisDevice status
+      final eveDec = await eve.decryptEncryptedElement(
+        encryptedEl: encEl1,
+        senderBareJid: 'alice@trashserver.net',
+      );
+      expect(eveDec.status, OmemoDecryptStatus.notForThisDevice);
+
+      // 2. Bob replies to Alice using the established Double Ratchet session
+      await bob.updateDeviceList('alice@trashserver.net', [alice.ownDeviceId]);
+      const msg2 = 'Hi Alice, OMEMO klappt perfekt mit Umlauten: äöüß!';
+      final enc2 = await bob.encryptMessage(
+        recipientBareJids: ['alice@trashserver.net'],
+        plaintext: msg2,
+      );
+      expect(enc2.isSuccess, isTrue);
+
+      final dec2 = await alice.decryptEncryptedElement(
+        encryptedEl: XmlDocument.parse(enc2.encryptedXml!).rootElement,
+        senderBareJid: 'bob@trashserver.net',
+      );
+      expect(dec2.status, OmemoDecryptStatus.success);
+      expect(dec2.plaintext, msg2);
+
+      // 3. Alice sends a follow-up (normal SignalMessage after ratchet turn)
+      const msg3 = 'Super, Double Ratchet läuft!';
+      final enc3 = await alice.encryptMessage(
+        recipientBareJids: ['bob@trashserver.net'],
+        plaintext: msg3,
+      );
+      expect(enc3.isSuccess, isTrue);
+      final dec3 = await bob.decryptEncryptedElement(
+        encryptedEl: XmlDocument.parse(enc3.encryptedXml!).rootElement,
+        senderBareJid: 'alice@trashserver.net',
+      );
+      expect(dec3.status, OmemoDecryptStatus.success);
+      expect(dec3.plaintext, msg3);
+    });
   });
 }
