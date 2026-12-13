@@ -678,13 +678,66 @@ class FriendicaApiClient {
         .toList();
   }
 
+  /// Loads all Friendica circles with their real members.
+  ///
+  /// Note: Friendica's `/api/friendica/circle_show` calls `Contact\Circle::getById()`,
+  /// which uses `DI::userSession()->getLocalUserId()` instead of `BaseApi::getCurrentUserID()`,
+  /// returning empty `user: []` arrays for OAuth Bearer sessions. Whenever `circle_show`
+  /// returns empty members (or fails), we automatically hydrate each circle via
+  /// `/api/v1/lists/:gid/accounts?limit=0`, which properly uses `self::getCurrentUserID()`.
   Future<List<FriendicaCircle>> getCirclesWithMembers() async {
-    final data = await _getJson('/api/friendica/circle_show');
-    if (data is! List) return const [];
-    return data
-        .whereType<Map<String, dynamic>>()
-        .map(FriendicaCircle.fromJson)
-        .toList();
+    List<FriendicaCircle> circles = const [];
+    try {
+      final data = await _getJson('/api/friendica/circle_show');
+      if (data is List) {
+        circles = data
+            .whereType<Map<String, dynamic>>()
+            .map(FriendicaCircle.fromJson)
+            .toList();
+      }
+    } catch (_) {}
+
+    // Fallback to /api/v1/lists if circle_show returned nothing
+    if (circles.isEmpty) {
+      final lists = await getLists();
+      circles = lists
+          .where((l) => l.kind == FriendicaListKind.circle)
+          .map((l) => FriendicaCircle(gid: int.tryParse(l.id) ?? 0, name: l.title))
+          .where((c) => c.gid > 0)
+          .toList();
+    }
+
+    // Hydrate any circle whose members came back empty via `/api/v1/lists/:gid/accounts?limit=0`
+    final hydrated = await Future.wait(
+      circles.map((c) async {
+        if (c.members.isNotEmpty || c.gid <= 0) return c;
+        try {
+          final accountsData = await _getJson(
+            '/api/v1/lists/${c.gid}/accounts',
+            query: {'limit': 0},
+          );
+          if (accountsData is List && accountsData.isNotEmpty) {
+            final members = accountsData
+                .whereType<Map<String, dynamic>>()
+                .map((m) {
+                  final acc = FriendicaAccount.fromJson(m);
+                  return CircleContact(
+                    cid: int.tryParse(acc.id) ?? 0,
+                    name: acc.effectiveName,
+                    screenName: acc.acct.isNotEmpty ? acc.acct : acc.username,
+                    avatarUrl: acc.avatar,
+                    profileUrl: acc.url,
+                  );
+                })
+                .toList();
+            return FriendicaCircle(gid: c.gid, name: c.name, members: members);
+          }
+        } catch (_) {}
+        return c;
+      }),
+    );
+
+    return hydrated;
   }
 
   Future<void> createCircle(String name) async {

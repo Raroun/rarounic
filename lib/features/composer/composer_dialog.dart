@@ -1049,7 +1049,8 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                                 children: circles
                                     .map(
                                       (c) => FilterChip(
-                                        label: Text(c.name, style: const TextStyle(fontSize: 12)),
+                                        label: Text('${c.name} (${c.members.length})',
+                                            style: const TextStyle(fontSize: 12)),
                                         selected: _denyGids.contains(c.gid),
                                         selectedColor: cs.errorContainer,
                                         visualDensity: VisualDensity.compact,
