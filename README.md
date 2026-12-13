@@ -20,6 +20,9 @@
 
 **Rarounic** möchte dieses Erlebnis im Alltag noch ein Stück angenehmer machen. Die App wurde von Grund auf speziell für Friendica gebaut (nicht als angepasster Mastodon-Client) und passt sich jeweils an das Gerät an, auf dem du gerade liest und schreibst — entspannt am großen Bildschirm oder unterwegs auf dem Smartphone.
 
+> [!NOTE]
+> **Alpha-Status:** Rarounic befindet sich derzeit in einer frühen **Alpha-Phase**. Empfohlen und aktiv getestet sind aktuell nur **Windows** (insbesondere die **Portable-Version**) und **Android**. Die Builds für **Linux**, **macOS** und **iOS** sind noch nicht fertiggestellt bzw. noch nicht auf echten Geräten getestet.
+
 ---
 
 ## Am Desktop (Windows, macOS & Linux)
@@ -125,6 +128,9 @@ Rarounic ist freie Software unter der **GNU Affero General Public License v3.0 o
 **Friendica** is a wonderful platform in the Fediverse: independent, versatile, and full of thoughtful ideas — from fine-grained access control, circles, forums, and photo albums to connecting with Mastodon, Bluesky, Diaspora, and RSS feeds.
 
 **Rarounic** aims to make that everyday experience even more pleasant. Built from the ground up specifically for Friendica (not as an adapted Mastodon client), it adapts naturally to whatever device you are reading and writing on — relaxed on a large desktop screen or on the go on your phone.
+
+> [!NOTE]
+> **Alpha Status:** Rarounic is currently in early **alpha**. Right now, only **Windows** (especially the **Portable edition**) and **Android** are recommended and actively tested. Builds for **Linux**, **macOS**, and **iOS** are not yet finished or tested on real devices.
 
 ---
 
