@@ -1553,8 +1553,14 @@ DateTime? _asDateTime(dynamic v) {
   if (v == null) return null;
   final s = v.toString().trim();
   if (s.isEmpty || s.startsWith('0000-') || s.startsWith('0001-')) return null;
-  // ISO-8601 or MySQL "YYYY-MM-DD HH:MM:SS"
-  final normalized = s.contains('T') ? s : s.replaceFirst(' ', 'T');
+  // ISO-8601 or Friendica MySQL UTC "YYYY-MM-DD HH:MM:SS"
+  var normalized = s.contains('T') ? s : s.replaceFirst(' ', 'T');
+  // Bare MySQL timestamps from Friendica (without Z or ±HH:MM offset) are UTC;
+  // append 'Z' so DateTime.tryParse doesn't misinterpret them as local time.
+  final hasTz = RegExp(r'(?:[Zz]|[+-]\d{2}:?\d{2})$').hasMatch(normalized);
+  if (!hasTz && RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}').hasMatch(normalized)) {
+    normalized = '${normalized}Z';
+  }
   final parsed = DateTime.tryParse(normalized);
   if (parsed != null) return parsed.toUtc();
   // Twitter RFC-2822 format: "Wed May 23 06:01:13 +0000 2007"

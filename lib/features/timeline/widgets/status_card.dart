@@ -73,8 +73,11 @@ class _StatusCardState extends State<StatusCard> {
     final hasTrueCw = s.effectiveContentWarning.isNotEmpty;
     final hasTitle = s.effectiveTitle.isNotEmpty;
 
-    final commentedAfterCreated = ext?.commentedAt != null &&
-        ext!.commentedAt!.difference(s.createdAt).inMinutes.abs() >= 2;
+    final isReply = s.inReplyToId != null && s.inReplyToId!.isNotEmpty;
+    final commentedAfterCreated = !isReply &&
+        s.repliesCount > 0 &&
+        ext?.commentedAt != null &&
+        ext!.commentedAt!.toUtc().difference(s.createdAt.toUtc()).inMinutes >= 2;
     final platformColor = RarounicTheme.platformColor(ext?.platform ?? ext?.network);
     final compact = widget.isCompact || MediaQuery.sizeOf(context).width < 600;
 
