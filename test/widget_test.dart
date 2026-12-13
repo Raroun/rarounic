@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
@@ -552,5 +554,43 @@ void main() {
     );
     expect(atTop.visibleStatuses.map((s) => s.id).toList(), ['5', '4', '3', '2', '1']);
     expect(atTop.pendingNewStatuses, isEmpty);
+  });
+
+  test('SecureTokenStore AES-256-GCM encrypts, rejects wrong key, and auto-migrates legacy b64', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('rarounic_aes_vault_test_');
+    addTearDown(() => tmpDir.delete(recursive: true));
+
+    final keyA = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
+    final keyB = Uint8List.fromList(List<int>.generate(32, (i) => 255 - i));
+
+    final storeA = SecureTokenStore(
+      directoryProvider: () async => tmpDir,
+      masterKeyProvider: () async => keyA,
+    );
+
+    const secret = 'SuperGeheimesPasswort!äöüß🔐';
+    await storeA.write(key: 'xmpp_pass', value: secret);
+
+    // Raw file on disk must hold aes256gcm: ciphertext and never the plaintext
+    final vaultFile = File('${tmpDir.path}${Platform.pathSeparator}rarounic_vault.json');
+    final rawContent = await vaultFile.readAsString();
+    expect(rawContent, contains('aes256gcm:'));
+    expect(rawContent, isNot(contains(secret)));
+    expect(await storeA.read(key: 'xmpp_pass'), secret);
+
+    // Different master key must fail authentication and return null
+    final storeB = SecureTokenStore(
+      directoryProvider: () async => tmpDir,
+      masterKeyProvider: () async => keyB,
+    );
+    expect(await storeB.read(key: 'xmpp_pass'), isNull);
+
+    // Legacy b64: entry must be readable AND transparently upgraded on disk to aes256gcm:
+    final legacyMap = {'legacy_tok': 'b64:${base64Encode(utf8.encode('legacy-secret-123'))}'};
+    await vaultFile.writeAsString(jsonEncode(legacyMap), flush: true);
+    expect(await storeA.read(key: 'legacy_tok'), 'legacy-secret-123');
+    final migratedRaw = await vaultFile.readAsString();
+    expect(migratedRaw, contains('aes256gcm:'));
+    expect(migratedRaw, isNot(contains('b64:')));
   });
 }

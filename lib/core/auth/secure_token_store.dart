@@ -3,25 +3,46 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math';
 
+import 'package:cryptography/cryptography.dart' as crypto;
 import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../storage/app_data_dir.dart';
 
-/// Cross-platform secure token store.
+/// Cross-platform authenticated secure token store:
 ///
-/// - On **Windows**: encrypts every secret with native Win32 **DPAPI**
-///   (`CryptProtectData` / `CryptUnprotectData` via `crypt32.dll`), bound to
-///   the current Windows user account — zero Visual Studio ATL dependency.
-/// - On **Linux / iOS / Android**: stores secrets in the OS-protected private
-///   application support directory with restrictive file permissions (`0600`).
+/// - **Windows**: Native Win32 **DPAPI** (`CryptProtectData` / `CryptUnprotectData`
+///   via `crypt32.dll`), bound to the current Windows user account (`dpapi:...`).
+/// - **Android**: Hardware-backed **AndroidKeyStore** (AES-256-GCM KEK via native
+///   `MainActivity.kt`) protecting a 256-bit master key -> vault entries encrypted
+///   with **AES-256-GCM** (`aes256gcm:...`).
+/// - **iOS**: Native **iOS Keychain** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`
+///   via `AppDelegate.swift`) protecting a 256-bit master key -> **AES-256-GCM**.
+/// - **macOS**: Native **macOS Keychain** (`/usr/bin/security`) protecting a 256-bit
+///   master key -> **AES-256-GCM**.
+/// - **Linux**: Native **Secret Service / GNOME Keyring / KWallet** (`secret-tool`),
+///   with automatic machine-bound HKDF-SHA256 (`/etc/machine-id` + `0600` salt) fallback
+///   on minimal/headless distros -> **AES-256-GCM**.
+///
+/// Legacy `b64:` entries are transparently migrated to encrypted storage on read.
 class SecureTokenStore {
-  SecureTokenStore({Future<Directory> Function()? directoryProvider})
-      : _directoryProvider = directoryProvider ?? resolveAppDataDirectory;
+  SecureTokenStore({
+    Future<Directory> Function()? directoryProvider,
+    Future<Uint8List> Function()? masterKeyProvider,
+  })  : _directoryProvider = directoryProvider ?? resolveAppDataDirectory,
+        _customMasterKeyProvider = masterKeyProvider;
+
+  static const _channel = MethodChannel('space.opensocial.rarounic/keystore');
+  static const _keychainService = 'space.opensocial.rarounic';
+  static const _keychainAccount = 'vault_master_key_v1';
+  static const _aesPrefix = 'aes256gcm:';
 
   final Future<Directory> Function() _directoryProvider;
+  final Future<Uint8List> Function()? _customMasterKeyProvider;
+  Uint8List? _cachedMasterKey;
 
   Future<File> _vaultFile() async {
     final dir = await _directoryProvider();
@@ -66,11 +87,15 @@ class SecureTokenStore {
 
   Future<void> write({required String key, required String value}) async {
     final map = await _readAllRaw();
-    if (Platform.isWindows) {
+    if (_customMasterKeyProvider != null) {
+      final mk = await _getMasterKey();
+      map[key] = await encryptAes256Gcm(value, mk);
+    } else if (Platform.isWindows) {
       final encrypted = _WinDpapi.protect(Uint8List.fromList(utf8.encode(value)));
       map[key] = 'dpapi:${base64Encode(encrypted)}';
     } else {
-      map[key] = 'b64:${base64Encode(utf8.encode(value))}';
+      final mk = await _getMasterKey();
+      map[key] = await encryptAes256Gcm(value, mk);
     }
     await _writeAllRaw(map);
   }
@@ -79,6 +104,7 @@ class SecureTokenStore {
     final map = await _readAllRaw();
     final stored = map[key];
     if (stored == null) return null;
+
     if (stored.startsWith('dpapi:') && Platform.isWindows) {
       try {
         final cipher = base64Decode(stored.substring(6));
@@ -89,9 +115,27 @@ class SecureTokenStore {
         return null;
       }
     }
-    if (stored.startsWith('b64:')) {
-      return utf8.decode(base64Decode(stored.substring(4)));
+
+    if (stored.startsWith(_aesPrefix)) {
+      try {
+        final mk = await _getMasterKey();
+        return await decryptAes256Gcm(stored, mk);
+      } catch (_) {
+        return null;
+      }
     }
+
+    if (stored.startsWith('b64:')) {
+      try {
+        final plain = utf8.decode(base64Decode(stored.substring(4)));
+        // Transparently upgrade legacy b64 entry to strong authenticated encryption!
+        await write(key: key, value: plain);
+        return plain;
+      } catch (_) {
+        return null;
+      }
+    }
+
     return stored;
   }
 
@@ -100,6 +144,200 @@ class SecureTokenStore {
     if (map.remove(key) != null) {
       await _writeAllRaw(map);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // AES-256-GCM Authenticated Encryption (Android, iOS, macOS, Linux)
+  // ---------------------------------------------------------------------------
+
+  /// Encrypts [plaintext] using AES-256-GCM with a fresh 12-byte CSPRNG nonce.
+  /// Output format: `aes256gcm:<base64(nonce[12] || ciphertext || mac[16])>`.
+  static Future<String> encryptAes256Gcm(String plaintext, Uint8List key32) async {
+    final rng = Random.secure();
+    final nonce = Uint8List.fromList(List<int>.generate(12, (_) => rng.nextInt(256)));
+    final aes = crypto.AesGcm.with256bits();
+    final box = await aes.encrypt(
+      utf8.encode(plaintext),
+      secretKey: crypto.SecretKey(key32),
+      nonce: nonce,
+    );
+    final combined = Uint8List(12 + box.cipherText.length + box.mac.bytes.length)
+      ..setRange(0, 12, nonce)
+      ..setRange(12, 12 + box.cipherText.length, box.cipherText)
+      ..setRange(12 + box.cipherText.length, 12 + box.cipherText.length + box.mac.bytes.length,
+          box.mac.bytes);
+    return '$_aesPrefix${base64Encode(combined)}';
+  }
+
+  /// Decrypts and authenticates an `aes256gcm:...` payload using [key32].
+  static Future<String> decryptAes256Gcm(String encoded, Uint8List key32) async {
+    if (!encoded.startsWith(_aesPrefix)) {
+      throw const FormatException('Missing aes256gcm prefix');
+    }
+    final raw = base64Decode(encoded.substring(_aesPrefix.length));
+    if (raw.length < 12 + 16) {
+      throw const FormatException('Truncated AES-256-GCM payload');
+    }
+    final nonce = raw.sublist(0, 12);
+    final cipherText = raw.sublist(12, raw.length - 16);
+    final macBytes = raw.sublist(raw.length - 16);
+    final aes = crypto.AesGcm.with256bits();
+    final plainBytes = await aes.decrypt(
+      crypto.SecretBox(cipherText, nonce: nonce, mac: crypto.Mac(macBytes)),
+      secretKey: crypto.SecretKey(key32),
+    );
+    return utf8.decode(plainBytes);
+  }
+
+  Future<Uint8List> _getMasterKey() async {
+    if (_cachedMasterKey != null && _cachedMasterKey!.length == 32) {
+      return _cachedMasterKey!;
+    }
+    if (_customMasterKeyProvider != null) {
+      _cachedMasterKey = await _customMasterKeyProvider();
+      return _cachedMasterKey!;
+    }
+
+    Uint8List? key;
+    if (Platform.isAndroid || Platform.isIOS) {
+      key = await _loadFromNativeMobileKeystore();
+    } else if (Platform.isMacOS) {
+      key = await _loadOrCreateMacOsKeychainKey();
+    } else if (Platform.isLinux) {
+      key = await _loadOrCreateLinuxSecretServiceKey();
+    }
+
+    // Machine-bound HKDF-SHA256 fallback (if OS keyring daemon is unavailable, e.g. headless Linux)
+    key ??= await _loadOrCreateMachineBoundFallbackKey();
+    _cachedMasterKey = key;
+    return key;
+  }
+
+  Future<Uint8List?> _loadFromNativeMobileKeystore() async {
+    try {
+      final b64 = await _channel.invokeMethod<String>('getOrCreateMasterKey');
+      if (b64 != null && b64.isNotEmpty) {
+        final bytes = Uint8List.fromList(base64Decode(b64));
+        if (bytes.length == 32) return bytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Uint8List?> _loadOrCreateMacOsKeychainKey() async {
+    try {
+      final find = await Process.run('/usr/bin/security', [
+        'find-generic-password',
+        '-s',
+        _keychainService,
+        '-a',
+        _keychainAccount,
+        '-w',
+      ]);
+      if (find.exitCode == 0) {
+        final existing = find.stdout.toString().trim();
+        if (existing.isNotEmpty) {
+          final bytes = Uint8List.fromList(base64Decode(existing));
+          if (bytes.length == 32) return bytes;
+        }
+      }
+
+      final fresh = _randomBytes(32);
+      final add = await Process.run('/usr/bin/security', [
+        'add-generic-password',
+        '-U',
+        '-s',
+        _keychainService,
+        '-a',
+        _keychainAccount,
+        '-w',
+        base64Encode(fresh),
+      ]);
+      if (add.exitCode == 0) return fresh;
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Uint8List?> _loadOrCreateLinuxSecretServiceKey() async {
+    try {
+      final lookup = await Process.run('secret-tool', [
+        'lookup',
+        'service',
+        _keychainService,
+        'account',
+        _keychainAccount,
+      ]);
+      if (lookup.exitCode == 0) {
+        final existing = lookup.stdout.toString().trim();
+        if (existing.isNotEmpty) {
+          final bytes = Uint8List.fromList(base64Decode(existing));
+          if (bytes.length == 32) return bytes;
+        }
+      }
+
+      final fresh = _randomBytes(32);
+      final proc = await Process.start('secret-tool', [
+        'store',
+        '--label=Rarounic Vault Master Key',
+        'service',
+        _keychainService,
+        'account',
+        _keychainAccount,
+      ]);
+      proc.stdin.write(base64Encode(fresh));
+      await proc.stdin.close();
+      final exit = await proc.exitCode;
+      if (exit == 0) return fresh;
+    } catch (_) {}
+    return null;
+  }
+
+  /// Derives a 256-bit key via HKDF-SHA256 combining a per-installation 0600 random
+  /// seed with OS machine-identity material (`/etc/machine-id` + user info) so a
+  /// copied `rarounic_vault.json` alone cannot be decrypted on another machine.
+  Future<Uint8List> _loadOrCreateMachineBoundFallbackKey() async {
+    final dir = await _directoryProvider();
+    await dir.create(recursive: true);
+    final seedFile = File(p.join(dir.path, '.rarounic_kdf_seed'));
+    Uint8List seed;
+    if (await seedFile.exists()) {
+      final raw = await seedFile.readAsBytes();
+      seed = raw.length == 32 ? raw : _randomBytes(32);
+    } else {
+      seed = _randomBytes(32);
+      await seedFile.writeAsBytes(seed, flush: true);
+      if (Platform.isLinux || Platform.isMacOS) {
+        try {
+          await Process.run('chmod', ['600', seedFile.path]);
+        } catch (_) {}
+      }
+    }
+
+    String machineId = '';
+    for (final path in const ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
+      try {
+        final f = File(path);
+        if (await f.exists()) {
+          machineId = (await f.readAsString()).trim();
+          if (machineId.isNotEmpty) break;
+        }
+      } catch (_) {}
+    }
+    final user = Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? '';
+    final info = utf8.encode('rarounic-vault-v1|$machineId|$user|${Platform.operatingSystem}');
+
+    final hkdf = crypto.Hkdf(hmac: crypto.Hmac.sha256(), outputLength: 32);
+    final derived = await hkdf.deriveKey(
+      secretKey: crypto.SecretKey(seed),
+      nonce: utf8.encode(_keychainService),
+      info: info,
+    );
+    return Uint8List.fromList(await derived.extractBytes());
+  }
+
+  static Uint8List _randomBytes(int length) {
+    final rng = Random.secure();
+    return Uint8List.fromList(List<int>.generate(length, (_) => rng.nextInt(256)));
   }
 }
 
