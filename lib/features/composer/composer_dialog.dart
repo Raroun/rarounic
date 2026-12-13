@@ -29,14 +29,18 @@ Future<FriendicaStatus?> showComposerDialog(
   String initialText = '',
   PostDraft? draft,
 }) {
-  final isWide = MediaQuery.of(context).size.width >= 760;
+  final size = MediaQuery.sizeOf(context);
+  final isWide = size.width >= 760;
   if (isWide) {
     return showDialog<FriendicaStatus?>(
       context: context,
       builder: (_) => Dialog(
-        insetPadding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 780),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: SizedBox(
+          width: (size.width * 0.86).clamp(760.0, 1100.0),
+          height: (size.height * 0.86).clamp(560.0, 840.0),
           child: ComposerSheet(
             replyTo: replyTo,
             quoteStatus: quoteStatus,
@@ -774,11 +778,11 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           ),
 
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compactHeight = constraints.maxHeight < 260;
+
+              final headerFields = <Widget>[
                 // Native Friendica Post Title (strictly separate from CW!)
                 if (widget.replyTo == null) ...[
                   TextField(
@@ -880,25 +884,25 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   ],
                 ),
                 const SizedBox(height: 8),
+              ];
 
-                // Main Body Editor / Live-Split / Live-Preview
-                _buildEditorOrPreview(context, maxChars),
-
+              final attachmentsAndStatus = <Widget>[
                 if (_scheduledAt != null) ...[
                   const SizedBox(height: 8),
-                  Chip(
-                    avatar: const Icon(Icons.schedule, size: 16),
-                    label: Text(
-                      'Geplant: ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}',
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Chip(
+                      avatar: const Icon(Icons.schedule, size: 16),
+                      label: Text(
+                        'Geplant: ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}',
+                      ),
+                      onDeleted: () => setState(() => _scheduledAt = null),
                     ),
-                    onDeleted: () => setState(() => _scheduledAt = null),
                   ),
                 ],
-
-                // Uploaded Media Chips
                 if (_uploading)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.only(top: 8),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -934,164 +938,283 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                         .toList(),
                   ),
                 ],
+              ];
 
-                const SizedBox(height: 14),
-                // Visibility & Friendica 4-Way ACL Selector (Wrap prevents horizontal overflow on phones)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              if (compactHeight) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ...headerFields,
+                      _buildEditorOrPreview(context, maxChars, expandToFill: false),
+                      ...attachmentsAndStatus,
+                    ],
+                  ),
+                );
+              }
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DropdownButton<String>(
-                      value: _visibility,
-                      items: const [
-                        DropdownMenuItem(value: 'public', child: Text('Öffentlich')),
-                        DropdownMenuItem(value: 'unlisted', child: Text('Ungelistet')),
-                        DropdownMenuItem(value: 'private', child: Text('Privat (Standard-ACL)')),
-                        DropdownMenuItem(value: 'direct', child: Text('Direkt (@Erwähnte)')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _visibility = v);
-                      },
+                    ...headerFields,
+                    Expanded(
+                      child: _buildEditorOrPreview(context, maxChars, expandToFill: true),
                     ),
-                    FilterChip(
-                      avatar: const Icon(Icons.security_rounded, size: 16),
-                      label: const Text('4-Wege-ACL (Kreise/Kontakte)'),
-                      selected: _showAcl,
-                      onSelected: (v) => setState(() => _showAcl = v),
-                    ),
-                    FilterChip(
-                      label: const Text('Sensible Medien'),
-                      selected: _sensitive,
-                      onSelected: (v) => setState(() => _sensitive = v),
-                    ),
+                    ...attachmentsAndStatus,
                   ],
                 ),
+              );
+            },
+          ),
+        ),
 
-                if (_showAcl) ...[
-                  const SizedBox(height: 10),
+        // Sticky Bottom Permissions Bar (ALWAYS visible without scrolling!)
+        const Divider(height: 1),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color ?? cs.surfaceContainerLow,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                     decoration: BoxDecoration(
                       color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: cs.outlineVariant),
+                      border: Border.all(
+                        color: (_allowGids.isNotEmpty ||
+                                _allowCids.isNotEmpty ||
+                                _denyGids.isNotEmpty ||
+                                _denyCids.isNotEmpty ||
+                                _visibility != 'public')
+                            ? cs.primary.withValues(alpha: 0.55)
+                            : cs.outlineVariant,
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.admin_panel_settings_outlined, size: 18),
-                            const SizedBox(width: 6),
-                            const Expanded(
-                              child: Text(
-                                'Granulare Friendica-Zugriffsrechte (Allow / Deny)',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _visibility,
+                        isDense: true,
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'public',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.public_rounded, size: 16),
+                                SizedBox(width: 6),
+                                Text('Öffentlich'),
+                              ],
                             ),
-                            TextButton.icon(
-                              onPressed: _saveAclPreset,
-                              icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                              label: const Text('Als Vorlage'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'unlisted',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.lock_open_rounded, size: 16),
+                                SizedBox(width: 6),
+                                Text('Ungelistet'),
+                              ],
                             ),
-                          ],
-                        ),
-                        if (presets.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            children: presets
-                                .map(
-                                  (p) => ActionChip(
-                                    label: Text(p.name, style: const TextStyle(fontSize: 11.5)),
-                                    onPressed: () => setState(() {
-                                      _allowGids
-                                        ..clear()
-                                        ..addAll(p.allowGids);
-                                      _allowCids
-                                        ..clear()
-                                        ..addAll(p.allowCids);
-                                      _denyGids
-                                        ..clear()
-                                        ..addAll(p.denyGids);
-                                      _denyCids
-                                        ..clear()
-                                        ..addAll(p.denyCids);
-                                    }),
-                                  ),
-                                )
-                                .toList(),
+                          ),
+                          DropdownMenuItem(
+                            value: 'private',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.group_rounded, size: 16),
+                                SizedBox(width: 6),
+                                Text('Privat (Standard-ACL)'),
+                              ],
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'direct',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.mail_outline_rounded, size: 16),
+                                SizedBox(width: 6),
+                                Text('Direkt (@Erwähnte)'),
+                              ],
+                            ),
                           ),
                         ],
-                        const SizedBox(height: 8),
-                        circlesAsync.when(
-                          loading: () => const LinearProgressIndicator(),
-                          error: (e, _) => Text('Kreise nicht ladbar: $e'),
-                          data: (circles) => Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        onChanged: (v) {
+                          if (v != null) setState(() => _visibility = v);
+                        },
+                      ),
+                    ),
+                  ),
+                  FilterChip(
+                    avatar: const Icon(Icons.security_rounded, size: 16),
+                    label: Text(
+                      (_allowGids.isNotEmpty ||
+                              _allowCids.isNotEmpty ||
+                              _denyGids.isNotEmpty ||
+                              _denyCids.isNotEmpty)
+                          ? '4-Wege-ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})'
+                          : '4-Wege-ACL (Kreise/Kontakte)',
+                    ),
+                    selected: _showAcl ||
+                        _allowGids.isNotEmpty ||
+                        _allowCids.isNotEmpty ||
+                        _denyGids.isNotEmpty ||
+                        _denyCids.isNotEmpty,
+                    onSelected: (_) => setState(() => _showAcl = !_showAcl),
+                  ),
+                  FilterChip(
+                    avatar: const Icon(Icons.visibility_off_outlined, size: 16),
+                    label: const Text('Sensible Medien'),
+                    selected: _sensitive,
+                    onSelected: (v) => setState(() => _sensitive = v),
+                  ),
+                ],
+              ),
+
+              if (_showAcl) ...[
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: (MediaQuery.sizeOf(context).height * 0.28).clamp(140.0, 240.0),
+                  ),
+                  child: SingleChildScrollView(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: cs.outlineVariant),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              const Text('Sichtbar für Kreise (Erlauben):',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: circles
-                                    .map(
-                                      (c) => FilterChip(
-                                        label: Text('${c.name} (${c.members.length})',
-                                            style: const TextStyle(fontSize: 12)),
-                                        selected: _allowGids.contains(c.gid),
-                                        visualDensity: VisualDensity.compact,
-                                        onSelected: (sel) => setState(() {
-                                          if (sel) {
-                                            _allowGids.add(c.gid);
-                                            _denyGids.remove(c.gid);
-                                          } else {
-                                            _allowGids.remove(c.gid);
-                                          }
-                                        }),
-                                      ),
-                                    )
-                                    .toList(),
+                              const Icon(Icons.admin_panel_settings_outlined, size: 18),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'Granulare Friendica-Zugriffsrechte (Allow / Deny)',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
                               ),
-                              const SizedBox(height: 8),
-                              const Text('Ausgeschlossene Kreise (Verweigern):',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: circles
-                                    .map(
-                                      (c) => FilterChip(
-                                        label: Text('${c.name} (${c.members.length})',
-                                            style: const TextStyle(fontSize: 12)),
-                                        selected: _denyGids.contains(c.gid),
-                                        selectedColor: cs.errorContainer,
-                                        visualDensity: VisualDensity.compact,
-                                        onSelected: (sel) => setState(() {
-                                          if (sel) {
-                                            _denyGids.add(c.gid);
-                                            _allowGids.remove(c.gid);
-                                          } else {
-                                            _denyGids.remove(c.gid);
-                                          }
-                                        }),
-                                      ),
-                                    )
-                                    .toList(),
+                              TextButton.icon(
+                                onPressed: _saveAclPreset,
+                                icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                                label: const Text('Als Vorlage'),
                               ),
                             ],
                           ),
-                        ),
-                      ],
+                          if (presets.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              children: presets
+                                  .map(
+                                    (p) => ActionChip(
+                                      label: Text(p.name, style: const TextStyle(fontSize: 11.5)),
+                                      onPressed: () => setState(() {
+                                        _allowGids
+                                          ..clear()
+                                          ..addAll(p.allowGids);
+                                        _allowCids
+                                          ..clear()
+                                          ..addAll(p.allowCids);
+                                        _denyGids
+                                          ..clear()
+                                          ..addAll(p.denyGids);
+                                        _denyCids
+                                          ..clear()
+                                          ..addAll(p.denyCids);
+                                      }),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          circlesAsync.when(
+                            loading: () => const LinearProgressIndicator(),
+                            error: (e, _) => Text('Kreise nicht ladbar: $e'),
+                            data: (circles) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Sichtbar für Kreise (Erlauben):',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: circles
+                                      .map(
+                                        (c) => FilterChip(
+                                          label: Text('${c.name} (${c.members.length})',
+                                              style: const TextStyle(fontSize: 12)),
+                                          selected: _allowGids.contains(c.gid),
+                                          visualDensity: VisualDensity.compact,
+                                          onSelected: (sel) => setState(() {
+                                            if (sel) {
+                                              _allowGids.add(c.gid);
+                                              _denyGids.remove(c.gid);
+                                            } else {
+                                              _allowGids.remove(c.gid);
+                                            }
+                                          }),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                                const SizedBox(height: 8),
+                                const Text('Ausgeschlossene Kreise (Verweigern):',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: circles
+                                      .map(
+                                        (c) => FilterChip(
+                                          label: Text('${c.name} (${c.members.length})',
+                                              style: const TextStyle(fontSize: 12)),
+                                          selected: _denyGids.contains(c.gid),
+                                          selectedColor: cs.errorContainer,
+                                          visualDensity: VisualDensity.compact,
+                                          onSelected: (sel) => setState(() {
+                                            if (sel) {
+                                              _denyGids.add(c.gid);
+                                              _allowGids.remove(c.gid);
+                                            } else {
+                                              _denyGids.remove(c.gid);
+                                            }
+                                          }),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ],
@@ -1147,15 +1270,17 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     );
   }
 
-  Widget _buildEditorOrPreview(BuildContext context, int maxChars) {
+  Widget _buildEditorOrPreview(
+    BuildContext context,
+    int maxChars, {
+    required bool expandToFill,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
     final canSplit = size.width >= 860;
     final effectiveMode =
         (!canSplit && _viewMode == _ComposerViewMode.split) ? _ComposerViewMode.preview : _viewMode;
-    final paneHeight = size.width >= 760
-        ? (size.height * 0.46).clamp(320.0, 560.0)
-        : (size.height * 0.34).clamp(210.0, 340.0);
+    final fallbackHeight = (size.height * 0.34).clamp(180.0, 320.0);
 
     final editor = TextField(
       controller: _bodyCtrl,
@@ -1194,10 +1319,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: paneHeight,
-              child: mainArea,
-            ),
+            if (expandToFill)
+              Expanded(child: mainArea)
+            else
+              SizedBox(height: fallbackHeight, child: mainArea),
             const SizedBox(height: 6),
             Text(
               '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
