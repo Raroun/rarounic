@@ -91,8 +91,12 @@ class _StatusCardState extends State<StatusCard> {
     final hasTitle = s.effectiveTitle.isNotEmpty;
 
     final isReply = s.inReplyToId != null && s.inReplyToId!.isNotEmpty;
+    final hasAnyActivity = s.repliesCount > 0 ||
+        s.favouritesCount > 0 ||
+        s.reblogsCount > 0 ||
+        (ext?.dislikesCount ?? 0) > 0;
     final commentedAfterCreated = !isReply &&
-        s.repliesCount > 0 &&
+        hasAnyActivity &&
         ext?.commentedAt != null &&
         ext!.commentedAt!.toUtc().difference(s.createdAt.toUtc()).inMinutes >= 2;
     final platformColor = RarounicTheme.platformColor(ext?.platform ?? ext?.network);
@@ -268,8 +272,8 @@ class _StatusCardState extends State<StatusCard> {
                                   const SizedBox(width: 6),
                                   Tooltip(
                                     message: context.tr(
-                                      'Letzter Kommentar in diesem Thread: ${DateFormat('dd.MM.yyyy HH:mm').format(ext.commentedAt!.toLocal())}',
-                                      'Latest comment in this thread: ${DateFormat('yyyy-MM-dd HH:mm').format(ext.commentedAt!.toLocal())}',
+                                      'Letzte Aktivität in diesem Thread (Kommentar, Like, Teilen): ${DateFormat('dd.MM.yyyy HH:mm').format(ext.commentedAt!.toLocal())}',
+                                      'Last activity in this thread (comment, like, share): ${DateFormat('yyyy-MM-dd HH:mm').format(ext.commentedAt!.toLocal())}',
                                     ),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
@@ -284,15 +288,15 @@ class _StatusCardState extends State<StatusCard> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(
-                                            Icons.chat_bubble_outline_rounded,
+                                            Icons.update_rounded,
                                             size: 11,
                                             color: cs.primary,
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
                                             context.tr(
-                                              'Kommentar ${_relativeTime(context, ext.commentedAt!)}',
-                                              'Comment ${_relativeTime(context, ext.commentedAt!)}',
+                                              'Letzte Aktivität ${_relativeTime(context, ext.commentedAt!)}',
+                                              'Last activity ${_relativeTime(context, ext.commentedAt!)}',
                                             ),
                                             style: TextStyle(
                                               fontSize: 10,
