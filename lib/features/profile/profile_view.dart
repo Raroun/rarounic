@@ -205,16 +205,35 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
       plainBio = (profiles.first as Map)['description']?.toString() ?? '';
     }
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => _EditProfileDialog(
-        account: acc,
-        initialBio: plainBio,
-        onSaved: (updated) {
-          if (mounted) setState(() => _account = updated);
-        },
-      ),
-    );
+    final isWide = MediaQuery.sizeOf(context).width >= 760;
+    final bool? saved;
+    if (isWide) {
+      saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => _EditProfileDialog(
+          account: acc,
+          initialBio: plainBio,
+          isFullscreen: false,
+          onSaved: (updated) {
+            if (mounted) setState(() => _account = updated);
+          },
+        ),
+      );
+    } else {
+      saved = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (ctx) => _EditProfileDialog(
+            account: acc,
+            initialBio: plainBio,
+            isFullscreen: true,
+            onSaved: (updated) {
+              if (mounted) setState(() => _account = updated);
+            },
+          ),
+        ),
+      );
+    }
     if (saved == true) _load();
   }
 
@@ -229,6 +248,7 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
     }
     final acc = _account;
     if (acc == null) return const SizedBox.shrink();
+    final isWide = MediaQuery.sizeOf(context).width >= 720;
 
     return Column(
       children: [
@@ -242,7 +262,7 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                 children: [
                   // Header Banner
                   SizedBox(
-                    height: 150,
+                    height: isWide ? 150 : 104,
                     width: double.infinity,
                     child: acc.header.isNotEmpty
                         ? CachedNetworkImage(
@@ -266,32 +286,43 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                   ),
                   // Change Header Button
                   Positioned(
-                    right: 14,
-                    top: 12,
+                    right: isWide ? 14 : 10,
+                    top: isWide ? 12 : 8,
                     child: FilledButton.tonalIcon(
+                      style: isWide
+                          ? null
+                          : FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            ),
                       onPressed: _saving ? null : _changeHeader,
-                      icon: const Icon(Icons.photo_camera_outlined, size: 16),
-                      label: const Text('Titelbild ändern'),
+                      icon: const Icon(Icons.photo_camera_outlined, size: 15),
+                      label: Text(
+                        isWide ? 'Titelbild ändern' : 'Titelbild',
+                        style: TextStyle(fontSize: isWide ? 13 : 12),
+                      ),
                     ),
                   ),
                   // Avatar with Camera Overlay
                   Positioned(
-                    left: 24,
-                    bottom: -42,
+                    left: isWide ? 24 : 16,
+                    bottom: isWide ? -42 : -32,
                     child: Stack(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(4),
+                          padding: const EdgeInsets.all(3.5),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: Theme.of(context).cardTheme.color,
                           ),
                           child: CircleAvatar(
-                            radius: 44,
+                            radius: isWide ? 44 : 34,
                             backgroundImage: acc.avatar.isNotEmpty
                                 ? CachedNetworkImageProvider(acc.avatar)
                                 : null,
-                            child: acc.avatar.isEmpty ? const Icon(Icons.person, size: 40) : null,
+                            child: acc.avatar.isEmpty
+                                ? Icon(Icons.person, size: isWide ? 40 : 30)
+                                : null,
                           ),
                         ),
                         Positioned(
@@ -306,10 +337,13 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                               child: InkWell(
                                 customBorder: const CircleBorder(),
                                 onTap: _saving ? null : _changeAvatar,
-                                child: const Padding(
-                                  padding: EdgeInsets.all(7),
-                                  child: Icon(Icons.camera_alt_rounded,
-                                      size: 16, color: Colors.white),
+                                child: Padding(
+                                  padding: EdgeInsets.all(isWide ? 7 : 5.5),
+                                  child: Icon(
+                                    Icons.camera_alt_rounded,
+                                    size: isWide ? 16 : 14,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
                             ),
@@ -321,57 +355,132 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                 ],
               ),
 
-              // Profile Identity & Actions Row
-              Padding(
-                padding: const EdgeInsets.fromLTRB(132, 12, 20, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              // Profile Identity & Actions (adaptive Desktop row vs Mobile stack)
+              if (isWide)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(132, 12, 20, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              acc.effectiveName,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '@${acc.acct} • ${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
-                          Text(
-                            acc.effectiveName,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w800),
+                          OutlinedButton.icon(
+                            onPressed: _saving ? null : _changeAvatar,
+                            icon: const Icon(Icons.account_circle_outlined, size: 17),
+                            label: const Text('Profilbild ändern'),
                           ),
-                          Text(
-                            '@${acc.acct} • ${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: cs.onSurfaceVariant),
+                          FilledButton.icon(
+                            onPressed: _saving ? null : _editProfileDialog,
+                            icon: const Icon(Icons.edit_outlined, size: 17),
+                            label: const Text('Profil bearbeiten'),
                           ),
                         ],
                       ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: _saving ? null : _changeAvatar,
-                          icon: const Icon(Icons.account_circle_outlined, size: 17),
-                          label: const Text('Profilbild ändern'),
-                        ),
-                        FilledButton.icon(
-                          onPressed: _saving ? null : _editProfileDialog,
-                          icon: const Icon(Icons.edit_outlined, size: 17),
-                          label: const Text('Profil bearbeiten'),
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 40, 16, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        acc.effectiveName,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '@${acc.acct}',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelSmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              ),
+                              onPressed: _saving ? null : _changeAvatar,
+                              icon: const Icon(Icons.account_circle_outlined, size: 16),
+                              label: const Text('Profilbild', overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              ),
+                              onPressed: _saving ? null : _editProfileDialog,
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              label: const Text('Bearbeiten', overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               if (_saving) const LinearProgressIndicator(minHeight: 2),
               TabBar(
                 controller: _tabs,
-                tabs: const [
-                  Tab(icon: Icon(Icons.article_outlined), text: 'Meine Beiträge'),
-                  Tab(icon: Icon(Icons.photo_library_outlined), text: 'Fotos & Alben'),
-                  Tab(icon: Icon(Icons.info_outline_rounded), text: 'Profil-Details'),
+                tabs: [
+                  Tab(
+                    icon: const Icon(Icons.article_outlined, size: 20),
+                    text: isWide ? 'Meine Beiträge' : 'Beiträge',
+                  ),
+                  Tab(
+                    icon: const Icon(Icons.photo_library_outlined, size: 20),
+                    text: isWide ? 'Fotos & Alben' : 'Fotos',
+                  ),
+                  Tab(
+                    icon: const Icon(Icons.info_outline_rounded, size: 20),
+                    text: isWide ? 'Profil-Details' : 'Details',
+                  ),
                 ],
               ),
             ],
@@ -472,11 +581,13 @@ class _EditProfileDialog extends ConsumerStatefulWidget {
     required this.account,
     required this.initialBio,
     required this.onSaved,
+    this.isFullscreen = false,
   });
 
   final FriendicaAccount account;
   final String initialBio;
   final ValueChanged<FriendicaAccount> onSaved;
+  final bool isFullscreen;
 
   @override
   ConsumerState<_EditProfileDialog> createState() => _EditProfileDialogState();
@@ -718,7 +829,9 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
         labelText: 'Über mich (Bio / BBCode & Markdown)',
-        hintText: 'Erzähle etwas über dich… Bilder kannst du per Strg+V oder Drag & Drop einfügen.',
+        hintText: isMobilePlatform
+            ? 'Erzähle etwas über dich…'
+            : 'Erzähle etwas über dich… Bilder kannst du per Strg+V oder Drag & Drop einfügen.',
         alignLabelWithHint: true,
         border: const OutlineInputBorder(),
         contentPadding: const EdgeInsets.all(14),
@@ -752,16 +865,299 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
       ),
     );
 
-    return Dialog(
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isWide ? 36 : 10,
-        vertical: isWide ? 24 : 12,
+    final editorBody = Expanded(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final tightHeight = constraints.maxHeight < 320;
+          final fieldsAndToolbar = <Widget>[
+            // Display name + privacy toggles in one compact adaptive row
+            if (isWide)
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Anzeigename',
+                        prefixIcon: Icon(Icons.badge_outlined, size: 19),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilterChip(
+                    avatar: Icon(
+                      _locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                      size: 16,
+                    ),
+                    label: const Text('Anfragen manuell bestätigen'),
+                    selected: _locked,
+                    onSelected: (v) => setState(() => _locked = v),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    avatar: const Icon(Icons.travel_explore_rounded, size: 16),
+                    label: const Text('Im Verzeichnis auffindbar'),
+                    selected: _discoverable,
+                    onSelected: (v) => setState(() => _discoverable = v),
+                  ),
+                ],
+              )
+            else ...[
+              TextField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Anzeigename',
+                  prefixIcon: Icon(Icons.badge_outlined, size: 19),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Anfragen bestätigen', style: TextStyle(fontSize: 12)),
+                    selected: _locked,
+                    onSelected: (v) => setState(() => _locked = v),
+                  ),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Verzeichnis', style: TextStyle(fontSize: 12)),
+                    selected: _discoverable,
+                    onSelected: (v) => setState(() => _discoverable = v),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+
+            // BBCode Formatting + Image + Preview Toolbar
+            Wrap(
+              spacing: 2,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Fett ([b])',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _wrapSelection('[b]', '[/b]'),
+                  icon: const Icon(Icons.format_bold, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Kursiv ([i])',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _wrapSelection('[i]', '[/i]'),
+                  icon: const Icon(Icons.format_italic, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Unterstrichen ([u])',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _wrapSelection('[u]', '[/u]'),
+                  icon: const Icon(Icons.format_underlined, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Link ([url=...])',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _wrapSelection('[url=https://]', '[/url]', placeholder: 'Link'),
+                  icon: const Icon(Icons.link_rounded, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Zitat ([quote])',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _wrapSelection('[quote]', '[/quote]'),
+                  icon: const Icon(Icons.format_quote_rounded, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Spoiler ([spoiler=...])',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _wrapSelection('[spoiler=Mehr]', '[/spoiler]'),
+                  icon: const Icon(Icons.visibility_off_outlined, size: 19),
+                ),
+                const SizedBox(width: 4),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
+                  onPressed: _uploading ? null : _pickAndInsertImages,
+                  icon: const Icon(Icons.image_outlined, size: 16),
+                  label: const Text('Bild', style: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(width: 4),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
+                  onPressed: _uploading ? null : () => _pasteImageFromClipboard(),
+                  icon: const Icon(Icons.content_paste_go_rounded, size: 16),
+                  label: Text(
+                    isMobilePlatform ? 'Einfügen' : 'Strg+V',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                SegmentedButton<_ProfileEditMode>(
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  segments: [
+                    const ButtonSegment(
+                      value: _ProfileEditMode.write,
+                      icon: Icon(Icons.edit_outlined, size: 15),
+                      label: Text('Schreiben', style: TextStyle(fontSize: 12)),
+                    ),
+                    if (canSplit)
+                      const ButtonSegment(
+                        value: _ProfileEditMode.split,
+                        icon: Icon(Icons.vertical_split_rounded, size: 15),
+                        label: Text('Split', style: TextStyle(fontSize: 12)),
+                      ),
+                    const ButtonSegment(
+                      value: _ProfileEditMode.preview,
+                      icon: Icon(Icons.visibility_outlined, size: 15),
+                      label: Text('Vorschau', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                  selected: {effectiveMode},
+                  onSelectionChanged: (s) => setState(() => _viewMode = s.first),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ];
+
+          final Widget mainEditorArea = switch (effectiveMode) {
+            _ProfileEditMode.write => editor,
+            _ProfileEditMode.preview => preview,
+            _ProfileEditMode.split => Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: editor),
+                  const SizedBox(width: 12),
+                  Expanded(child: preview),
+                ],
+              ),
+          };
+
+          if (tightHeight) {
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(isWide ? 18 : 14, 12, isWide ? 18 : 14, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...fieldsAndToolbar,
+                  SizedBox(height: 240, child: mainEditorArea),
+                ],
+              ),
+            );
+          }
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(isWide ? 18 : 14, 12, isWide ? 18 : 14, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...fieldsAndToolbar,
+                Expanded(child: mainEditorArea),
+              ],
+            ),
+          );
+        },
       ),
+    );
+
+    final statusBanners = <Widget>[
+      if (_uploading)
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const LinearProgressIndicator(),
+            if (_uploadStatus != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Text(
+                  _uploadStatus!,
+                  style: TextStyle(fontSize: 12, color: cs.primary),
+                ),
+              ),
+          ],
+        ),
+      if (_error != null)
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          color: cs.errorContainer,
+          child: Text(_error!, style: TextStyle(color: cs.onErrorContainer, fontSize: 12.5)),
+        ),
+    ];
+
+    if (widget.isFullscreen) {
+      return Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'Abbrechen',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: _saving ? null : () => Navigator.pop(context, false),
+          ),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Profil bearbeiten',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              Text(
+                '${_bioCtrl.text.length} Zeichen',
+                style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+                onPressed: (_saving || _uploading) ? null : _save,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_rounded, size: 17),
+                label: const Text('Speichern'),
+              ),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              ...statusBanners,
+              editorBody,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: SizedBox(
-        width: isWide ? (size.width * 0.82).clamp(760, 1080) : size.width,
-        height: isWide ? (size.height * 0.86).clamp(560, 860) : size.height * 0.92,
+        width: (size.width * 0.82).clamp(760, 1080),
+        height: (size.height * 0.86).clamp(560, 860),
         child: FileDropZone(
           enabled: !_uploading && !_saving,
           overlayText: 'Bilder hier ablegen zum Einfügen ins Profil',
@@ -771,7 +1167,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
           ),
           child: Column(
             children: [
-              // Top Header
+              // Desktop Top Header
               Container(
                 padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
                 decoration: BoxDecoration(
@@ -796,7 +1192,9 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                           Text(
-                            '${_bioCtrl.text.length} Zeichen • Bilder per Strg+V oder Drag & Drop',
+                            isMobilePlatform
+                                ? '${_bioCtrl.text.length} Zeichen'
+                                : '${_bioCtrl.text.length} Zeichen • Bilder per Strg+V oder Drag & Drop',
                             style: Theme.of(context)
                                 .textTheme
                                 .labelSmall
@@ -824,216 +1222,8 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                   ],
                 ),
               ),
-
-              if (_uploading)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const LinearProgressIndicator(),
-                    if (_uploadStatus != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                        child: Text(
-                          _uploadStatus!,
-                          style: TextStyle(fontSize: 12, color: cs.primary),
-                        ),
-                      ),
-                  ],
-                ),
-
-              if (_error != null)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                  color: cs.errorContainer,
-                  child: Text(_error!, style: TextStyle(color: cs.onErrorContainer, fontSize: 12.5)),
-                ),
-
-              // Body
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Display name + privacy toggles in one compact adaptive row
-                      if (isWide)
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: TextField(
-                                controller: _nameCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Anzeigename',
-                                  prefixIcon: Icon(Icons.badge_outlined, size: 19),
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            FilterChip(
-                              avatar: Icon(
-                                _locked ? Icons.lock_rounded : Icons.lock_open_rounded,
-                                size: 16,
-                              ),
-                              label: const Text('Anfragen manuell bestätigen'),
-                              selected: _locked,
-                              onSelected: (v) => setState(() => _locked = v),
-                            ),
-                            const SizedBox(width: 8),
-                            FilterChip(
-                              avatar: const Icon(Icons.travel_explore_rounded, size: 16),
-                              label: const Text('Im Verzeichnis auffindbar'),
-                              selected: _discoverable,
-                              onSelected: (v) => setState(() => _discoverable = v),
-                            ),
-                          ],
-                        )
-                      else ...[
-                        TextField(
-                          controller: _nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Anzeigename',
-                            prefixIcon: Icon(Icons.badge_outlined, size: 19),
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            FilterChip(
-                              visualDensity: VisualDensity.compact,
-                              label: const Text('Anfragen bestätigen', style: TextStyle(fontSize: 12)),
-                              selected: _locked,
-                              onSelected: (v) => setState(() => _locked = v),
-                            ),
-                            FilterChip(
-                              visualDensity: VisualDensity.compact,
-                              label: const Text('Verzeichnis', style: TextStyle(fontSize: 12)),
-                              selected: _discoverable,
-                              onSelected: (v) => setState(() => _discoverable = v),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-
-                      // BBCode Formatting + Image + Preview Toolbar
-                      Wrap(
-                        spacing: 2,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: 'Fett ([b])',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _wrapSelection('[b]', '[/b]'),
-                            icon: const Icon(Icons.format_bold, size: 19),
-                          ),
-                          IconButton(
-                            tooltip: 'Kursiv ([i])',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _wrapSelection('[i]', '[/i]'),
-                            icon: const Icon(Icons.format_italic, size: 19),
-                          ),
-                          IconButton(
-                            tooltip: 'Unterstrichen ([u])',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _wrapSelection('[u]', '[/u]'),
-                            icon: const Icon(Icons.format_underlined, size: 19),
-                          ),
-                          IconButton(
-                            tooltip: 'Link ([url=...])',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _wrapSelection('[url=https://]', '[/url]', placeholder: 'Link'),
-                            icon: const Icon(Icons.link_rounded, size: 19),
-                          ),
-                          IconButton(
-                            tooltip: 'Zitat ([quote])',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _wrapSelection('[quote]', '[/quote]'),
-                            icon: const Icon(Icons.format_quote_rounded, size: 19),
-                          ),
-                          IconButton(
-                            tooltip: 'Spoiler ([spoiler=...])',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _wrapSelection('[spoiler=Mehr]', '[/spoiler]'),
-                            icon: const Icon(Icons.visibility_off_outlined, size: 19),
-                          ),
-                          const SizedBox(width: 6),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            ),
-                            onPressed: _uploading ? null : _pickAndInsertImages,
-                            icon: const Icon(Icons.image_outlined, size: 16),
-                            label: const Text('Bild', style: TextStyle(fontSize: 12)),
-                          ),
-                          const SizedBox(width: 4),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            ),
-                            onPressed: _uploading ? null : () => _pasteImageFromClipboard(),
-                            icon: const Icon(Icons.content_paste_go_rounded, size: 16),
-                            label: const Text('Strg+V', style: TextStyle(fontSize: 12)),
-                          ),
-                          const SizedBox(width: 10),
-                          SegmentedButton<_ProfileEditMode>(
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            segments: [
-                              const ButtonSegment(
-                                value: _ProfileEditMode.write,
-                                icon: Icon(Icons.edit_outlined, size: 15),
-                                label: Text('Schreiben', style: TextStyle(fontSize: 12)),
-                              ),
-                              if (canSplit)
-                                const ButtonSegment(
-                                  value: _ProfileEditMode.split,
-                                  icon: Icon(Icons.vertical_split_rounded, size: 15),
-                                  label: Text('Split', style: TextStyle(fontSize: 12)),
-                                ),
-                              const ButtonSegment(
-                                value: _ProfileEditMode.preview,
-                                icon: Icon(Icons.visibility_outlined, size: 15),
-                                label: Text('Vorschau', style: TextStyle(fontSize: 12)),
-                              ),
-                            ],
-                            selected: {effectiveMode},
-                            onSelectionChanged: (s) => setState(() => _viewMode = s.first),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Spacious Expanding Editor / Split / Live Preview
-                      Expanded(
-                        child: switch (effectiveMode) {
-                          _ProfileEditMode.write => editor,
-                          _ProfileEditMode.preview => preview,
-                          _ProfileEditMode.split => Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(child: editor),
-                                const SizedBox(width: 12),
-                                Expanded(child: preview),
-                              ],
-                            ),
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              ...statusBanners,
+              editorBody,
             ],
           ),
         ),

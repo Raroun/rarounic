@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
+
+/// Returns `true` on touch-first mobile platforms (Android / iOS) where
+/// desktop hints like `Strg+V`, `Drag & Drop`, or `Strg+K` should not appear.
+bool get isMobilePlatform => Platform.isAndroid || Platform.isIOS;
 
 /// Semantic width classes for modal input dialogs across Desktop and Mobile.
 ///

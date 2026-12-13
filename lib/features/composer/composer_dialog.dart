@@ -902,7 +902,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                     ),
                     _FmtBtn(
                       icon: Icons.content_paste_go_rounded,
-                      tip: 'Bild aus Zwischenablage einfügen (Strg+V)',
+                      tip: isMobilePlatform
+                          ? 'Bild aus Zwischenablage einfügen'
+                          : 'Bild aus Zwischenablage einfügen (Strg+V)',
                       onTap: _uploading ? () {} : () => _pasteImageFromClipboard(),
                     ),
                     _FmtBtn(
@@ -1363,7 +1365,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               SizedBox(height: fallbackHeight, child: mainArea),
             const SizedBox(height: 6),
             Text(
-              '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
+              isMobilePlatform
+                  ? '${_bodyCtrl.text.length} / $maxChars Zeichen'
+                  : '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],

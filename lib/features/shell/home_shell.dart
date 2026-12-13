@@ -189,14 +189,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         title: 'Neuer Beitrag',
         subtitle: 'Composer mit Titel, BBCode, 4-Wege-ACL & Medien öffnen',
         icon: Icons.edit_rounded,
-        badge: 'Strg+N',
+        badge: isMobilePlatform ? null : 'Strg+N',
         onRun: _openComposer,
       ),
       PaletteAction(
         title: 'XMPP Chat ein-/ausblenden',
         subtitle: 'Direktes Chat-Seitenpanel öffnen oder schließen',
         icon: Icons.chat_rounded,
-        badge: 'Strg+M',
+        badge: isMobilePlatform ? null : 'Strg+M',
         onRun: () => ref.read(xmppProvider.notifier).togglePanel(),
       ),
       if (isDesktop)
@@ -204,7 +204,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           title: 'Multi-Spalten Deck-Modus umschalten',
           subtitle: 'Mehrere Friendica-Streams nebeneinander anzeigen',
           icon: Icons.view_column_rounded,
-          badge: 'Strg+D',
+          badge: isMobilePlatform ? null : 'Strg+D',
           onRun: () {
             ref.read(deckModeProvider.notifier).toggle();
             setState(() => _section = _Section.timeline);
@@ -256,7 +256,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         title: 'Einstellungen (Server, Addons & App)',
         subtitle: 'Alle Friendica-Einstellungen (WebView), 2FA, Addons, Blockliste & Design',
         icon: Icons.tune_rounded,
-        badge: 'Strg+,',
+        badge: isMobilePlatform ? null : 'Strg+,',
         onRun: () => setState(() => _section = _Section.settings),
       ),
       for (final l in lists)
@@ -968,7 +968,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ),
               const SizedBox(width: 6),
               Tooltip(
-                message: 'Spotlight Schnellstart (Strg+K)',
+                message: isMobilePlatform
+                    ? 'Schnellsuche & Aktionen'
+                    : 'Spotlight Schnellstart (Strg+K)',
                 child: Material(
                   color: RarounicTheme.sidebarSurface,
                   borderRadius: BorderRadius.circular(11),
@@ -1123,7 +1125,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               Tooltip(
                 message: _editingSidebar
                     ? 'Sortiermodus beenden'
-                    : 'Menü sortieren (Drag & Drop / ↑↓)',
+                    : (isMobilePlatform
+                        ? 'Menü sortieren (↑↓ / Ziehen)'
+                        : 'Menü sortieren (Drag & Drop / ↑↓)'),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () => setState(() => _editingSidebar = !_editingSidebar),

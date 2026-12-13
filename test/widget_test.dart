@@ -690,4 +690,62 @@ void main() {
     expect(partial.groupOrder.length, SidebarLayoutConfig.defaultGroupOrder.length);
     expect(partial.itemsFor('streams'), ['federated', 'home', 'local', 'deck']);
   });
+
+  test('StatusCard.shouldShowDeliveryTracker hides stale 169/170 federation bars', () {
+    final now = DateTime.utc(2026, 12, 13, 15, 0);
+    FriendicaStatus makePost({
+      required DateTime createdAt,
+      required int total,
+      required int done,
+    }) =>
+        FriendicaStatus.fromJson({
+          'id': '1',
+          'created_at': createdAt.toIso8601String(),
+          'content': '<p>Hallo</p>',
+          'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun', 'display_name': 'Raroun'},
+          'friendica': {
+            'delivery_data': {
+              'delivery_queue_count': total,
+              'delivery_queue_done': done,
+              'delivery_queue_failed': 0,
+            },
+          },
+        });
+
+    // Fresh post (5 min old) at 169/170 -> still show
+    expect(
+      StatusCard.shouldShowDeliveryTracker(
+        makePost(createdAt: now.subtract(const Duration(minutes: 5)), total: 170, done: 169),
+        now: now,
+      ),
+      isTrue,
+    );
+
+    // Stuck at 169/170 after 35 min -> auto-hide!
+    expect(
+      StatusCard.shouldShowDeliveryTracker(
+        makePost(createdAt: now.subtract(const Duration(minutes: 35)), total: 170, done: 169),
+        now: now,
+      ),
+      isFalse,
+    );
+
+    // Still genuinely federating (50/170) after 45 min -> still show
+    expect(
+      StatusCard.shouldShowDeliveryTracker(
+        makePost(createdAt: now.subtract(const Duration(minutes: 45)), total: 170, done: 50),
+        now: now,
+      ),
+      isTrue,
+    );
+
+    // Older than 2 hours -> always hide regardless of progress
+    expect(
+      StatusCard.shouldShowDeliveryTracker(
+        makePost(createdAt: now.subtract(const Duration(hours: 2, minutes: 5)), total: 170, done: 50),
+        now: now,
+      ),
+      isFalse,
+    );
+  });
 }

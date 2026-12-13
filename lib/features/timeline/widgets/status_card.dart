@@ -50,6 +50,22 @@ class StatusCard extends StatefulWidget {
   final VoidCallback? onToggleMute;
   final VoidCallback? onShowReactions;
 
+  /// Determines whether the live federation delivery progress bar should be
+  /// shown for [status].
+  ///
+  /// Hides automatically once complete, after 30 minutes when >= 90% of target
+  /// servers have already been reached (avoiding eternal `169/170` bars caused
+  /// by a single offline remote server), and always after 2 hours.
+  static bool shouldShowDeliveryTracker(FriendicaStatus status, {DateTime? now}) {
+    final data = status.friendica?.deliveryData;
+    if (data == null || data.queueCount <= 0 || data.isComplete) return false;
+    final referenceTime = status.editedAt ?? status.createdAt;
+    final age = (now ?? DateTime.now()).difference(referenceTime);
+    if (age >= const Duration(hours: 2)) return false;
+    if (age >= const Duration(minutes: 30) && data.progress >= 0.90) return false;
+    return true;
+  }
+
   /// Filters out image/gif attachments already rendered inline inside `s.richHtml`.
   static List<MediaAttachment> filterNonInlineAttachments(FriendicaStatus s) =>
       _StatusCardState.filterNonInlineAttachments(s);
@@ -444,12 +460,11 @@ class _StatusCardState extends State<StatusCard> {
               ],
 
               // Own Post Live Federation Delivery Tracker (`friendica.delivery_data`)
-              // Only show while federation is still in progress; hide once completed.
-              if (ext?.deliveryData != null &&
-                  ext!.deliveryData!.queueCount > 0 &&
-                  !ext.deliveryData!.isComplete) ...[
+              // Only show while federation is actively in progress; auto-hide once
+              // complete or stale (e.g. stuck on 169/170 due to an offline server).
+              if (StatusCard.shouldShowDeliveryTracker(s)) ...[
                 const SizedBox(height: 10),
-                _DeliveryTracker(data: ext.deliveryData!),
+                _DeliveryTracker(data: ext!.deliveryData!),
               ],
 
               const SizedBox(height: 8),

@@ -85,7 +85,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_chatScrollCtrl.hasClients) return;
-      _chatScrollCtrl.jumpTo(_chatScrollCtrl.position.maxScrollExtent);
+      // Chat ListView uses `reverse: true`, so 0.0 is always the newest message at the bottom.
+      _chatScrollCtrl.jumpTo(0.0);
     });
   }
 
@@ -641,7 +642,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   ),
                 ],
                 IconButton(
-                  tooltip: 'Chat ausblenden (Strg+M)',
+                  tooltip: isMobilePlatform ? 'Chat schließen' : 'Chat ausblenden (Strg+M)',
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.close_rounded, size: 20),
                   onPressed: widget.onClose,
@@ -1112,11 +1113,13 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   ),
                 )
               : ListView.builder(
+                  key: ValueKey('xmpp_chat_$chatJid'),
                   controller: _chatScrollCtrl,
+                  reverse: true,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   itemCount: msgs.length + (showTopLoaderRow ? 1 : 0),
                   itemBuilder: (context, rawIdx) {
-                    if (showTopLoaderRow && rawIdx == 0) {
+                    if (showTopLoaderRow && rawIdx == msgs.length) {
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Center(
@@ -1165,7 +1168,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                       );
                     }
 
-                    final idx = showTopLoaderRow ? rawIdx - 1 : rawIdx;
+                    final idx = msgs.length - 1 - rawIdx;
                     final m = msgs[idx];
                     final prevDay = idx > 0
                         ? DateFormat('yyyy-MM-dd').format(msgs[idx - 1].timestamp.toLocal())

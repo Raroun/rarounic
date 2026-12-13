@@ -605,8 +605,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           focusNode: dialogBodyFocus,
                           minLines: isDesktop ? 8 : 4,
                           maxLines: isDesktop ? 16 : 8,
-                          decoration: const InputDecoration(
-                            labelText: 'Nachricht (Bilder per Strg+V oder Drag & Drop)',
+                          decoration: InputDecoration(
+                            labelText: isMobilePlatform
+                                ? 'Nachricht'
+                                : 'Nachricht (Bilder per Strg+V oder Drag & Drop)',
                             alignLabelWithHint: true,
                           ),
                         ),
@@ -1241,7 +1243,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     icon: const Icon(Icons.image_outlined, size: 21),
                   ),
                   IconButton(
-                    tooltip: 'Bild aus Zwischenablage einfügen (Strg+V)',
+                    tooltip: isMobilePlatform
+                        ? 'Bild aus Zwischenablage einfügen'
+                        : 'Bild aus Zwischenablage einfügen (Strg+V)',
                     visualDensity: VisualDensity.compact,
                     onPressed: _uploadingImage
                         ? null
@@ -1255,9 +1259,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       focusNode: _replyFocusNode,
                       minLines: 1,
                       maxLines: 5,
-                      decoration: const InputDecoration(
-                        hintText: 'Antwort schreiben… (Bilder per Strg+V oder Drag & Drop)',
-                        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: InputDecoration(
+                        hintText: isMobilePlatform
+                            ? 'Antwort schreiben…'
+                            : 'Antwort schreiben… (Bilder per Strg+V oder Drag & Drop)',
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       ),
                     ),
                   ),
