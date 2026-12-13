@@ -561,7 +561,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     return Column(
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          height: RarounicTheme.topBarHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
@@ -708,9 +709,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     return Column(
       children: [
-        // Rarounic Brand Header
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 4),
+        // Rarounic Brand Header (aligned to exact RarounicTheme.topBarHeight line)
+        Container(
+          height: RarounicTheme.topBarHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: RarounicTheme.sidebarBorder)),
+          ),
           child: Row(
             children: [
               ClipRRect(

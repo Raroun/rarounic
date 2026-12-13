@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/state/app_providers.dart';
+import '../../app/theme.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_provider.dart';
 
@@ -307,9 +308,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       color: Theme.of(context).scaffoldBackgroundColor,
       child: Column(
         children: [
-          // Top Panel Header
+          // Top Panel Header (unified 56 px height to align with Sidebar, Stream & Thread)
           Container(
-            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+            height: RarounicTheme.topBarHeight,
+            padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color,
               border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
@@ -335,6 +337,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(

@@ -20,6 +20,10 @@ enum AppAccent {
 }
 
 class RarounicTheme {
+  /// Shared desktop header height so Sidebar, Stream/Deck, Thread, and XMPP
+  /// form one continuous horizontal line across the entire window.
+  static const double topBarHeight = 56.0;
+
   // Deep Petrol-Slate Sidebar (modernized Frio aesthetic)
   static const Color sidebarBg = Color(0xFF111C26);
   static const Color sidebarSurface = Color(0xFF1A2936);

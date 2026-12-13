@@ -3,6 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../composer/composer_dialog.dart';
@@ -171,11 +172,12 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
 
     return Column(
       children: [
-        // Thread Header Bar
+        // Thread Header Bar (unified 56 px height & background)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          height: RarounicTheme.topBarHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: cs.surface,
+            color: Theme.of(context).cardTheme.color,
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
           ),
           child: Row(

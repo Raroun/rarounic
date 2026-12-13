@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../composer/composer_dialog.dart';
@@ -477,274 +478,268 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final isFollowingTag = isTagView &&
         followedTags.any((t) => t.toLowerCase() == widget.spec.param!.toLowerCase());
     final isCompactMobile = !widget.isDeckColumn && MediaQuery.sizeOf(context).width < 960;
-    final showTopBar = !isCompactMobile ||
-        isHomeFamily ||
-        supportsSort ||
-        isTagView ||
-        _showingCacheOnly;
+    final showTitleBar = !isCompactMobile || isTagView;
+    final showTabsSubBar = !widget.isDeckColumn && (isHomeFamily || supportsSort);
 
     return Column(
       children: [
-        // Modern Frio-inspired Top Stream Bar with 1-Click Tabs!
-        // On mobile phones, the AppBar already renders the stream title, so we
-        // avoid a duplicate header row and reclaim ~52 dp of vertical screen height.
-        if (showTopBar)
+        // Unified 56 px Top Header Bar (forms one continuous line across Sidebar, Stream, Thread & XMPP)
+        if (showTitleBar)
           Container(
+            height: widget.isDeckColumn ? 46 : RarounicTheme.topBarHeight,
             padding: EdgeInsets.symmetric(
               horizontal: widget.isDeckColumn
                   ? 12
                   : isCompactMobile
-                      ? 10
+                      ? 12
                       : 18,
-              vertical: widget.isDeckColumn
-                  ? 8
-                  : isCompactMobile
-                      ? 6
-                      : 11,
             ),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color,
               border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                if (!isCompactMobile || isTagView)
-                  Row(
-                    children: [
-                      if (!isCompactMobile) ...[
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: cs.primary.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: Icon(
-                            isTagView
-                                ? Icons.tag_rounded
-                                : isGroupList
-                                    ? Icons.forum_outlined
-                                    : Icons.dynamic_feed_rounded,
-                            color: cs.primary,
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            widget.spec.title,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ] else
-                        Expanded(
-                          child: Text(
-                            '#${widget.spec.param}',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      if (isTagView)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: FilledButton.tonalIcon(
-                            onPressed: () async {
-                              final client = ref.read(apiClientProvider);
-                              if (client == null) return;
-                              if (isFollowingTag) {
-                                await client.unfollowTag(widget.spec.param!);
-                              } else {
-                                await client.followTag(widget.spec.param!);
-                              }
-                              ref.invalidate(followedTagsProvider);
-                            },
-                            icon: Icon(
-                              isFollowingTag ? Icons.check_rounded : Icons.add_rounded,
-                              size: 16,
-                            ),
-                            label: Text(isFollowingTag ? 'Gefolgt' : 'Folgen'),
-                          ),
-                        ),
-                      if (_showingCacheOnly)
-                        const Padding(
-                          padding: EdgeInsets.only(right: 6),
-                          child: Tooltip(
-                            message: 'Offline-Cache wird angezeigt',
-                            child: Icon(Icons.offline_bolt_outlined, size: 18),
-                          ),
-                        ),
-                      IconButton(
-                        tooltip: 'Aktualisieren',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _loading ? null : _refreshFromServer,
-                        icon: _loading
-                            ? const SizedBox(
-                                width: 17,
-                                height: 17,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.refresh_rounded, size: 20),
+                if (!isCompactMobile) ...[
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      isTagView
+                          ? Icons.tag_rounded
+                          : isGroupList
+                              ? Icons.forum_outlined
+                              : Icons.dynamic_feed_rounded,
+                      color: cs.primary,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.spec.title,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ] else
+                  Expanded(
+                    child: Text(
+                      '#${widget.spec.param}',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                if (isTagView)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilledButton.tonalIcon(
+                      onPressed: () async {
+                        final client = ref.read(apiClientProvider);
+                        if (client == null) return;
+                        if (isFollowingTag) {
+                          await client.unfollowTag(widget.spec.param!);
+                        } else {
+                          await client.followTag(widget.spec.param!);
+                        }
+                        ref.invalidate(followedTagsProvider);
+                      },
+                      icon: Icon(
+                        isFollowingTag ? Icons.check_rounded : Icons.add_rounded,
+                        size: 16,
                       ),
-                      if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
-                        IconButton(
-                          tooltip: 'Spalte entfernen',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: widget.onRemoveDeckColumn,
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                        ),
-                    ],
+                      label: Text(isFollowingTag ? 'Gefolgt' : 'Folgen'),
+                    ),
                   ),
-
-                // Frio-style 1-Click Stream & Sort Tabs!
-                if (!widget.isDeckColumn && (isHomeFamily || supportsSort)) ...[
-                  if (!isCompactMobile || isTagView) const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      if (isHomeFamily && widget.onSwitchStream != null) ...[
-                        _StreamTabPill(
-                          label: 'Aktivität',
-                          icon: Icons.forum_outlined,
-                          selected:
-                              widget.spec.kind == 'home' && order == TimelineOrder.commented,
-                          onTap: () async {
-                            await ref
-                                .read(timelineOrderProvider.notifier)
-                                .setOrder(TimelineOrder.commented);
-                            if (widget.spec.kind != 'home') {
-                              widget.onSwitchStream!(
-                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                              );
-                            } else {
-                              _refreshFromServer();
-                            }
-                          },
-                        ),
-                        _StreamTabPill(
-                          label: 'Empfangen',
-                          icon: Icons.move_to_inbox_outlined,
-                          selected:
-                              widget.spec.kind == 'home' && order == TimelineOrder.received,
-                          onTap: () async {
-                            await ref
-                                .read(timelineOrderProvider.notifier)
-                                .setOrder(TimelineOrder.received);
-                            if (widget.spec.kind != 'home') {
-                              widget.onSwitchStream!(
-                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                              );
-                            } else {
-                              _refreshFromServer();
-                            }
-                          },
-                        ),
-                        _StreamTabPill(
-                          label: 'Erstellt',
-                          icon: Icons.schedule_rounded,
-                          selected:
-                              widget.spec.kind == 'home' && order == TimelineOrder.created,
-                          onTap: () async {
-                            await ref
-                                .read(timelineOrderProvider.notifier)
-                                .setOrder(TimelineOrder.created);
-                            if (widget.spec.kind != 'home') {
-                              widget.onSwitchStream!(
-                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                              );
-                            } else {
-                              _refreshFromServer();
-                            }
-                          },
-                        ),
-                        _StreamTabPill(
-                          label: 'Persönlich',
-                          icon: Icons.alternate_email_rounded,
-                          selected: widget.spec.kind == 'personal',
-                          onTap: () => widget.onSwitchStream!(
-                            const TimelineSpec(kind: 'personal', title: 'Persönlich'),
-                          ),
-                        ),
-                        _StreamTabPill(
-                          label: 'Lesezeichen',
-                          icon: Icons.bookmark_border_rounded,
-                          selected: widget.spec.kind == 'bookmarks',
-                          onTap: () => widget.onSwitchStream!(
-                            const TimelineSpec(kind: 'bookmarks', title: 'Lesezeichen'),
-                          ),
-                        ),
-                      ] else if (supportsSort) ...[
-                        for (final o in const [
-                          TimelineOrder.commented,
-                          TimelineOrder.received,
-                          TimelineOrder.created,
-                        ])
-                          _StreamTabPill(
-                            label: o.label,
-                            selected: order == o,
-                            onTap: () async {
-                              await ref.read(timelineOrderProvider.notifier).setOrder(o);
-                              _refreshFromServer();
-                            },
-                          ),
-                      ],
-                      if (supportsSort) ...[
-                        const SizedBox(width: 6),
-                        FilterChip(
-                          label: const Text('Medien', style: TextStyle(fontSize: 11.5)),
-                          selected: _onlyMedia,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (v) {
-                            setState(() => _onlyMedia = v);
-                            _refreshFromServer();
-                          },
-                        ),
-                        const SizedBox(width: 6),
-                        FilterChip(
-                          label: const Text('Threads', style: TextStyle(fontSize: 11.5)),
-                          selected: _excludeReplies,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (v) {
-                            setState(() => _excludeReplies = v);
-                            _refreshFromServer();
-                          },
-                        ),
-                      ],
-                      if (protoFilter != 'all' || accTypeFilter != 'all' || hiddenCount > 0) ...[
-                        const SizedBox(width: 6),
-                        InputChip(
-                          avatar: const Icon(Icons.filter_alt_rounded, size: 14),
-                          label: Text(
-                            [
-                              if (protoFilter != 'all') 'Protokoll: $protoFilter',
-                              if (accTypeFilter != 'all') 'Typ: $accTypeFilter',
-                              if (hiddenCount > 0) '$hiddenCount ausgeblendet',
-                            ].join(' • '),
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          onDeleted: (protoFilter != 'all' || accTypeFilter != 'all')
-                              ? () {
-                                  ref.read(protocolFilterProvider.notifier).set('all');
-                                  ref.read(accountTypeFilterProvider.notifier).set('all');
-                                }
-                              : null,
-                        ),
-                      ],
-                    ],
+                if (_showingCacheOnly)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: Tooltip(
+                      message: 'Offline-Cache wird angezeigt',
+                      child: Icon(Icons.offline_bolt_outlined, size: 18),
+                    ),
                   ),
+                IconButton(
+                  tooltip: 'Aktualisieren',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _loading ? null : _refreshFromServer,
+                  icon: _loading
+                      ? const SizedBox(
+                          width: 17,
+                          height: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 20),
                 ),
+                if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
+                  IconButton(
+                    tooltip: 'Spalte entfernen',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: widget.onRemoveDeckColumn,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
               ],
-            ],
+            ),
           ),
-        ),
+
+        // Secondary Stream & Filter Pill Bar directly below the unified top header line
+        if (showTabsSubBar)
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompactMobile ? 10 : 18,
+              vertical: 7,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  if (isHomeFamily && widget.onSwitchStream != null) ...[
+                    _StreamTabPill(
+                      label: 'Aktivität',
+                      icon: Icons.forum_outlined,
+                      selected:
+                          widget.spec.kind == 'home' && order == TimelineOrder.commented,
+                      onTap: () async {
+                        await ref
+                            .read(timelineOrderProvider.notifier)
+                            .setOrder(TimelineOrder.commented);
+                        if (widget.spec.kind != 'home') {
+                          widget.onSwitchStream!(
+                            const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                          );
+                        } else {
+                          _refreshFromServer();
+                        }
+                      },
+                    ),
+                    _StreamTabPill(
+                      label: 'Empfangen',
+                      icon: Icons.move_to_inbox_outlined,
+                      selected:
+                          widget.spec.kind == 'home' && order == TimelineOrder.received,
+                      onTap: () async {
+                        await ref
+                            .read(timelineOrderProvider.notifier)
+                            .setOrder(TimelineOrder.received);
+                        if (widget.spec.kind != 'home') {
+                          widget.onSwitchStream!(
+                            const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                          );
+                        } else {
+                          _refreshFromServer();
+                        }
+                      },
+                    ),
+                    _StreamTabPill(
+                      label: 'Erstellt',
+                      icon: Icons.schedule_rounded,
+                      selected:
+                          widget.spec.kind == 'home' && order == TimelineOrder.created,
+                      onTap: () async {
+                        await ref
+                            .read(timelineOrderProvider.notifier)
+                            .setOrder(TimelineOrder.created);
+                        if (widget.spec.kind != 'home') {
+                          widget.onSwitchStream!(
+                            const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                          );
+                        } else {
+                          _refreshFromServer();
+                        }
+                      },
+                    ),
+                    _StreamTabPill(
+                      label: 'Persönlich',
+                      icon: Icons.alternate_email_rounded,
+                      selected: widget.spec.kind == 'personal',
+                      onTap: () => widget.onSwitchStream!(
+                        const TimelineSpec(kind: 'personal', title: 'Persönlich'),
+                      ),
+                    ),
+                    _StreamTabPill(
+                      label: 'Lesezeichen',
+                      icon: Icons.bookmark_border_rounded,
+                      selected: widget.spec.kind == 'bookmarks',
+                      onTap: () => widget.onSwitchStream!(
+                        const TimelineSpec(kind: 'bookmarks', title: 'Lesezeichen'),
+                      ),
+                    ),
+                  ] else if (supportsSort) ...[
+                    for (final o in const [
+                      TimelineOrder.commented,
+                      TimelineOrder.received,
+                      TimelineOrder.created,
+                    ])
+                      _StreamTabPill(
+                        label: o.label,
+                        selected: order == o,
+                        onTap: () async {
+                          await ref.read(timelineOrderProvider.notifier).setOrder(o);
+                          _refreshFromServer();
+                        },
+                      ),
+                  ],
+                  if (supportsSort) ...[
+                    const SizedBox(width: 6),
+                    FilterChip(
+                      label: const Text('Medien', style: TextStyle(fontSize: 11.5)),
+                      selected: _onlyMedia,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (v) {
+                        setState(() => _onlyMedia = v);
+                        _refreshFromServer();
+                      },
+                    ),
+                    const SizedBox(width: 6),
+                    FilterChip(
+                      label: const Text('Threads', style: TextStyle(fontSize: 11.5)),
+                      selected: _excludeReplies,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (v) {
+                        setState(() => _excludeReplies = v);
+                        _refreshFromServer();
+                      },
+                    ),
+                  ],
+                  if (protoFilter != 'all' || accTypeFilter != 'all' || hiddenCount > 0) ...[
+                    const SizedBox(width: 6),
+                    InputChip(
+                      avatar: const Icon(Icons.filter_alt_rounded, size: 14),
+                      label: Text(
+                        [
+                          if (protoFilter != 'all') 'Protokoll: $protoFilter',
+                          if (accTypeFilter != 'all') 'Typ: $accTypeFilter',
+                          if (hiddenCount > 0) '$hiddenCount ausgeblendet',
+                        ].join(' • '),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onDeleted: (protoFilter != 'all' || accTypeFilter != 'all')
+                          ? () {
+                              ref.read(protocolFilterProvider.notifier).set('all');
+                              ref.read(accountTypeFilterProvider.notifier).set('all');
+                            }
+                          : null,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         if (_error != null)
           MaterialBanner(
             backgroundColor: cs.errorContainer,
