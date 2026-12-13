@@ -41,10 +41,17 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: Build single-file Windows Portable EXE
+        shell: pwsh
+        run: ./tool/build_portable_windows.ps1 -SkipFlutterBuild
       - uses: actions/upload-artifact@v7
         with:
           name: rarounic-windows-x64
           path: build/windows/x64/runner/Release/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rarounic-windows-portable
+          path: dist/windows/Rarounic-Portable.exe
 
   build_macos:
     needs: analyze_and_test
