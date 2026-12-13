@@ -599,12 +599,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     TextField(
                       controller: descCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Beschreibung / Alt-Text (optional)',
-                        hintText: 'Wird für die hochgeladenen Bilder gesetzt',
+                        labelText: 'Beschreibung / Alt-Text (Klartext, optional)',
+                        hintText: 'Bildbeschreibung für Barrierefreiheit & Fotosuche (reiner Text, kein BBCode)',
                         alignLabelWithHint: true,
                       ),
-                      minLines: isDesktop ? 4 : 2,
-                      maxLines: isDesktop ? 8 : 4,
+                      minLines: isDesktop ? 5 : 3,
+                      maxLines: isDesktop ? 10 : 5,
                     ),
                     if (circles.isNotEmpty) ...[
                       const SizedBox(height: 14),
@@ -794,6 +794,133 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   // ---------------------------------------------------------------------------
   // Photo Actions: Update Metadata, Move, ACL, Delete, Save, Avatar, Post
   // ---------------------------------------------------------------------------
+
+  Future<void> _openLargeAltTextDialog(FriendicaPhoto photo) async {
+    final ctrl = TextEditingController(text: _descCtrl.text);
+    final headers = _authHeaders();
+    final previewUrl = photo.fullUrl;
+    bool? saved;
+    try {
+      saved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final isDesktop = isDesktopDialogViewport(ctx);
+            final cs = Theme.of(ctx).colorScheme;
+
+            final photoPreview = Container(
+              height: isDesktop ? 360 : 180,
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: previewUrl.isNotEmpty
+                  ? InteractiveViewer(
+                      maxScale: 4,
+                      child: CachedNetworkImage(
+                        imageUrl: previewUrl,
+                        httpHeaders: headers,
+                        fit: BoxFit.contain,
+                        placeholder: (_, _) => const Center(child: CircularProgressIndicator()),
+                        errorWidget: (_, _, _) => const Center(
+                          child: Icon(Icons.broken_image_outlined, size: 36),
+                        ),
+                      ),
+                    )
+                  : const Center(child: Icon(Icons.photo_outlined, size: 36)),
+            );
+
+            final textArea = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  onChanged: (_) => setLocal(() {}),
+                  minLines: isDesktop ? 12 : 5,
+                  maxLines: isDesktop ? 18 : 10,
+                  decoration: const InputDecoration(
+                    labelText: 'Beschreibung / Alt-Text',
+                    hintText:
+                        'Beschreibe, was auf dem Bild zu sehen ist (reiner Text, kein BBCode — wird von Friendica als Bildbeschreibung & Alt-Text genutzt)…',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${ctrl.text.trim().length} Zeichen • Reiner Text (Friendica rendert in Foto-Alt-Texten kein BBCode)',
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            );
+
+            return AlertDialog(
+              insetPadding: responsiveDialogInsetPadding(ctx),
+              title: Row(
+                children: [
+                  Icon(Icons.subtitles_outlined, color: cs.primary, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Alt-Text & Beschreibung — ${photo.filename}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              content: ResponsiveDialogContent(
+                size: DialogSize.large,
+                child: SingleChildScrollView(
+                  child: isDesktop
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 4, child: photoPreview),
+                            const SizedBox(width: 16),
+                            Expanded(flex: 6, child: textArea),
+                          ],
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            photoPreview,
+                            const SizedBox(height: 12),
+                            textArea,
+                          ],
+                        ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Abbrechen'),
+                ),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  icon: const Icon(Icons.save_rounded, size: 17),
+                  label: const Text('Speichern'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (saved == true && mounted) {
+        _descCtrl.text = ctrl.text;
+        await _savePhotoDescription(photo);
+      }
+    } finally {
+      ctrl.dispose();
+    }
+  }
 
   Future<void> _savePhotoDescription(FriendicaPhoto photo) async {
     final client = ref.read(apiClientProvider);
@@ -2556,27 +2683,55 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Organisieren & Beschreibung',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Organisieren & Beschreibung',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: _savingMeta ? null : () => _openLargeAltTextDialog(photo),
+                      icon: const Icon(Icons.open_in_full_rounded, size: 14),
+                      label: const Text('Groß bearbeiten', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 TextField(
                   controller: _descCtrl,
-                  maxLines: 2,
+                  minLines: 4,
+                  maxLines: 8,
                   decoration: const InputDecoration(
-                    labelText: 'Beschreibung / Alt-Text',
+                    labelText: 'Beschreibung / Alt-Text (Klartext)',
+                    hintText: 'Bildbeschreibung (reiner Text, kein BBCode)…',
+                    alignLabelWithHint: true,
                     isDense: true,
                   ),
                 ),
                 const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.tonalIcon(
-                    onPressed: _savingMeta ? null : () => _savePhotoDescription(photo),
-                    icon: const Icon(Icons.save_rounded, size: 15),
-                    label: const Text('Beschreibung speichern'),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _descCtrl,
+                        builder: (_, val, _) => Text(
+                          '${val.text.trim().length} Zeichen • Klartext',
+                          style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                        ),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _savingMeta ? null : () => _savePhotoDescription(photo),
+                      icon: const Icon(Icons.save_rounded, size: 15),
+                      label: const Text('Speichern'),
+                    ),
+                  ],
                 ),
                 const Divider(height: 20),
                 Row(

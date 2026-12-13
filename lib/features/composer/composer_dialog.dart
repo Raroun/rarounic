@@ -475,34 +475,72 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
 
   Future<String?> _askAltText(String filename) async {
     final ctrl = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        final isDesktop = isDesktopDialogViewport(ctx);
-        return AlertDialog(
-          insetPadding: responsiveDialogInsetPadding(ctx),
-          title: Text('Alt-Text für $filename'),
-          content: ResponsiveDialogContent(
-            size: DialogSize.compact,
-            child: TextField(
-              controller: ctrl,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'Bildbeschreibung für Barrierefreiheit (optional)',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final isDesktop = isDesktopDialogViewport(ctx);
+            final cs = Theme.of(ctx).colorScheme;
+            return AlertDialog(
+              insetPadding: responsiveDialogInsetPadding(ctx),
+              title: Row(
+                children: [
+                  Icon(Icons.subtitles_outlined, color: cs.primary, size: 21),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Alt-Text für $filename',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
-              minLines: isDesktop ? 3 : 2,
-              maxLines: isDesktop ? 6 : 4,
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Überspringen')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
-          ],
-        );
-      },
-    );
+              content: ResponsiveDialogContent(
+                size: DialogSize.medium,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: ctrl,
+                      autofocus: true,
+                      onChanged: (_) => setLocal(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Bildbeschreibung / Alt-Text (optional)',
+                        hintText:
+                            'Beschreibe das Bild für Screenreader & Barrierefreiheit (reiner Text, kein BBCode)…',
+                        border: OutlineInputBorder(),
+                        alignLabelWithHint: true,
+                      ),
+                      minLines: isDesktop ? 6 : 3,
+                      maxLines: isDesktop ? 12 : 6,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${ctrl.text.trim().length} Zeichen • Reiner Text (kein BBCode)',
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, ''), child: const Text('Überspringen')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(ctx, ctrl.text),
+                    child: const Text('Speichern')),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      ctrl.dispose();
+    }
   }
 
   Future<void> _saveDraft() async {
