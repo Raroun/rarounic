@@ -1665,8 +1665,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
           ),
 
-        // Bulk selection bar
-        if (_selectionMode && _selectedIds.isNotEmpty)
+        // Desktop Bulk selection bar (on Mobile, shown as a compact sticky bottom bar below the grid!)
+        if (isWide && _selectionMode && _selectedIds.isNotEmpty)
           Container(
             width: double.infinity,
             alignment: Alignment.centerLeft,
@@ -1712,6 +1712,13 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   child: Text(
                     _selectedIds.length == visible.length ? 'Keine auswählen' : 'Alle auswählen',
                   ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _selectionMode = false;
+                    _selectedIds.clear();
+                  }),
+                  child: const Text('Abbrechen'),
                 ),
               ],
             ),
@@ -2172,6 +2179,97 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         ),
             ),
           ),
+
+          // Mobile Sticky Single-Row Bottom Selection Bar (keeps photo grid tall & scrollable!)
+          if (!isWide && _selectionMode && _selectedIds.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardTheme.color,
+                border: Border(top: BorderSide(color: cs.primary.withValues(alpha: 0.45))),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, -2)),
+                ],
+              ),
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Auswahl beenden',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() {
+                        _selectionMode = false;
+                        _selectedIds.clear();
+                      }),
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: cs.primary.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${_selectedIds.length}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: () => setState(() {
+                        if (_selectedIds.length == visible.length) {
+                          _selectedIds.clear();
+                          _selectionMode = false;
+                        } else {
+                          _selectedIds.addAll(visible.map((e) => e.id));
+                        }
+                      }),
+                      child: Text(
+                        _selectedIds.length == visible.length ? 'Keine' : 'Alle',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    const Spacer(),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      ),
+                      onPressed: () {
+                        final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
+                        _promptMovePhotos(sel);
+                      },
+                      icon: const Icon(Icons.drive_file_move_outlined, size: 16),
+                      label: const Text('Verschieben', style: TextStyle(fontSize: 12)),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: cs.error,
+                        foregroundColor: cs.onError,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      ),
+                      onPressed: () {
+                        final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
+                        _deletePhotos(sel);
+                      },
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                      label: const Text('Löschen', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ],
     );
@@ -2250,6 +2348,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       setState(() {
                         if (isBulkChecked) {
                           _selectedIds.remove(photo.id);
+                          if (_selectedIds.isEmpty) _selectionMode = false;
                         } else {
                           _selectedIds.add(photo.id);
                         }
@@ -2323,21 +2422,49 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                     ),
                                   ),
                                 ),
-                              // Top-left bulk checkbox
-                              if (_selectionMode)
+                              // Top-left bulk selection circle (always 1-click accessible on Desktop,
+                              // and shown in selection mode / after long-press on Mobile)
+                              if (_selectionMode || !isPhone)
                                 Positioned(
                                   top: 6,
                                   left: 6,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: isBulkChecked ? cs.primary : Colors.black54,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    padding: const EdgeInsets.all(4),
-                                    child: Icon(
-                                      isBulkChecked ? Icons.check_rounded : Icons.circle_outlined,
-                                      size: 16,
-                                      color: Colors.white,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      setState(() {
+                                        if (isBulkChecked) {
+                                          _selectedIds.remove(photo.id);
+                                          if (_selectedIds.isEmpty) _selectionMode = false;
+                                        } else {
+                                          _selectionMode = true;
+                                          _selectedIds.add(photo.id);
+                                        }
+                                      });
+                                    },
+                                    child: Tooltip(
+                                      message: isBulkChecked
+                                          ? 'Auswahl aufheben'
+                                          : 'Foto für Mehrfachauswahl markieren',
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: isBulkChecked
+                                              ? cs.primary
+                                              : Colors.black.withValues(
+                                                  alpha: _selectionMode ? 0.58 : 0.36,
+                                                ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        padding: const EdgeInsets.all(4),
+                                        child: Icon(
+                                          isBulkChecked
+                                              ? Icons.check_rounded
+                                              : Icons.circle_outlined,
+                                          size: 16,
+                                          color: Colors.white.withValues(
+                                            alpha: isBulkChecked || _selectionMode ? 1.0 : 0.85,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
