@@ -15,12 +15,14 @@ class FriendicaHtmlBody extends StatelessWidget {
     this.onHashtagTap,
     this.textStyle,
     this.imageHeaders,
+    this.linkColor,
   });
 
   final String html;
   final ValueChanged<String>? onHashtagTap;
   final TextStyle? textStyle;
   final Map<String, String>? imageHeaders;
+  final Color? linkColor;
 
   @override
   Widget build(BuildContext context) {
@@ -52,8 +54,8 @@ class FriendicaHtmlBody extends StatelessWidget {
         switch (element.localName) {
           case 'a':
             return {
-              'color': _hexColor(cs.primary),
-              'text-decoration': 'none',
+              'color': _hexColor(linkColor ?? cs.primary),
+              'text-decoration': linkColor != null ? 'underline' : 'none',
             };
           case 'blockquote':
             if (element.classes.contains('spoiler')) return null;

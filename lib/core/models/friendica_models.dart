@@ -1340,6 +1340,29 @@ class FriendicaDirectMessage {
   final String parentUri;
   final bool seen;
 
+  /// Clean single-line preview text for the conversation sidebar list
+  /// (strips HTML tags from `getText=html` and replaces embedded `<img>` with `📷 Bild`).
+  String get previewPlainText {
+    if (text.isEmpty) return '';
+    final hasImg = RegExp(r'<img\b|\[img', caseSensitive: false).hasMatch(text);
+    var cleaned = text
+        .replaceAll(RegExp(r'<img\b[^>]*>', caseSensitive: false), ' 📷 Bild ')
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'</p\s*>', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'<[^>]+>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#039;', "'")
+        .replaceAll('&#39;', "'")
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.isEmpty && hasImg) return '📷 Bild';
+    return cleaned;
+  }
+
   factory FriendicaDirectMessage.fromJson(Map<String, dynamic> json) {
     final sender = json['sender'] as Map<String, dynamic>? ?? const {};
     final recipient = json['recipient'] as Map<String, dynamic>? ?? const {};

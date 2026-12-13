@@ -714,7 +714,7 @@ class FriendicaApiClient {
   Future<List<FriendicaDirectMessage>> getDirectMessages({int count = 100, int page = 1}) async {
     final data = await _getJson(
       '/api/direct_messages/all',
-      query: {'count': count, 'page': page, 'getText': 'plain'},
+      query: {'count': count, 'page': page, 'getText': 'html'},
     );
     if (data is! List) return const [];
     return data
@@ -726,7 +726,7 @@ class FriendicaApiClient {
   Future<List<FriendicaDirectMessage>> getDirectMessageConversation(String parentUri) async {
     final data = await _getJson(
       '/api/direct_messages/conversation',
-      query: {'uri': parentUri, 'count': 100, 'getText': 'plain'},
+      query: {'uri': parentUri, 'count': 100, 'getText': 'html'},
     );
     if (data is! List) return const [];
     return data
@@ -738,7 +738,7 @@ class FriendicaApiClient {
   Future<List<FriendicaDirectMessage>> searchDirectMessages(String query) async {
     final data = await _getJson(
       '/api/friendica/direct_messages_search',
-      query: {'searchstring': query, 'getText': 'plain'},
+      query: {'searchstring': query, 'getText': 'html'},
     );
     if (data is Map<String, dynamic> && data['search_results'] is List) {
       return (data['search_results'] as List<dynamic>)
