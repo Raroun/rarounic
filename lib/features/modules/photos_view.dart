@@ -1392,6 +1392,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         // Bulk selection bar
         if (_selectionMode && _selectedIds.isNotEmpty)
           Container(
+            width: double.infinity,
+            alignment: Alignment.centerLeft,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
               color: cs.primaryContainer.withValues(alpha: 0.5),
@@ -1575,77 +1577,141 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
           ),
 
-          // Filter, Search & Sort Bar (always visible on desktop; collapsible on mobile so the gallery gets ~85% height!)
+          // Filter, Search & Sort Bar (full-width & responsive on desktop; collapsible on mobile)
           if (_photos.isNotEmpty && (isWide || _mobileFiltersExpanded))
             Container(
-              padding: EdgeInsets.fromLTRB(isWide ? 16 : 10, 4, isWide ? 16 : 10, 8),
+              width: double.infinity,
+              alignment: Alignment.centerLeft,
+              padding: EdgeInsets.fromLTRB(isWide ? 16 : 10, 4, isWide ? 16 : 10, 10),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.35)),
+                ),
+              ),
               child: isWide
-                  ? Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 230,
-                          child: TextField(
-                            controller: _searchCtrl,
-                            onChanged: (_) => setState(() {}),
-                            decoration: InputDecoration(
-                              hintText: 'Foto suchen…',
-                              prefixIcon: const Icon(Icons.search_rounded, size: 17),
-                              suffixIcon: _searchCtrl.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.close_rounded, size: 15),
-                                      onPressed: () {
-                                        _searchCtrl.clear();
-                                        setState(() {});
-                                      },
-                                    )
-                                  : null,
-                              isDense: true,
-                              contentPadding:
-                                  const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ? LayoutBuilder(
+                      builder: (context, constraints) {
+                        final searchField = TextField(
+                          controller: _searchCtrl,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Foto suchen…',
+                            prefixIcon: const Icon(Icons.search_rounded, size: 17),
+                            suffixIcon: _searchCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close_rounded, size: 15),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() {});
+                                    },
+                                  )
+                                : null,
+                            isDense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          ),
+                        );
+
+                        final filterChips = <Widget>[
+                          ChoiceChip(
+                            label: Text('Alle (${_photos.length})'),
+                            selected: _filter == _PhotoFilter.all,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _filter = _PhotoFilter.all),
+                          ),
+                          ChoiceChip(
+                            avatar: const Icon(Icons.article_outlined, size: 15),
+                            label: Text('In Beiträgen ($usedTotal)'),
+                            selected: _filter == _PhotoFilter.used,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _filter = _PhotoFilter.used),
+                          ),
+                          ChoiceChip(
+                            avatar: const Icon(Icons.cleaning_services_outlined, size: 15),
+                            label: Text('Unverwendet ($unusedTotal)'),
+                            selected: _filter == _PhotoFilter.unused,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _filter = _PhotoFilter.unused),
+                          ),
+                          ChoiceChip(
+                            avatar: const Icon(Icons.lock_outline_rounded, size: 15),
+                            label: const Text('Privat/Kreise'),
+                            selected: _filter == _PhotoFilter.restricted,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
+                          ),
+                        ];
+
+                        final sortControl = Container(
+                          height: 36,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).cardTheme.color,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: cs.outlineVariant.withValues(alpha: 0.7),
                             ),
                           ),
-                        ),
-                        ChoiceChip(
-                          label: Text('Alle (${_photos.length})'),
-                          selected: _filter == _PhotoFilter.all,
-                          onSelected: (_) => setState(() => _filter = _PhotoFilter.all),
-                        ),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.article_outlined, size: 15),
-                          label: Text('In Beiträgen ($usedTotal)'),
-                          selected: _filter == _PhotoFilter.used,
-                          onSelected: (_) => setState(() => _filter = _PhotoFilter.used),
-                        ),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.cleaning_services_outlined, size: 15),
-                          label: Text('Unverwendet ($unusedTotal)'),
-                          selected: _filter == _PhotoFilter.unused,
-                          onSelected: (_) => setState(() => _filter = _PhotoFilter.unused),
-                        ),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.lock_outline_rounded, size: 15),
-                          label: const Text('Privat/Kreise'),
-                          selected: _filter == _PhotoFilter.restricted,
-                          onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
-                        ),
-                        DropdownButton<_PhotoSort>(
-                          value: _sort,
-                          underline: const SizedBox.shrink(),
-                          borderRadius: BorderRadius.circular(10),
-                          items: const [
-                            DropdownMenuItem(value: _PhotoSort.newest, child: Text('Neueste')),
-                            DropdownMenuItem(value: _PhotoSort.oldest, child: Text('Älteste')),
-                            DropdownMenuItem(value: _PhotoSort.largest, child: Text('Dateigröße')),
-                            DropdownMenuItem(value: _PhotoSort.name, child: Text('Name A–Z')),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<_PhotoSort>(
+                              value: _sort,
+                              isDense: true,
+                              borderRadius: BorderRadius.circular(10),
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                              items: const [
+                                DropdownMenuItem(value: _PhotoSort.newest, child: Text('Neueste')),
+                                DropdownMenuItem(value: _PhotoSort.oldest, child: Text('Älteste')),
+                                DropdownMenuItem(
+                                  value: _PhotoSort.largest,
+                                  child: Text('Dateigröße'),
+                                ),
+                                DropdownMenuItem(value: _PhotoSort.name, child: Text('Name A–Z')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) setState(() => _sort = v);
+                              },
+                            ),
+                          ),
+                        );
+
+                        if (constraints.maxWidth >= 920) {
+                          return Row(
+                            children: [
+                              Expanded(child: searchField),
+                              const SizedBox(width: 10),
+                              for (final chip in filterChips) ...[
+                                chip,
+                                const SizedBox(width: 6),
+                              ],
+                              const SizedBox(width: 4),
+                              sortControl,
+                            ],
+                          );
+                        }
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: searchField),
+                                const SizedBox(width: 8),
+                                sortControl,
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.start,
+                              children: filterChips,
+                            ),
                           ],
-                          onChanged: (v) {
-                            if (v != null) setState(() => _sort = v);
-                          },
-                        ),
-                      ],
+                        );
+                      },
                     )
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
