@@ -12,6 +12,7 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
@@ -172,8 +173,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     if (acc == null || _reauthorizingApp) return;
     if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Bitte melde dich kurz ab und per OAuth neu an, um die App als „Rarounic“ zu registrieren.'),
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Bitte melde dich kurz ab und per OAuth neu an, um die App als „Rarounic“ zu registrieren.',
+              'Please sign out briefly and sign back in via OAuth to register the app as "Rarounic".',
+            ),
+          ),
         ),
       );
       return;
@@ -186,15 +192,27 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       if (mounted) {
         setState(() => _legacyOAuthAppName = null);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('OAuth-Token aktualisiert — neue Beiträge erscheinen ab sofort als „von Rarounic“!'),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'OAuth-Token aktualisiert — neue Beiträge erscheinen ab sofort als „von Rarounic“!',
+                'OAuth token updated — new posts will now appear as "via Rarounic"!',
+              ),
+            ),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Neu-Autorisierung fehlgeschlagen: $e')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Neu-Autorisierung fehlgeschlagen: $e',
+                'Re-authorization failed: $e',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -291,7 +309,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     if (filesToUpload.isEmpty) {
       if (showEmptyMessage && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Kein Bild in der Zwischenablage gefunden.')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Kein Bild in der Zwischenablage gefunden.',
+                'No image found in clipboard.',
+              ),
+            ),
+          ),
         );
       }
       return false;
@@ -300,8 +325,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     setState(() {
       _uploading = true;
       _uploadStatusText = filesToUpload.length == 1
-          ? 'Bild aus Zwischenablage wird hochgeladen…'
-          : '${filesToUpload.length} Bilder aus Zwischenablage werden hochgeladen…';
+          ? context.tr(
+              'Bild aus Zwischenablage wird hochgeladen…',
+              'Uploading image from clipboard…',
+            )
+          : context.tr(
+              '${filesToUpload.length} Bilder aus Zwischenablage werden hochgeladen…',
+              'Uploading ${filesToUpload.length} images from clipboard…',
+            );
     });
 
     int insertedCount = 0;
@@ -323,8 +354,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? 'Bild hochgeladen und klickbar (Vollbild-Lightbox) eingefügt.'
-                  : '$insertedCount Bilder hochgeladen und klickbar (Vollbild-Lightbox) eingefügt.',
+                  ? context.tr(
+                      'Bild hochgeladen und klickbar (Vollbild-Lightbox) eingefügt.',
+                      'Image uploaded and inserted as clickable lightbox.',
+                    )
+                  : context.tr(
+                      '$insertedCount Bilder hochgeladen und klickbar (Vollbild-Lightbox) eingefügt.',
+                      '$insertedCount images uploaded and inserted as clickable lightbox.',
+                    ),
             ),
           ),
         );
@@ -332,7 +369,11 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Bild-Upload fehlgeschlagen: $e')),
+          SnackBar(
+            content: Text(
+              context.tr('Bild-Upload fehlgeschlagen: $e', 'Image upload failed: $e'),
+            ),
+          ),
         );
       }
     } finally {
@@ -363,8 +404,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     setState(() {
       _uploading = true;
       _uploadStatusText = files.length == 1
-          ? 'Datei wird per Drag & Drop hochgeladen…'
-          : '${files.length} Dateien werden per Drag & Drop hochgeladen…';
+          ? context.tr(
+              'Datei wird per Drag & Drop hochgeladen…',
+              'Uploading dropped file…',
+            )
+          : context.tr(
+              '${files.length} Dateien werden per Drag & Drop hochgeladen…',
+              'Uploading ${files.length} dropped files…',
+            );
     });
 
     int inlineImages = 0;
@@ -392,9 +439,18 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
             content: Text(
               inlineImages > 0 && attachments == 0
                   ? (inlineImages == 1
-                      ? 'Bild per Drag & Drop hochgeladen und klickbar eingefügt.'
-                      : '$inlineImages Bilder per Drag & Drop hochgeladen und eingefügt.')
-                  : '$total Medium/Medien per Drag & Drop hochgeladen.',
+                      ? context.tr(
+                          'Bild per Drag & Drop hochgeladen und klickbar eingefügt.',
+                          'Image uploaded via Drag & Drop and inserted.',
+                        )
+                      : context.tr(
+                          '$inlineImages Bilder per Drag & Drop hochgeladen und eingefügt.',
+                          '$inlineImages images uploaded via Drag & Drop and inserted.',
+                        ))
+                  : context.tr(
+                      '$total Medium/Medien per Drag & Drop hochgeladen.',
+                      '$total media item(s) uploaded via Drag & Drop.',
+                    ),
             ),
           ),
         );
@@ -402,7 +458,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Drag & Drop Upload fehlgeschlagen: $e')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Drag & Drop Upload fehlgeschlagen: $e',
+                'Drag & Drop upload failed: $e',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -466,7 +529,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload-Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Upload-Fehler', 'Upload error')}: $e')),
+        );
       }
     } finally {
       if (mounted) setState(() => _uploading = false);
@@ -490,7 +555,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Alt-Text für $filename',
+                      ctx.tr('Alt-Text für $filename', 'Alt text for $filename'),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -506,11 +571,16 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       controller: ctrl,
                       autofocus: true,
                       onChanged: (_) => setLocal(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Bildbeschreibung / Alt-Text (optional)',
-                        hintText:
-                            'Beschreibe das Bild für Screenreader & Barrierefreiheit (reiner Text, kein BBCode)…',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: ctx.tr(
+                          'Bildbeschreibung / Alt-Text (optional)',
+                          'Image description / Alt text (optional)',
+                        ),
+                        hintText: ctx.tr(
+                          'Beschreibe das Bild für Screenreader & Barrierefreiheit (reiner Text, kein BBCode)…',
+                          'Describe the image for screen readers & accessibility (plain text, no BBCode)…',
+                        ),
+                        border: const OutlineInputBorder(),
                         alignLabelWithHint: true,
                       ),
                       minLines: isDesktop ? 6 : 3,
@@ -518,7 +588,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '${ctrl.text.trim().length} Zeichen • Reiner Text (kein BBCode)',
+                      ctx.tr(
+                        '${ctrl.text.trim().length} Zeichen • Reiner Text (kein BBCode)',
+                        '${ctrl.text.trim().length} characters • Plain text (no BBCode)',
+                      ),
                       style: Theme.of(ctx)
                           .textTheme
                           .bodySmall
@@ -529,10 +602,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               ),
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(ctx, ''), child: const Text('Überspringen')),
+                  onPressed: () => Navigator.pop(ctx, ''),
+                  child: Text(ctx.tr('Überspringen', 'Skip')),
+                ),
                 FilledButton(
-                    onPressed: () => Navigator.pop(ctx, ctrl.text),
-                    child: const Text('Speichern')),
+                  onPressed: () => Navigator.pop(ctx, ctrl.text),
+                  child: Text(ctx.tr('Speichern', 'Save')),
+                ),
               ],
             );
           },
@@ -563,8 +639,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     );
     await ref.read(draftsProvider.notifier).save(draft);
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Entwurf lokal gespeichert.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.tr('Entwurf lokal gespeichert.', 'Draft saved locally.'))),
+      );
       Navigator.of(context).pop();
     }
   }
@@ -575,23 +652,29 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('Datenschutz-Vorlage speichern'),
+        title: Text(ctx.tr('Datenschutz-Vorlage speichern', 'Save privacy preset')),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: TextField(
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Name der Vorlage',
-              hintText: 'z. B. Familie ohne Onkel Bob',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: ctx.tr('Name der Vorlage', 'Preset name'),
+              hintText: ctx.tr('z. B. Familie ohne Onkel Bob', 'e.g. Family without Uncle Bob'),
+              border: const OutlineInputBorder(),
             ),
             onSubmitted: (v) => Navigator.pop(ctx, v),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: Text(ctx.tr('Speichern', 'Save')),
+          ),
         ],
       ),
     );
@@ -643,8 +726,16 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     if (_bodyCtrl.text.trim().isEmpty && _uploadedMedia.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Bitte Text eingeben oder Medium anhängen.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Bitte Text eingeben oder Medium anhängen.',
+              'Please enter text or attach media.',
+            ),
+          ),
+        ),
+      );
       return;
     }
 
@@ -684,7 +775,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Beitrag geplant für ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}.',
+                context.tr(
+                  'Beitrag geplant für ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}.',
+                  'Post scheduled for ${DateFormat('yyyy-MM-dd HH:mm').format(_scheduledAt!)}.',
+                ),
               ),
             ),
           );
@@ -693,8 +787,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Veröffentlichung fehlgeschlagen: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr('Veröffentlichung fehlgeschlagen: $e', 'Publishing failed: $e'),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _posting = false);
@@ -711,7 +810,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     return FileDropZone(
       enabled: !_uploading && !_posting,
       allowedExtensions: FileDropZone.mediaExtensions,
-      overlayText: 'Bilder oder Medien hier ablegen zum Hochladen',
+      overlayText: context.tr(
+        'Bilder oder Medien hier ablegen zum Hochladen',
+        'Drop images or media here to upload',
+      ),
       onFilesDropped: _handleDroppedFiles,
       child: Column(
         children: [
@@ -732,12 +834,18 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               Expanded(
                 child: Text(
                   widget.editStatus != null
-                      ? 'Beitrag bearbeiten'
+                      ? context.tr('Beitrag bearbeiten', 'Edit post')
                       : widget.replyTo != null
-                          ? 'Antwort an ${widget.replyTo!.account.effectiveName}'
+                          ? context.tr(
+                              'Antwort an ${widget.replyTo!.account.effectiveName}',
+                              'Reply to ${widget.replyTo!.account.effectiveName}',
+                            )
                           : widget.quoteStatus != null
-                              ? 'Zitat von ${widget.quoteStatus!.account.effectiveName}'
-                              : 'Neuer Friendica-Beitrag',
+                              ? context.tr(
+                                  'Zitat von ${widget.quoteStatus!.account.effectiveName}',
+                                  'Quote ${widget.quoteStatus!.account.effectiveName}',
+                                )
+                              : context.tr('Neuer Friendica-Beitrag', 'New Friendica post'),
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
@@ -750,11 +858,11 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 TextButton.icon(
                   onPressed: _saveDraft,
                   icon: const Icon(Icons.save_outlined, size: 18),
-                  label: const Text('Entwurf'),
+                  label: Text(context.tr('Entwurf', 'Draft')),
                 )
               else
                 IconButton(
-                  tooltip: 'Als Entwurf speichern',
+                  tooltip: context.tr('Als Entwurf speichern', 'Save as draft'),
                   onPressed: _saveDraft,
                   icon: const Icon(Icons.save_outlined, size: 20),
                 ),
@@ -771,10 +879,12 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                         size: 18),
                 label: Text(
                   widget.editStatus != null
-                      ? 'Speichern'
+                      ? context.tr('Speichern', 'Save')
                       : _scheduledAt != null
-                          ? 'Planen'
-                          : (MediaQuery.sizeOf(context).width < 420 ? 'Posten' : 'Veröffentlichen'),
+                          ? context.tr('Planen', 'Schedule')
+                          : (MediaQuery.sizeOf(context).width < 420
+                              ? context.tr('Posten', 'Post')
+                              : context.tr('Veröffentlichen', 'Publish')),
                 ),
               ),
               IconButton(
@@ -797,7 +907,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Dein gespeichertes OAuth-Token ist auf dem Server noch als „$_legacyOAuthAppName“ registriert — deshalb zeigt Friendica „von $_legacyOAuthAppName“ an.',
+                    context.tr(
+                      'Dein gespeichertes OAuth-Token ist auf dem Server noch als „$_legacyOAuthAppName“ registriert — deshalb zeigt Friendica „von $_legacyOAuthAppName“ an.',
+                      'Your saved OAuth token is still registered on the server as "$_legacyOAuthAppName" — that is why Friendica shows "via $_legacyOAuthAppName".',
+                    ),
                     style: TextStyle(fontSize: 12, color: cs.onTertiaryContainer),
                   ),
                 ),
@@ -811,7 +924,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('Auf Rarounic umstellen'),
+                  label: Text(context.tr('Auf Rarounic umstellen', 'Switch to Rarounic')),
                 ),
               ],
             ),
@@ -828,10 +941,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   TextField(
                     controller: _titleCtrl,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Beitragstitel (optional — Friendica-nativ, KEINE CW)',
-                      prefixIcon: Icon(Icons.title_rounded),
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: context.tr(
+                        'Beitragstitel (optional — Friendica-nativ, KEINE CW)',
+                        'Post title (optional — native Friendica, NOT a CW)',
+                      ),
+                      prefixIcon: const Icon(Icons.title_rounded),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -842,10 +958,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   TextField(
                     controller: _cwCtrl,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Inhaltswarnung / Content Warning (CW)',
-                      prefixIcon: Icon(Icons.warning_amber_rounded),
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: context.tr(
+                        'Inhaltswarnung / Content Warning (CW)',
+                        'Content Warning (CW)',
+                      ),
+                      prefixIcon: const Icon(Icons.warning_amber_rounded),
+                      border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
@@ -859,17 +978,17 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   children: [
                     _FmtBtn(
                       icon: Icons.format_bold,
-                      tip: 'Fett ([b])',
+                      tip: context.tr('Fett ([b])', 'Bold ([b])'),
                       onTap: () => _wrapSelection('[b]', '[/b]'),
                     ),
                     _FmtBtn(
                       icon: Icons.format_italic,
-                      tip: 'Kursiv ([i])',
+                      tip: context.tr('Kursiv ([i])', 'Italic ([i])'),
                       onTap: () => _wrapSelection('[i]', '[/i]'),
                     ),
                     _FmtBtn(
                       icon: Icons.format_quote,
-                      tip: 'Zitat ([quote])',
+                      tip: context.tr('Zitat ([quote])', 'Quote ([quote])'),
                       onTap: () => _wrapSelection('[quote]', '[/quote]'),
                     ),
                     _FmtBtn(
@@ -879,7 +998,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                     ),
                     _FmtBtn(
                       icon: Icons.visibility_off_outlined,
-                      tip: 'Inline-Spoiler ([spoiler])',
+                      tip: context.tr('Inline-Spoiler ([spoiler])', 'Inline spoiler ([spoiler])'),
                       onTap: () => _wrapSelection('[spoiler]', '[/spoiler]'),
                     ),
                     _FmtBtn(
@@ -889,35 +1008,44 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                     ),
                     _FmtBtn(
                       icon: Icons.table_chart_outlined,
-                      tip: 'Tabelle ([table])',
+                      tip: context.tr('Tabelle ([table])', 'Table ([table])'),
                       onTap: () => _wrapSelection(
-                        '[table][tr][th]Spalte 1[/th][th]Spalte 2[/th][/tr][tr][td]',
-                        '[/td][td]Wert[/td][/tr][/table]',
-                        placeholder: 'Wert',
+                        context.tr(
+                          '[table][tr][th]Spalte 1[/th][th]Spalte 2[/th][/tr][tr][td]',
+                          '[table][tr][th]Column 1[/th][th]Column 2[/th][/tr][tr][td]',
+                        ),
+                        context.tr('[/td][td]Wert[/td][/tr][/table]', '[/td][td]Value[/td][/tr][/table]'),
+                        placeholder: context.tr('Wert', 'Value'),
                       ),
                     ),
                     const VerticalDivider(width: 12),
                     _FmtBtn(
                       icon: Icons.attach_file_rounded,
-                      tip: 'Bild/Video/Audio anhängen',
+                      tip: context.tr('Bild/Video/Audio anhängen', 'Attach image/video/audio'),
                       onTap: _uploading ? () {} : _pickAndUploadMedia,
                     ),
                     _FmtBtn(
                       icon: Icons.content_paste_go_rounded,
                       tip: isMobilePlatform
-                          ? 'Bild aus Zwischenablage einfügen'
-                          : 'Bild aus Zwischenablage einfügen (Strg+V)',
+                          ? context.tr(
+                              'Bild aus Zwischenablage einfügen',
+                              'Paste image from clipboard',
+                            )
+                          : context.tr(
+                              'Bild aus Zwischenablage einfügen (Strg+V)',
+                              'Paste image from clipboard (Ctrl+V)',
+                            ),
                       onTap: _uploading ? () {} : () => _pasteImageFromClipboard(),
                     ),
                     _FmtBtn(
                       icon: Icons.warning_amber_rounded,
-                      tip: 'Inhaltswarnung (CW) ein/aus',
+                      tip: context.tr('Inhaltswarnung (CW) ein/aus', 'Toggle Content Warning (CW)'),
                       active: _showCw,
                       onTap: () => setState(() => _showCw = !_showCw),
                     ),
                     _FmtBtn(
                       icon: Icons.schedule_rounded,
-                      tip: 'Veröffentlichung planen',
+                      tip: context.tr('Veröffentlichung planen', 'Schedule post'),
                       active: _scheduledAt != null,
                       onTap: _pickSchedule,
                     ),
@@ -936,7 +1064,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                     child: Chip(
                       avatar: const Icon(Icons.schedule, size: 16),
                       label: Text(
-                        'Geplant: ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}',
+                        context.tr(
+                          'Geplant: ${DateFormat('dd.MM.yyyy HH:mm').format(_scheduledAt!)}',
+                          'Scheduled: ${DateFormat('yyyy-MM-dd HH:mm').format(_scheduledAt!)}',
+                        ),
                       ),
                       onDeleted: () => setState(() => _scheduledAt = null),
                     ),
@@ -972,7 +1103,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                           (m) => InputChip(
                             avatar: const Icon(Icons.image_outlined, size: 16),
                             label: Text(
-                              m.description?.isNotEmpty == true ? m.description! : 'Anhang #${m.id}',
+                              m.description?.isNotEmpty == true
+                                  ? m.description!
+                                  : context.tr('Anhang #${m.id}', 'Attachment #${m.id}'),
                             ),
                             onDeleted: () => setState(() => _uploadedMedia.remove(m)),
                           ),
@@ -1049,15 +1182,15 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       child: DropdownButton<String>(
                         value: _visibility,
                         isDense: true,
-                        items: const [
+                        items: [
                           DropdownMenuItem(
                             value: 'public',
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.public_rounded, size: 16),
-                                SizedBox(width: 6),
-                                Text('Öffentlich'),
+                                const Icon(Icons.public_rounded, size: 16),
+                                const SizedBox(width: 6),
+                                Text(context.tr('Öffentlich', 'Public')),
                               ],
                             ),
                           ),
@@ -1066,9 +1199,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.lock_open_rounded, size: 16),
-                                SizedBox(width: 6),
-                                Text('Ungelistet'),
+                                const Icon(Icons.lock_open_rounded, size: 16),
+                                const SizedBox(width: 6),
+                                Text(context.tr('Ungelistet', 'Unlisted')),
                               ],
                             ),
                           ),
@@ -1077,9 +1210,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.group_rounded, size: 16),
-                                SizedBox(width: 6),
-                                Text('Privat (Standard-ACL)'),
+                                const Icon(Icons.group_rounded, size: 16),
+                                const SizedBox(width: 6),
+                                Text(context.tr('Privat (Standard-ACL)', 'Private (Default ACL)')),
                               ],
                             ),
                           ),
@@ -1088,9 +1221,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.mail_outline_rounded, size: 16),
-                                SizedBox(width: 6),
-                                Text('Direkt (@Erwähnte)'),
+                                const Icon(Icons.mail_outline_rounded, size: 16),
+                                const SizedBox(width: 6),
+                                Text(context.tr('Direkt (@Erwähnte)', 'Direct (@Mentioned)')),
                               ],
                             ),
                           ),
@@ -1108,8 +1241,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                               _allowCids.isNotEmpty ||
                               _denyGids.isNotEmpty ||
                               _denyCids.isNotEmpty)
-                          ? '4-Wege-ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})'
-                          : '4-Wege-ACL (Kreise/Kontakte)',
+                          ? context.tr(
+                              '4-Wege-ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})',
+                              '4-Way ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})',
+                            )
+                          : context.tr(
+                              '4-Wege-ACL (Kreise/Kontakte)',
+                              '4-Way ACL (Circles/Contacts)',
+                            ),
                     ),
                     selected: _showAcl ||
                         _allowGids.isNotEmpty ||
@@ -1120,7 +1259,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   ),
                   FilterChip(
                     avatar: const Icon(Icons.visibility_off_outlined, size: 16),
-                    label: const Text('Sensible Medien'),
+                    label: Text(context.tr('Sensible Medien', 'Sensitive media')),
                     selected: _sensitive,
                     onSelected: (v) => setState(() => _sensitive = v),
                   ),
@@ -1148,16 +1287,19 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                             children: [
                               const Icon(Icons.admin_panel_settings_outlined, size: 18),
                               const SizedBox(width: 6),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'Granulare Friendica-Zugriffsrechte (Allow / Deny)',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                  context.tr(
+                                    'Granulare Friendica-Zugriffsrechte (Allow / Deny)',
+                                    'Granular Friendica Access Control (Allow / Deny)',
+                                  ),
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                                 ),
                               ),
                               TextButton.icon(
                                 onPressed: _saveAclPreset,
                                 icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                                label: const Text('Als Vorlage'),
+                                label: Text(context.tr('Als Vorlage', 'Save preset')),
                               ),
                             ],
                           ),
@@ -1191,12 +1333,19 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                           const SizedBox(height: 8),
                           circlesAsync.when(
                             loading: () => const LinearProgressIndicator(),
-                            error: (e, _) => Text('Kreise nicht ladbar: $e'),
+                            error: (e, _) => Text(
+                              context.tr('Kreise nicht ladbar: $e', 'Failed to load circles: $e'),
+                            ),
                             data: (circles) => Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Sichtbar für Kreise (Erlauben):',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                Text(
+                                  context.tr(
+                                    'Sichtbar für Kreise (Erlauben):',
+                                    'Visible to circles (Allow):',
+                                  ),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
                                 const SizedBox(height: 4),
                                 Wrap(
                                   spacing: 6,
@@ -1221,8 +1370,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                                       .toList(),
                                 ),
                                 const SizedBox(height: 8),
-                                const Text('Ausgeschlossene Kreise (Verweigern):',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                Text(
+                                  context.tr(
+                                    'Ausgeschlossene Kreise (Verweigern):',
+                                    'Excluded circles (Deny):',
+                                  ),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
                                 const SizedBox(height: 4),
                                 Wrap(
                                   spacing: 6,
@@ -1290,10 +1444,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       segments: [
-        const ButtonSegment(
+        ButtonSegment(
           value: _ComposerViewMode.write,
-          icon: Icon(Icons.edit_outlined, size: 15),
-          label: Text('Schreiben', style: TextStyle(fontSize: 12)),
+          icon: const Icon(Icons.edit_outlined, size: 15),
+          label: Text(context.tr('Schreiben', 'Write'), style: const TextStyle(fontSize: 12)),
         ),
         if (canSplit)
           const ButtonSegment(
@@ -1301,10 +1455,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
             icon: Icon(Icons.vertical_split_rounded, size: 15),
             label: Text('Split', style: TextStyle(fontSize: 12)),
           ),
-        const ButtonSegment(
+        ButtonSegment(
           value: _ComposerViewMode.preview,
-          icon: Icon(Icons.visibility_outlined, size: 15),
-          label: Text('Vorschau', style: TextStyle(fontSize: 12)),
+          icon: const Icon(Icons.visibility_outlined, size: 15),
+          label: Text(context.tr('Vorschau', 'Preview'), style: const TextStyle(fontSize: 12)),
         ),
       ],
       selected: {effectiveMode},
@@ -1332,10 +1486,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       minLines: null,
       textAlignVertical: TextAlignVertical.top,
       onChanged: (_) => setState(() {}),
-      decoration: const InputDecoration(
-        hintText: 'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
-        border: OutlineInputBorder(),
-        contentPadding: EdgeInsets.all(14),
+      decoration: InputDecoration(
+        hintText: context.tr(
+          'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
+          'Write your post (BBCode & Markdown supported)…',
+        ),
+        border: const OutlineInputBorder(),
+        contentPadding: const EdgeInsets.all(14),
       ),
     );
 
@@ -1368,8 +1525,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
             const SizedBox(height: 6),
             Text(
               isMobilePlatform
-                  ? '${_bodyCtrl.text.length} / $maxChars Zeichen'
-                  : '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
+                  ? context.tr(
+                      '${_bodyCtrl.text.length} / $maxChars Zeichen',
+                      '${_bodyCtrl.text.length} / $maxChars characters',
+                    )
+                  : context.tr(
+                      '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
+                      '${_bodyCtrl.text.length} / $maxChars characters • Images via Ctrl+V or Drag & Drop',
+                    ),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
@@ -1400,12 +1563,12 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
             _ => Icons.mail_outline_rounded,
           };
     final visLabel = hasCustomAcl
-        ? '4-Wege-ACL'
+        ? context.tr('4-Wege-ACL', '4-Way ACL')
         : switch (_visibility) {
-            'public' => 'Öffentlich',
-            'unlisted' => 'Nicht gelistet',
-            'private' => 'Nur Kontakte',
-            _ => 'Direkt',
+            'public' => context.tr('Öffentlich', 'Public'),
+            'unlisted' => context.tr('Nicht gelistet', 'Unlisted'),
+            'private' => context.tr('Nur Kontakte', 'Contacts only'),
+            _ => context.tr('Direkt', 'Direct'),
           };
 
     return Container(
@@ -1439,12 +1602,12 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      active?.displayName ?? 'Vorschau',
+                      active?.displayName ?? context.tr('Vorschau', 'Preview'),
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '${active?.fullHandle ?? ''} • Gerade eben',
+                      '${active?.fullHandle ?? ''} • ${context.tr('Gerade eben', 'Just now')}',
                       style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1499,7 +1662,11 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                   ),
                   TextButton(
                     onPressed: () => setState(() => _previewCwExpanded = !_previewCwExpanded),
-                    child: Text(_previewCwExpanded ? 'Verbergen' : 'Anzeigen'),
+                    child: Text(
+                      _previewCwExpanded
+                          ? context.tr('Verbergen', 'Hide')
+                          : context.tr('Anzeigen', 'Show'),
+                    ),
                   ),
                 ],
               ),
@@ -1525,7 +1692,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 padding: const EdgeInsets.symmetric(vertical: 28),
                 child: Center(
                   child: Text(
-                    'Deine Live-Beitragsvorschau erscheint hier automatisch beim Tippen…',
+                    context.tr(
+                      'Deine Live-Beitragsvorschau erscheint hier automatisch beim Tippen…',
+                      'Your live post preview appears here automatically as you type…',
+                    ),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
                   ),

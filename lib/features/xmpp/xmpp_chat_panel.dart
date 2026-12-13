@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/app_l10n.dart';
 import '../../core/state/app_providers.dart';
 import '../../app/theme.dart';
 import '../../core/xmpp/xmpp_models.dart';
@@ -95,7 +96,14 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     final pass = _passCtrl.text;
     if (jid.isEmpty || !jid.contains('@') || pass.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bitte gültige JID (user@server.tld) und Passwort eingeben.')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Bitte gültige JID (user@server.tld) und Passwort eingeben.',
+              'Please enter a valid JID (user@server.tld) and password.',
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -116,7 +124,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('XMPP-Kontakt hinzufügen'),
+        title: Text(ctx.tr('XMPP-Kontakt hinzufügen', 'Add XMPP contact')),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: Column(
@@ -126,24 +134,30 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               TextField(
                 controller: jidCtrl,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Jabber / XMPP-ID *',
-                  hintText: 'freund@jabber.de',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('Jabber / XMPP-ID *', 'Jabber / XMPP ID *'),
+                  hintText: ctx.tr('freund@jabber.de', 'friend@jabber.org'),
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Anzeigename (optional)',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('Anzeigename (optional)', 'Display name (optional)'),
                 ),
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Hinzufügen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Hinzufügen', 'Add')),
+          ),
         ],
       ),
     );
@@ -161,7 +175,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('XMPP-Gruppenraum (MUC) beitreten'),
+        title: Text(ctx.tr('XMPP-Gruppenraum (MUC) beitreten', 'Join XMPP group room (MUC)')),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: Column(
@@ -171,22 +185,30 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               TextField(
                 controller: roomCtrl,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Raum-JID *',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('Raum-JID *', 'Room JID *'),
                   hintText: 'friendica@conference.jabber.de',
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: nickCtrl,
-                decoration: const InputDecoration(labelText: 'Nickname im Raum'),
+                decoration: InputDecoration(
+                  labelText: ctx.tr('Nickname im Raum', 'Nickname in room'),
+                ),
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Beitreten')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Beitreten', 'Join')),
+          ),
         ],
       ),
     );
@@ -210,7 +232,11 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               children: [
                 Icon(Icons.verified_user_rounded, color: cs.primary, size: 22),
                 const SizedBox(width: 8),
-                const Expanded(child: Text('OMEMO-Schlüssel & Fingerabdrücke')),
+                Expanded(
+                  child: Text(
+                    ctx.tr('OMEMO-Schlüssel & Fingerabdrücke', 'OMEMO keys & fingerprints'),
+                  ),
+                ),
               ],
             ),
             content: ResponsiveDialogContent(
@@ -225,8 +251,13 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   }
                   final items = snap.data!;
                   if (items.isEmpty) {
-                    return const Center(
-                      child: Text('OMEMO wird initialisiert… Bitte kurz warten.'),
+                    return Center(
+                      child: Text(
+                        ctx.tr(
+                          'OMEMO wird initialisiert… Bitte kurz warten.',
+                          'Initializing OMEMO… Please wait.',
+                        ),
+                      ),
                     );
                   }
                   return ListView.separated(
@@ -267,7 +298,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                 Expanded(
                                   child: Text(
                                     isThisApp
-                                        ? 'Dieses Gerät (Rarounic) • ID ${fp.deviceId}'
+                                        ? ctx.tr(
+                                            'Dieses Gerät (Rarounic) • ID ${fp.deviceId}',
+                                            'This device (Rarounic) • ID ${fp.deviceId}',
+                                          )
                                         : '${fp.bareJid} • ID ${fp.deviceId}',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
@@ -277,15 +311,20 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                   ),
                                 ),
                                 IconButton(
-                                  tooltip: 'Fingerabdruck kopieren',
+                                  tooltip: ctx.tr('Fingerabdruck kopieren', 'Copy fingerprint'),
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.copy_rounded, size: 15),
                                   onPressed: () {
                                     Clipboard.setData(ClipboardData(text: fp.fingerprint));
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('OMEMO-Fingerabdruck kopiert'),
-                                        duration: Duration(seconds: 2),
+                                      SnackBar(
+                                        content: Text(
+                                          context.tr(
+                                            'OMEMO-Fingerabdruck kopiert',
+                                            'OMEMO fingerprint copied',
+                                          ),
+                                        ),
+                                        duration: const Duration(seconds: 2),
                                       ),
                                     );
                                   },
@@ -305,10 +344,19 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                             const SizedBox(height: 2),
                             Text(
                               isThisApp
-                                  ? 'Eigener Identitätsschlüssel (XEP-0384 / Conversations-kompatibel)'
+                                  ? ctx.tr(
+                                      'Eigener Identitätsschlüssel (XEP-0384 / Conversations-kompatibel)',
+                                      'Own identity key (XEP-0384 / Conversations compatible)',
+                                    )
                                   : (fp.hasSession
-                                      ? 'Aktive Signal-Sitzung (vertraut via BTBV)'
-                                      : 'Gerät bekannt – Schlüsselbund wird bei Bedarf geladen'),
+                                      ? ctx.tr(
+                                          'Aktive Signal-Sitzung (vertraut via BTBV)',
+                                          'Active Signal session (trusted via BTBV)',
+                                        )
+                                      : ctx.tr(
+                                          'Gerät bekannt – Schlüsselbund wird bei Bedarf geladen',
+                                          'Device known – key bundle will be loaded when needed',
+                                        )),
                               style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant),
                             ),
                           ],
@@ -327,11 +375,11 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   setDialogState(() {});
                 },
                 icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('Schlüssel aktualisieren'),
+                label: Text(ctx.tr('Schlüssel aktualisieren', 'Refresh keys')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Schließen'),
+                child: Text(ctx.tr('Schließen', 'Close')),
               ),
             ],
           );
@@ -349,13 +397,19 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
           final logs = ref.watch(xmppProvider).diagnosticLogs;
           return AlertDialog(
             insetPadding: responsiveDialogInsetPadding(ctx),
-            title: const Text('XMPP-Diagnose (Bookmarks & PEP)'),
+            title: Text(
+              ctx.tr('XMPP-Diagnose (Bookmarks & PEP)', 'XMPP diagnostics (Bookmarks & PEP)'),
+            ),
             content: ResponsiveDialogContent(
               size: DialogSize.large,
               desktopHeight: 460,
               mobileHeight: 320,
               child: logs.isEmpty
-                  ? const Center(child: Text('Warte auf Server-Antworten…'))
+                  ? Center(
+                      child: Text(
+                        ctx.tr('Warte auf Server-Antworten…', 'Waiting for server responses…'),
+                      ),
+                    )
                   : SingleChildScrollView(
                       child: SelectableText(
                         logs.join('\n\n'),
@@ -366,11 +420,11 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             actions: [
               TextButton(
                 onPressed: () => ref.read(xmppProvider.notifier).syncBookmarks(),
-                child: const Text('Neu abfragen'),
+                child: Text(ctx.tr('Neu abfragen', 'Refresh')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Schließen'),
+                child: Text(ctx.tr('Schließen', 'Close')),
               ),
             ],
           );
@@ -385,30 +439,46 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Raum „${muc.displayName}“ verlassen?'),
+          title: Text(
+            ctx.tr(
+              'Raum „${muc.displayName}“ verlassen?',
+              'Leave room “${muc.displayName}”?',
+            ),
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Du verlässt den Gruppenraum ${muc.bareJid} (XEP-0045).',
+                ctx.tr(
+                  'Du verlässt den Gruppenraum ${muc.bareJid} (XEP-0045).',
+                  'You are leaving the group room ${muc.bareJid} (XEP-0045).',
+                ),
                 style: Theme.of(ctx).textTheme.bodyMedium,
               ),
               const SizedBox(height: 8),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                title: const Text('Lokalen Chatverlauf ebenfalls löschen'),
+                title: Text(
+                  ctx.tr(
+                    'Lokalen Chatverlauf ebenfalls löschen',
+                    'Also delete local chat history',
+                  ),
+                ),
                 value: deleteHistory,
                 onChanged: (v) => setDialogState(() => deleteHistory = v ?? true),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Verlassen'),
+              child: Text(ctx.tr('Verlassen', 'Leave')),
             ),
           ],
         ),
@@ -425,14 +495,27 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Kontakt „${contact.displayName}“ entfernen?'),
-        content: Text('${contact.bareJid} wird aus deiner XMPP-Kontaktliste (Roster) entfernt.'),
+        title: Text(
+          ctx.tr(
+            'Kontakt „${contact.displayName}“ entfernen?',
+            'Remove contact “${contact.displayName}”?',
+          ),
+        ),
+        content: Text(
+          ctx.tr(
+            '${contact.bareJid} wird aus deiner XMPP-Kontaktliste (Roster) entfernt.',
+            '${contact.bareJid} will be removed from your XMPP contact list (roster).',
+          ),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Entfernen'),
+            child: Text(ctx.tr('Entfernen', 'Remove')),
           ),
         ],
       ),
@@ -474,7 +557,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               children: [
                 if (connected && xmpp.activeChatJid != null)
                   IconButton(
-                    tooltip: 'Zur Kontaktliste',
+                    tooltip: context.tr('Zur Kontaktliste', 'Back to contact list'),
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.arrow_back_rounded, size: 20),
                     onPressed: () => ref.read(xmppProvider.notifier).selectChat(null),
@@ -521,7 +604,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                             child: Text(
                               connected && xmpp.activeChatJid != null
                                   ? (xmpp.contacts[xmpp.activeChatJid]?.isTyping == true
-                                      ? 'schreibt…'
+                                      ? context.tr('schreibt…', 'typing…')
                                       : xmpp.activeChatJid!)
                                   : '${xmpp.status.label}${xmpp.config != null && connected ? " • ${xmpp.config!.bareJid}" : ""}',
                               style: Theme.of(context)
@@ -543,8 +626,14 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         final omemoOn = xmpp.omemoEnabledChats.contains(xmpp.activeChatJid);
                         return IconButton(
                           tooltip: omemoOn
-                              ? 'OMEMO Ende-zu-Ende-Verschlüsselung aktiv (klicken zum Deaktivieren)'
-                              : 'OMEMO Ende-zu-Ende-Verschlüsselung aktivieren',
+                              ? context.tr(
+                                  'OMEMO Ende-zu-Ende-Verschlüsselung aktiv (klicken zum Deaktivieren)',
+                                  'OMEMO end-to-end encryption active (click to disable)',
+                                )
+                              : context.tr(
+                                  'OMEMO Ende-zu-Ende-Verschlüsselung aktivieren',
+                                  'Enable OMEMO end-to-end encryption',
+                                ),
                           visualDensity: VisualDensity.compact,
                           icon: Icon(
                             omemoOn ? Icons.lock_rounded : Icons.lock_open_rounded,
@@ -560,7 +649,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   if (xmpp.activeChatJid != null &&
                       xmpp.contacts[xmpp.activeChatJid]?.isMuc == true)
                     IconButton(
-                      tooltip: 'Gruppenraum (MUC) verlassen',
+                      tooltip: context.tr('Gruppenraum (MUC) verlassen', 'Leave group room (MUC)'),
                       visualDensity: VisualDensity.compact,
                       icon: Icon(Icons.exit_to_app_rounded, size: 19, color: cs.error),
                       onPressed: () {
@@ -569,7 +658,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                       },
                     ),
                   PopupMenuButton<XmppPresenceState>(
-                    tooltip: 'Status ändern',
+                    tooltip: context.tr('Status ändern', 'Change status'),
                     icon: Icon(Icons.circle, size: 13, color: xmpp.ownPresence.color),
                     onSelected: (p) => ref.read(xmppProvider.notifier).setOwnPresence(p),
                     itemBuilder: (_) => XmppPresenceState.values
@@ -588,7 +677,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         .toList(),
                   ),
                   PopupMenuButton<String>(
-                    tooltip: 'XMPP Aktionen',
+                    tooltip: context.tr('XMPP Aktionen', 'XMPP actions'),
                     icon: const Icon(Icons.more_vert_rounded, size: 19),
                     onSelected: (val) {
                       switch (val) {
@@ -601,8 +690,13 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         case 'sync_bookmarks':
                           ref.read(xmppProvider.notifier).syncBookmarks();
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Synchronisiere gespeicherte Gruppenräume (Bookmarks)…'),
+                            SnackBar(
+                              content: Text(
+                                context.tr(
+                                  'Synchronisiere gespeicherte Gruppenräume (Bookmarks)…',
+                                  'Syncing saved group rooms (Bookmarks)…',
+                                ),
+                              ),
                             ),
                           );
                           break;
@@ -620,29 +714,60 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                           break;
                       }
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'add', child: Text('Kontakt hinzufügen')),
-                      PopupMenuItem(value: 'muc', child: Text('Gruppenraum (MUC) beitreten')),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'add',
+                        child: Text(context.tr('Kontakt hinzufügen', 'Add contact')),
+                      ),
+                      PopupMenuItem(
+                        value: 'muc',
+                        child: Text(
+                          context.tr('Gruppenraum (MUC) beitreten', 'Join group room (MUC)'),
+                        ),
+                      ),
                       PopupMenuItem(
                         value: 'sync_bookmarks',
-                        child: Text('Gruppenräume (Bookmarks) synchronisieren'),
+                        child: Text(
+                          context.tr(
+                            'Gruppenräume (Bookmarks) synchronisieren',
+                            'Sync group rooms (Bookmarks)',
+                          ),
+                        ),
                       ),
                       PopupMenuItem(
                         value: 'omemo_keys',
-                        child: Text('OMEMO-Schlüssel & Fingerabdrücke'),
+                        child: Text(
+                          context.tr(
+                            'OMEMO-Schlüssel & Fingerabdrücke',
+                            'OMEMO keys & fingerprints',
+                          ),
+                        ),
                       ),
                       PopupMenuItem(
                         value: 'diagnostics',
-                        child: Text('XMPP-Diagnose (Bookmarks & PEP)'),
+                        child: Text(
+                          context.tr(
+                            'XMPP-Diagnose (Bookmarks & PEP)',
+                            'XMPP diagnostics (Bookmarks & PEP)',
+                          ),
+                        ),
                       ),
-                      PopupMenuDivider(),
-                      PopupMenuItem(value: 'disconnect', child: Text('Verbindung trennen')),
-                      PopupMenuItem(value: 'forget', child: Text('XMPP-Daten löschen')),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'disconnect',
+                        child: Text(context.tr('Verbindung trennen', 'Disconnect')),
+                      ),
+                      PopupMenuItem(
+                        value: 'forget',
+                        child: Text(context.tr('XMPP-Daten löschen', 'Clear XMPP data')),
+                      ),
                     ],
                   ),
                 ],
                 IconButton(
-                  tooltip: isMobilePlatform ? 'Chat schließen' : 'Chat ausblenden (Strg+M)',
+                  tooltip: isMobilePlatform
+                      ? context.tr('Chat schließen', 'Close chat')
+                      : context.tr('Chat ausblenden (Strg+M)', 'Hide chat (Ctrl+M)'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.close_rounded, size: 20),
                   onPressed: widget.onClose,
@@ -687,7 +812,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Einfach JID & Passwort eingeben – Server & Port werden automatisch per DNS-SRV ermittelt (wie bei Conversations).',
+                    context.tr(
+                      'Einfach JID & Passwort eingeben – Server & Port werden automatisch per DNS-SRV ermittelt (wie bei Conversations).',
+                      'Simply enter your JID & password – server & port are detected automatically via DNS-SRV (just like Conversations).',
+                    ),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
@@ -697,10 +825,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
           const SizedBox(height: 16),
           TextField(
             controller: _jidCtrl,
-            decoration: const InputDecoration(
-              labelText: 'XMPP-Adresse (JID)',
+            decoration: InputDecoration(
+              labelText: context.tr('XMPP-Adresse (JID)', 'XMPP address (JID)'),
               hintText: 'name@server.tld',
-              prefixIcon: Icon(Icons.alternate_email_rounded),
+              prefixIcon: const Icon(Icons.alternate_email_rounded),
               isDense: true,
             ),
           ),
@@ -709,7 +837,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             controller: _passCtrl,
             obscureText: _obscurePass,
             decoration: InputDecoration(
-              labelText: 'Passwort',
+              labelText: context.tr('Passwort', 'Password'),
               prefixIcon: const Icon(Icons.lock_outline_rounded),
               isDense: true,
               suffixIcon: IconButton(
@@ -724,7 +852,12 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             style: TextButton.styleFrom(alignment: Alignment.centerLeft),
             onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
             icon: Icon(_showAdvanced ? Icons.expand_less : Icons.expand_more, size: 18),
-            label: const Text('Erweiterte Server-Einstellungen (optional)'),
+            label: Text(
+              context.tr(
+                'Erweiterte Server-Einstellungen (optional)',
+                'Advanced server settings (optional)',
+              ),
+            ),
           ),
           if (_showAdvanced) ...[
             const SizedBox(height: 6),
@@ -758,7 +891,12 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               contentPadding: EdgeInsets.zero,
               dense: true,
               value: _useDirectTls,
-              title: const Text('Direktes TLS (Port 5223 statt STARTTLS)'),
+              title: Text(
+                context.tr(
+                  'Direktes TLS (Port 5223 statt STARTTLS)',
+                  'Direct TLS (port 5223 instead of STARTTLS)',
+                ),
+              ),
               onChanged: (v) {
                 setState(() {
                   _useDirectTls = v ?? false;
@@ -774,7 +912,12 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               contentPadding: EdgeInsets.zero,
               dense: true,
               value: _allowSelfSigned,
-              title: const Text('Selbstsigniertes Zertifikat akzeptieren'),
+              title: Text(
+                context.tr(
+                  'Selbstsigniertes Zertifikat akzeptieren',
+                  'Accept self-signed certificate',
+                ),
+              ),
               onChanged: (v) => setState(() => _allowSelfSigned = v ?? false),
             ),
           ],
@@ -788,7 +931,9 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.login_rounded, size: 18),
-            label: Text(busy ? xmpp.status.label : 'Mit XMPP verbinden'),
+            label: Text(
+              busy ? xmpp.status.label : context.tr('Mit XMPP verbinden', 'Connect to XMPP'),
+            ),
           ),
           if (xmpp.error != null) ...[
             const SizedBox(height: 12),
@@ -823,7 +968,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 child: OutlinedButton.icon(
                   onPressed: _addContactDialog,
                   icon: const Icon(Icons.person_add_alt_1_outlined, size: 16),
-                  label: const Text('Kontakt'),
+                  label: Text(context.tr('Kontakt', 'Contact')),
                 ),
               ),
               const SizedBox(width: 8),
@@ -831,7 +976,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 child: OutlinedButton.icon(
                   onPressed: _joinMucDialog,
                   icon: const Icon(Icons.groups_outlined, size: 16),
-                  label: const Text('Raum (MUC)'),
+                  label: Text(context.tr('Raum (MUC)', 'Room (MUC)')),
                 ),
               ),
             ],
@@ -850,7 +995,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 children: [
                   Expanded(
                     child: Text(
-                      '$sub möchte chatten',
+                      context.tr('$sub möchte chatten', '$sub wants to chat'),
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -871,7 +1016,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      'Noch keine XMPP-Kontakte im Roster.\nFüge oben einen Kontakt hinzu oder tritt einem Gruppenraum bei.',
+                      context.tr(
+                        'Noch keine XMPP-Kontakte im Roster.\nFüge oben einen Kontakt hinzu oder tritt einem Gruppenraum bei.',
+                        'No XMPP contacts in roster yet.\nAdd a contact above or join a group room.',
+                      ),
                       textAlign: TextAlign.center,
                       style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
                     ),
@@ -943,7 +1091,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                     ),
                                     Text(
                                       c.isTyping
-                                          ? 'schreibt…'
+                                          ? context.tr('schreibt…', 'typing…')
                                           : (c.lastMessage.isNotEmpty
                                               ? c.lastMessage
                                               : (c.statusText.isNotEmpty
@@ -976,7 +1124,9 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                   ),
                                 ),
                               PopupMenuButton<String>(
-                                tooltip: c.isMuc ? 'Raum-Optionen' : 'Kontakt-Optionen',
+                                tooltip: c.isMuc
+                                    ? context.tr('Raum-Optionen', 'Room options')
+                                    : context.tr('Kontakt-Optionen', 'Contact options'),
                                 padding: EdgeInsets.zero,
                                 iconSize: 18,
                                 icon: Icon(Icons.more_vert_rounded,
@@ -997,18 +1147,20 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                           Icon(Icons.exit_to_app_rounded,
                                               size: 17, color: cs.error),
                                           const SizedBox(width: 8),
-                                          Text('Raum verlassen',
-                                              style: TextStyle(color: cs.error)),
+                                          Text(
+                                            context.tr('Raum verlassen', 'Leave room'),
+                                            style: TextStyle(color: cs.error),
+                                          ),
                                         ],
                                       ),
                                     ),
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'clear',
                                     child: Row(
                                       children: [
-                                        Icon(Icons.cleaning_services_outlined, size: 17),
-                                        SizedBox(width: 8),
-                                        Text('Verlauf leeren'),
+                                        const Icon(Icons.cleaning_services_outlined, size: 17),
+                                        const SizedBox(width: 8),
+                                        Text(context.tr('Verlauf leeren', 'Clear history')),
                                       ],
                                     ),
                                   ),
@@ -1020,8 +1172,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                           Icon(Icons.person_remove_outlined,
                                               size: 17, color: cs.error),
                                           const SizedBox(width: 8),
-                                          Text('Kontakt entfernen',
-                                              style: TextStyle(color: cs.error)),
+                                          Text(
+                                            context.tr('Kontakt entfernen', 'Remove contact'),
+                                            style: TextStyle(color: cs.error),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -1069,8 +1223,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       final today = DateTime(now.year, now.month, now.day);
       final msgDay = DateTime(local.year, local.month, local.day);
       final diff = today.difference(msgDay).inDays;
-      if (diff == 0) return 'Heute';
-      if (diff == 1) return 'Gestern';
+      if (diff == 0) return context.tr('Heute', 'Today');
+      if (diff == 1) return context.tr('Gestern', 'Yesterday');
       return DateFormat('dd.MM.yyyy').format(local);
     }
 
@@ -1090,12 +1244,18 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Lade Verlauf vom XMPP-Server (MAM)…',
+                          context.tr(
+                            'Lade Verlauf vom XMPP-Server (MAM)…',
+                            'Loading history from XMPP server (MAM)…',
+                          ),
                           style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
                         ),
                       ] else ...[
                         Text(
-                          'Noch keine Nachrichten mit $chatJid.',
+                          context.tr(
+                            'Noch keine Nachrichten mit $chatJid.',
+                            'No messages with $chatJid yet.',
+                          ),
                           style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
                           textAlign: TextAlign.center,
                         ),
@@ -1105,7 +1265,9 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                             onPressed: () =>
                                 ref.read(xmppProvider.notifier).loadOlderHistory(chatJid),
                             icon: const Icon(Icons.history_rounded, size: 16),
-                            label: const Text('Verlauf vom Server laden'),
+                            label: Text(
+                              context.tr('Verlauf vom Server laden', 'Load history from server'),
+                            ),
                           ),
                         ],
                       ],
@@ -1143,7 +1305,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                       ),
                                       const SizedBox(width: 8),
                                       Text(
-                                        'Lade ältere Nachrichten…',
+                                        context.tr(
+                                          'Lade ältere Nachrichten…',
+                                          'Loading older messages…',
+                                        ),
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           color: cs.onSurfaceVariant,
@@ -1159,9 +1324,12 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                   onPressed: () =>
                                       ref.read(xmppProvider.notifier).loadOlderHistory(chatJid),
                                   icon: const Icon(Icons.history_rounded, size: 15),
-                                  label: const Text(
-                                    'Ältere Nachrichten laden',
-                                    style: TextStyle(fontSize: 12),
+                                  label: Text(
+                                    context.tr(
+                                      'Ältere Nachrichten laden',
+                                      'Load older messages',
+                                    ),
+                                    style: const TextStyle(fontSize: 12),
                                   ),
                                 ),
                         ),
@@ -1277,7 +1445,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                     if (m.edited) ...[
                                       const SizedBox(width: 4),
                                       Text(
-                                        '• bearbeitet',
+                                        context.tr('• bearbeitet', '• edited'),
                                         style: TextStyle(
                                           fontSize: 9.5,
                                           fontStyle: FontStyle.italic,
@@ -1332,8 +1500,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   onSubmitted: (_) => sendNow(),
                   decoration: InputDecoration(
                     hintText: isOmemoActive
-                        ? 'OMEMO-verschlüsselte Nachricht…'
-                        : 'XMPP-Nachricht…',
+                        ? context.tr('OMEMO-verschlüsselte Nachricht…', 'OMEMO encrypted message…')
+                        : context.tr('XMPP-Nachricht…', 'XMPP message…'),
                     prefixIcon: isOmemoActive
                         ? const Icon(Icons.lock_rounded, size: 17, color: Color(0xFF22C55E))
                         : null,
@@ -1344,7 +1512,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               ),
               const SizedBox(width: 6),
               IconButton.filled(
-                tooltip: 'Senden',
+                tooltip: context.tr('Senden', 'Send'),
                 onPressed: sendNow,
                 icon: const Icon(Icons.send_rounded, size: 18),
               ),

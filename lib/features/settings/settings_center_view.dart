@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../core/auth/master_password_service.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
@@ -18,8 +19,11 @@ class _FriendicaSettingsSection {
   const _FriendicaSettingsSection({
     required this.id,
     required this.category,
+    required this.categoryEn,
     required this.title,
+    required this.titleEn,
     required this.subtitle,
+    required this.subtitleEn,
     required this.path,
     required this.icon,
     required this.keywords,
@@ -27,11 +31,18 @@ class _FriendicaSettingsSection {
 
   final String id;
   final String category;
+  final String categoryEn;
   final String title;
+  final String titleEn;
   final String subtitle;
+  final String subtitleEn;
   final String path;
   final IconData icon;
   final String keywords;
+
+  String localizedCategory(bool isDe) => isDe ? category : categoryEn;
+  String localizedTitle(bool isDe) => isDe ? title : titleEn;
+  String localizedSubtitle(bool isDe) => isDe ? subtitle : subtitleEn;
 }
 
 const _friendicaServerSections = <_FriendicaSettingsSection>[
@@ -39,82 +50,109 @@ const _friendicaServerSections = <_FriendicaSettingsSection>[
   _FriendicaSettingsSection(
     id: 'account',
     category: 'Konto & Sicherheit',
+    categoryEn: 'Account & Security',
     title: 'Konto, E-Mail & Privatsphäre',
+    titleEn: 'Account, Email & Privacy',
     subtitle: 'Passwort, Sprache, Benachrichtigungen, Auto-Ablauf, Sichtbarkeit',
+    subtitleEn: 'Password, language, notifications, auto-expire, visibility',
     path: '/settings/account',
     icon: Icons.manage_accounts_rounded,
-    keywords: 'passwort email sprache benachrichtigung ablauf standard sichtbar konto',
+    keywords: 'passwort password email sprache language benachrichtigung ablauf standard sichtbar konto account',
   ),
   _FriendicaSettingsSection(
     id: '2fa',
     category: 'Konto & Sicherheit',
+    categoryEn: 'Account & Security',
     title: 'Zwei-Faktor-Auth (2FA)',
+    titleEn: 'Two-Factor Auth (2FA)',
     subtitle: 'Authenticator-App (TOTP), Recovery-Codes & vertrauenswürdige Geräte',
+    subtitleEn: 'Authenticator app (TOTP), recovery codes & trusted devices',
     path: '/settings/2fa',
     icon: Icons.security_rounded,
-    keywords: '2fa totp sicherheit authenticator recovery code',
+    keywords: '2fa totp sicherheit security authenticator recovery code',
   ),
   _FriendicaSettingsSection(
     id: 'app_passwords',
     category: 'Konto & Sicherheit',
+    categoryEn: 'Account & Security',
     title: 'App-Passwörter',
+    titleEn: 'App Passwords',
     subtitle: 'Anwendungsspezifische Passwörter für Clients verwalten',
+    subtitleEn: 'Manage application-specific passwords for clients',
     path: '/settings/2fa/app_specific',
     icon: Icons.key_rounded,
-    keywords: 'app passwort spezifisch client login',
+    keywords: 'app passwort password spezifisch client login',
   ),
   _FriendicaSettingsSection(
     id: 'oauth',
     category: 'Konto & Sicherheit',
+    categoryEn: 'Account & Security',
     title: 'Verbundene Apps (OAuth)',
+    titleEn: 'Connected Apps (OAuth)',
     subtitle: 'Zugriffsberechtigungen externer Apps einsehen & widerrufen',
+    subtitleEn: 'Inspect & revoke permissions of external apps',
     path: '/settings/oauth',
     icon: Icons.apps_rounded,
-    keywords: 'oauth token apps berechtigung widerrufen',
+    keywords: 'oauth token apps berechtigung permissions widerrufen revoke',
   ),
   _FriendicaSettingsSection(
     id: 'delegation',
     category: 'Konto & Sicherheit',
+    categoryEn: 'Account & Security',
     title: 'Delegation & Kontowechsel',
+    titleEn: 'Delegation & Account Switching',
     subtitle: 'Verwaltung anderer Konten, Foren & Seiten delegieren',
+    subtitleEn: 'Delegate management of other accounts, forums & pages',
     path: '/settings/delegation',
     icon: Icons.supervisor_account_rounded,
-    keywords: 'delegation forum seite verwalten konto',
+    keywords: 'delegation forum seite page verwalten konto account',
   ),
 
   // Oberfläche & Features
   _FriendicaSettingsSection(
     id: 'features',
     category: 'Oberfläche & Features',
+    categoryEn: 'Interface & Features',
     title: 'Zusatzfunktionen (Features)',
+    titleEn: 'Additional Features',
     subtitle: 'Alle Friendica-Feature-Schalter: Kategorien, ACLs, Editor, Archiv',
+    subtitleEn: 'All Friendica feature toggles: categories, ACLs, editor, archive',
     path: '/settings/features',
     icon: Icons.auto_awesome_rounded,
-    keywords: 'features zusatzfunktionen kategorien editor archiv acl',
+    keywords: 'features zusatzfunktionen kategorien categories editor archiv archive acl',
   ),
   _FriendicaSettingsSection(
     id: 'display',
     category: 'Oberfläche & Features',
+    categoryEn: 'Interface & Features',
     title: 'Anzeige & Medien',
+    titleEn: 'Display & Media',
     subtitle: 'Web-Theme, NSFW, Inhaltswarnungen (CW), GIFs, Datumsformat',
+    subtitleEn: 'Web theme, NSFW, content warnings (CW), GIFs, date format',
     path: '/settings/display',
     icon: Icons.display_settings_rounded,
-    keywords: 'anzeige theme frio nsfw cw spoiler gif datum sprache',
+    keywords: 'anzeige display theme frio nsfw cw spoiler gif datum date sprache',
   ),
   _FriendicaSettingsSection(
     id: 'profile',
     category: 'Oberfläche & Features',
+    categoryEn: 'Interface & Features',
     title: 'Erweiterte Profile',
+    titleEn: 'Extended Profiles',
     subtitle: 'Mehrere Profile, Hobbys, Musik, Standort, Kontaktfelder',
+    subtitleEn: 'Multiple profiles, hobbies, music, location, contact fields',
     path: '/settings/profile',
     icon: Icons.badge_rounded,
-    keywords: 'profil hobbys musik standort mehrere profile felder',
+    keywords: 'profil profile hobbys musik music standort location felder fields',
   ),
   _FriendicaSettingsSection(
     id: 'channels',
     category: 'Oberfläche & Features',
+    categoryEn: 'Interface & Features',
     title: 'Kanäle konfigurieren',
+    titleEn: 'Configure Channels',
     subtitle: 'Gespeicherte Filter-Kanäle anlegen & bearbeiten',
+    subtitleEn: 'Create & edit saved filter channels',
     path: '/settings/channels',
     icon: Icons.podcasts_rounded,
     keywords: 'kanäle channels filter',
@@ -124,67 +162,88 @@ const _friendicaServerSections = <_FriendicaSettingsSection>[
   _FriendicaSettingsSection(
     id: 'addons',
     category: 'Addons & Netzwerke',
+    categoryEn: 'Addons & Networks',
     title: 'Addons & Plugins',
+    titleEn: 'Addons & Plugins',
     subtitle: 'Alle installierten Instanz-Addons & persönlichen Plugin-Optionen',
+    subtitleEn: 'All installed instance addons & personal plugin options',
     path: '/settings/addons',
     icon: Icons.extension_rounded,
-    keywords: 'addons plugins crossposter erweiterungen filter',
+    keywords: 'addons plugins crossposter erweiterungen extensions filter',
   ),
   _FriendicaSettingsSection(
     id: 'connectors',
     category: 'Addons & Netzwerke',
+    categoryEn: 'Addons & Networks',
     title: 'Konnektoren & Brücken',
+    titleEn: 'Connectors & Bridges',
     subtitle: 'Bluesky (AT-Protokoll), Diaspora, E-Mail, RSS/Atom, Crossposting',
+    subtitleEn: 'Bluesky (AT Protocol), Diaspora, Email, RSS/Atom, crossposting',
     path: '/settings/connectors',
     icon: Icons.hub_rounded,
-    keywords: 'konnektoren bluesky at diaspora email rss twitter crosspost brücke',
+    keywords: 'konnektoren connectors bluesky at diaspora email rss twitter crosspost brücke bridge',
   ),
   _FriendicaSettingsSection(
     id: 'server',
     category: 'Addons & Netzwerke',
+    categoryEn: 'Addons & Networks',
     title: 'Server & Instanz-Filter',
+    titleEn: 'Server & Instance Filters',
     subtitle: 'Persönliche Server-Verbindungen & blockierte Instanzen',
+    subtitleEn: 'Personal server connections & blocked instances',
     path: '/settings/server',
     icon: Icons.dns_rounded,
-    keywords: 'server instanzen domain blockieren föderation',
+    keywords: 'server instanzen instances domain blockieren block föderation federation',
   ),
 
   // Daten & Administration
   _FriendicaSettingsSection(
     id: 'attachments',
     category: 'Daten & Admin',
+    categoryEn: 'Data & Admin',
     title: 'Dateianhänge & Speicher',
+    titleEn: 'Attachments & Storage',
     subtitle: 'Hochgeladene Dateien & Speicherplatz verwalten',
+    subtitleEn: 'Manage uploaded files & storage quota',
     path: '/settings/attachments',
     icon: Icons.attach_file_rounded,
-    keywords: 'anhänge dateien speicher upload',
+    keywords: 'anhänge attachments dateien files speicher storage upload',
   ),
   _FriendicaSettingsSection(
     id: 'importcontacts',
     category: 'Daten & Admin',
+    categoryEn: 'Data & Admin',
     title: 'Kontakte importieren',
+    titleEn: 'Import Contacts',
     subtitle: 'CSV- oder Fediverse-Kontaktlisten importieren',
+    subtitleEn: 'Import CSV or Fediverse contact lists',
     path: '/settings/importcontacts',
     icon: Icons.upload_file_rounded,
-    keywords: 'kontakte import csv mastodon umzug',
+    keywords: 'kontakte contacts import csv mastodon umzug migrate',
   ),
   _FriendicaSettingsSection(
     id: 'userexport',
     category: 'Daten & Admin',
+    categoryEn: 'Data & Admin',
     title: 'Daten- & Konto-Export',
+    titleEn: 'Data & Account Export',
     subtitle: 'Vollständigen Konto- & DSGVO-Export herunterladen',
+    subtitleEn: 'Download full account & GDPR data export',
     path: '/settings/userexport',
     icon: Icons.download_rounded,
-    keywords: 'export backup dsgvo daten herunterladen',
+    keywords: 'export backup dsgvo gdpr daten data download herunterladen',
   ),
   _FriendicaSettingsSection(
     id: 'admin',
     category: 'Daten & Admin',
+    categoryEn: 'Data & Admin',
     title: 'Instanz-Administration',
+    titleEn: 'Instance Administration',
     subtitle: 'Server-Admin-Bereich (für Instanz-Administratoren)',
+    subtitleEn: 'Server admin area (for instance administrators)',
     path: '/admin',
     icon: Icons.admin_panel_settings_rounded,
-    keywords: 'admin server verwaltung logs nutzer',
+    keywords: 'admin server verwaltung logs nutzer users',
   ),
 ];
 
@@ -330,14 +389,16 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
           _savingFlag = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Kontoeinstellung gespeichert.')),
+          SnackBar(content: Text(context.tr('Kontoeinstellung gespeichert.', 'Account setting saved.'))),
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _savingFlag = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Speichern fehlgeschlagen: $e')),
+          SnackBar(
+            content: Text(context.tr('Speichern fehlgeschlagen: $e', 'Failed to save: $e')),
+          ),
         );
       }
     }
@@ -353,18 +414,25 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
       });
       if (mounted) {
         final label = switch (action) {
-          'authorize' => 'angenommen',
-          'ignore' => 'ignoriert',
-          _ => 'abgelehnt',
+          'authorize' => context.tr('angenommen', 'accepted'),
+          'ignore' => context.tr('ignoriert', 'ignored'),
+          _ => context.tr('abgelehnt', 'rejected'),
         };
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Anfrage von ${req.effectiveName} $label.')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Anfrage von ${req.effectiveName} $label.',
+                'Request from ${req.effectiveName} $label.',
+              ),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fehler: $e')),
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
         );
       }
     }
@@ -412,7 +480,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  'Einstellungen',
+                  context.tr('Einstellungen', 'Settings'),
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
@@ -437,7 +505,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                   ),
                 const Spacer(),
                 IconButton(
-                  tooltip: 'Neu laden',
+                  tooltip: context.tr('Neu laden', 'Reload'),
                   onPressed: () {
                     _loadNativeAccountData();
                     _loadModerationLists();
@@ -464,7 +532,9 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
             tabs: [
                   Tab(
                     icon: isDesktop ? const Icon(Icons.public_rounded, size: 18) : null,
-                    text: isDesktop ? 'Friendica-Server & Addons' : 'Server & Addons',
+                    text: isDesktop
+                        ? context.tr('Friendica-Server & Addons', 'Friendica Server & Addons')
+                        : context.tr('Server & Addons', 'Server & Addons'),
                   ),
                   Tab(
                     icon: isDesktop
@@ -475,16 +545,22 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           )
                         : null,
                     text: _followRequests.isNotEmpty && !isDesktop
-                        ? 'Privatsphäre (${_followRequests.length})'
-                        : 'Konto & Privatsphäre',
+                        ? context.tr(
+                            'Privatsphäre (${_followRequests.length})',
+                            'Privacy (${_followRequests.length})',
+                          )
+                        : context.tr('Konto & Privatsphäre', 'Account & Privacy'),
                   ),
                   Tab(
                     icon: isDesktop ? const Icon(Icons.block_rounded, size: 18) : null,
-                    text: 'Blockiert & Stumm (${_blocked.length + _muted.length})',
+                    text: context.tr(
+                      'Blockiert & Stumm (${_blocked.length + _muted.length})',
+                      'Blocked & Muted (${_blocked.length + _muted.length})',
+                    ),
                   ),
                   Tab(
                     icon: isDesktop ? const Icon(Icons.palette_outlined, size: 18) : null,
-                    text: 'App & Design',
+                    text: context.tr('App & Design', 'App & Appearance'),
                   ),
                 ],
           ),
@@ -515,12 +591,13 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
     final accState = ref.watch(accountsProvider);
     final hasBasicAutoLogin = (accState.activeAuthHeader ?? '').startsWith('Basic ');
     final query = _sectionSearchCtrl.text.trim().toLowerCase();
+    final isDe = context.isDe;
     final filtered = query.isEmpty
         ? _friendicaServerSections
         : _friendicaServerSections.where((s) {
-            return s.title.toLowerCase().contains(query) ||
-                s.subtitle.toLowerCase().contains(query) ||
-                s.category.toLowerCase().contains(query) ||
+            return s.localizedTitle(isDe).toLowerCase().contains(query) ||
+                s.localizedSubtitle(isDe).toLowerCase().contains(query) ||
+                s.localizedCategory(isDe).toLowerCase().contains(query) ||
                 s.keywords.toLowerCase().contains(query);
           }).toList();
 
@@ -535,7 +612,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
             controller: _sectionSearchCtrl,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'Einstellung suchen (z. B. 2FA, Bluesky, Addons)…',
+              hintText: context.tr(
+                'Einstellung suchen (z. B. 2FA, Bluesky, Addons)…',
+                'Search settings (e.g. 2FA, Bluesky, addons)…',
+              ),
               prefixIcon: const Icon(Icons.search_rounded, size: 18),
               suffixIcon: query.isNotEmpty
                   ? IconButton(
@@ -554,7 +634,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-            children: _buildGroupedSectionTiles(filtered, cs),
+            children: _buildGroupedSectionTiles(filtered, cs, isDe),
           ),
         ),
       ],
@@ -577,12 +657,15 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Hinweis für OAuth-Konten: Friendica trennt OAuth-Tokens aus Sicherheitsgründen von der Web-Sitzung. Melde dich hier einmalig mit „Angemeldet bleiben“ an – die Sitzung bleibt dauerhaft gespeichert.',
+                    context.tr(
+                      'Hinweis für OAuth-Konten: Friendica trennt OAuth-Tokens aus Sicherheitsgründen von der Web-Sitzung. Melde dich hier einmalig mit „Angemeldet bleiben“ an – die Sitzung bleibt dauerhaft gespeichert.',
+                      'Note for OAuth accounts: Friendica separates OAuth tokens from the web session for security. Sign in once here with "Remember me" — your session will stay signed in.',
+                    ),
                     style: TextStyle(fontSize: 12, color: cs.onSurface),
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Hinweis ausblenden',
+                  tooltip: context.tr('Hinweis ausblenden', 'Dismiss hint'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => setState(() => _showLoginHint = false),
                   icon: const Icon(Icons.close_rounded, size: 16),
@@ -593,7 +676,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
         Expanded(
           child: EmbeddedSettingsWebView(
             url: fullUrl,
-            sectionTitle: _selectedSection.title,
+            sectionTitle: _selectedSection.localizedTitle(isDe),
             instanceUrl: baseUrl,
             authorizationHeader: accState.activeAuthHeader,
             backgroundColor: cs.surface,
@@ -634,7 +717,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
               final s = _friendicaServerSections[i];
               return ChoiceChip(
                 avatar: Icon(s.icon, size: 16),
-                label: Text(s.title),
+                label: Text(s.localizedTitle(isDe)),
                 selected: _selectedSection.id == s.id,
                 onSelected: (_) => setState(() => _selectedSection = s),
               );
@@ -649,12 +732,14 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
   List<Widget> _buildGroupedSectionTiles(
     List<_FriendicaSettingsSection> items,
     ColorScheme cs,
+    bool isDe,
   ) {
     final widgets = <Widget>[];
     String? currentCat;
     for (final s in items) {
-      if (s.category != currentCat) {
-        currentCat = s.category;
+      final cat = s.localizedCategory(isDe);
+      if (cat != currentCat) {
+        currentCat = cat;
         widgets.add(
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 12, 10, 4),
@@ -697,7 +782,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            s.title,
+                            s.localizedTitle(isDe),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -705,7 +790,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                             ),
                           ),
                           Text(
-                            s.subtitle,
+                            s.localizedSubtitle(isDe),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -741,9 +826,17 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Konnte Kontodaten nicht laden: $_nativeError'),
+            Text(
+              context.tr(
+                'Konnte Kontodaten nicht laden: $_nativeError',
+                'Could not load account data: $_nativeError',
+              ),
+            ),
             const SizedBox(height: 12),
-            FilledButton(onPressed: _loadNativeAccountData, child: const Text('Erneut versuchen')),
+            FilledButton(
+              onPressed: _loadNativeAccountData,
+              child: Text(context.tr('Erneut versuchen', 'Retry')),
+            ),
           ],
         ),
       );
@@ -753,7 +846,9 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
     final prefVisibility = _serverPrefs['posting:default:visibility']?.toString() ?? '—';
     final prefLang = _serverPrefs['posting:default:language']?.toString() ?? '—';
     final prefMedia = _serverPrefs['reading:expand:media']?.toString() ?? '—';
-    final prefSpoilers = _serverPrefs['reading:expand:spoilers'] == true ? 'Immer ausklappen' : 'Standard';
+    final prefSpoilers = _serverPrefs['reading:expand:spoilers'] == true
+        ? context.tr('Immer ausklappen', 'Always expand')
+        : context.tr('Standard', 'Default');
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -775,7 +870,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           Icon(Icons.shield_rounded, color: cs.primary, size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            'Konto-Schalter (direkt per API)',
+                            context.tr('Konto-Schalter (direkt per API)', 'Account toggles (direct API)'),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -793,9 +888,17 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       const SizedBox(height: 10),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Folgeanfragen manuell bestätigen'),
-                        subtitle: const Text(
-                          'Neue Follower müssen erst von dir genehmigt werden (Friendica: Normal vs. Soapbox).',
+                        title: Text(
+                          context.tr(
+                            'Folgeanfragen manuell bestätigen',
+                            'Approve follow requests manually',
+                          ),
+                        ),
+                        subtitle: Text(
+                          context.tr(
+                            'Neue Follower müssen erst von dir genehmigt werden (Friendica: Normal vs. Soapbox).',
+                            'New followers must be approved by you first (Friendica: Normal vs. Soapbox).',
+                          ),
                         ),
                         value: me?.locked ?? false,
                         onChanged: _savingFlag ? null : (v) => _updateFlag(locked: v),
@@ -803,9 +906,14 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       const Divider(height: 1),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Im Verzeichnis auffindbar'),
-                        subtitle: const Text(
-                          'Profil im lokalen & globalen Friendica-Verzeichnis listen (net-publish).',
+                        title: Text(
+                          context.tr('Im Verzeichnis auffindbar', 'Discoverable in directory'),
+                        ),
+                        subtitle: Text(
+                          context.tr(
+                            'Profil im lokalen & globalen Friendica-Verzeichnis listen (net-publish).',
+                            'List your profile in the local & global Friendica directory (net-publish).',
+                          ),
                         ),
                         value: me?.discoverable ?? true,
                         onChanged: _savingFlag ? null : (v) => _updateFlag(discoverable: v),
@@ -813,9 +921,12 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       const Divider(height: 1),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('News- / Bot-Konto'),
-                        subtitle: const Text(
-                          'Markiert das Konto im Fediverse als automatisiertes News- oder Bot-Konto.',
+                        title: Text(context.tr('News- / Bot-Konto', 'News / Bot account')),
+                        subtitle: Text(
+                          context.tr(
+                            'Markiert das Konto im Fediverse als automatisiertes News- oder Bot-Konto.',
+                            'Marks this account in the Fediverse as an automated news or bot account.',
+                          ),
                         ),
                         value: me?.bot ?? false,
                         onChanged: _savingFlag ? null : (v) => _updateFlag(bot: v),
@@ -839,7 +950,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Aktive Server-Voreinstellungen',
+                              context.tr(
+                                'Aktive Server-Voreinstellungen',
+                                'Active Server Preferences',
+                              ),
                               style: Theme.of(context)
                                   .textTheme
                                   .titleMedium
@@ -849,7 +963,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           OutlinedButton.icon(
                             onPressed: () => _jumpToServerSection('account'),
                             icon: const Icon(Icons.edit_rounded, size: 16),
-                            label: const Text('Im Server-Tab ändern'),
+                            label: Text(context.tr('Im Server-Tab ändern', 'Edit in Server tab')),
                           ),
                         ],
                       ),
@@ -858,10 +972,19 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                         spacing: 12,
                         runSpacing: 10,
                         children: [
-                          _PrefChip(label: 'Standard-Sichtbarkeit', value: prefVisibility),
-                          _PrefChip(label: 'Sprache', value: prefLang.isEmpty ? 'Auto' : prefLang),
-                          _PrefChip(label: 'NSFW / Medien', value: prefMedia),
-                          _PrefChip(label: 'Inhaltswarnungen (CW)', value: prefSpoilers),
+                          _PrefChip(
+                            label: context.tr('Standard-Sichtbarkeit', 'Default visibility'),
+                            value: prefVisibility,
+                          ),
+                          _PrefChip(
+                            label: context.tr('Sprache', 'Language'),
+                            value: prefLang.isEmpty ? 'Auto' : prefLang,
+                          ),
+                          _PrefChip(label: context.tr('NSFW / Medien', 'NSFW / Media'), value: prefMedia),
+                          _PrefChip(
+                            label: context.tr('Inhaltswarnungen (CW)', 'Content Warnings (CW)'),
+                            value: prefSpoilers,
+                          ),
                         ],
                       ),
                     ],
@@ -882,7 +1005,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           Icon(Icons.person_add_alt_1_rounded, color: cs.primary, size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            'Offene Folgeanfragen (${_followRequests.length})',
+                            context.tr(
+                              'Offene Folgeanfragen (${_followRequests.length})',
+                              'Pending Follow Requests (${_followRequests.length})',
+                            ),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -893,7 +1019,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       const SizedBox(height: 10),
                       if (_followRequests.isEmpty)
                         Text(
-                          'Keine offenen Folgeanfragen vorhanden.',
+                          context.tr(
+                            'Keine offenen Folgeanfragen vorhanden.',
+                            'No pending follow requests.',
+                          ),
                           style: TextStyle(color: cs.onSurfaceVariant),
                         )
                       else
@@ -914,14 +1043,14 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                               children: [
                                 FilledButton.tonal(
                                   onPressed: () => _handleFollowRequest(req, 'authorize'),
-                                  child: const Text('Annehmen'),
+                                  child: Text(context.tr('Annehmen', 'Accept')),
                                 ),
                                 OutlinedButton(
                                   onPressed: () => _handleFollowRequest(req, 'ignore'),
-                                  child: const Text('Ignorieren'),
+                                  child: Text(context.tr('Ignorieren', 'Ignore')),
                                 ),
                                 IconButton(
-                                  tooltip: 'Ablehnen',
+                                  tooltip: context.tr('Ablehnen', 'Reject'),
                                   onPressed: () => _handleFollowRequest(req, 'reject'),
                                   icon: Icon(Icons.close_rounded, color: cs.error),
                                 ),
@@ -956,9 +1085,12 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Fehler beim Laden: $_modError'),
+            Text('${context.tr('Fehler beim Laden', 'Failed to load')}: $_modError'),
             const SizedBox(height: 12),
-            FilledButton(onPressed: _loadModerationLists, child: const Text('Erneut versuchen')),
+            FilledButton(
+              onPressed: _loadModerationLists,
+              child: Text(context.tr('Erneut versuchen', 'Retry')),
+            ),
           ],
         ),
       );
@@ -984,7 +1116,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           Icon(Icons.volume_off_rounded, color: cs.primary, size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            'Stummgeschaltete / ignorierte Konten (${_muted.length})',
+                            context.tr(
+                              'Stummgeschaltete / ignorierte Konten (${_muted.length})',
+                              'Muted / ignored accounts (${_muted.length})',
+                            ),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -995,7 +1130,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       const SizedBox(height: 10),
                       if (_muted.isEmpty)
                         Text(
-                          'Aktuell sind keine Konten stummgeschaltet.',
+                          context.tr(
+                            'Aktuell sind keine Konten stummgeschaltet.',
+                            'No accounts are currently muted.',
+                          ),
                           style: TextStyle(color: cs.onSurfaceVariant),
                         )
                       else
@@ -1020,7 +1158,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                                         _muted = _muted.where((a) => a.id != acc.id).toList();
                                       });
                                     },
-                              child: const Text('Aufheben'),
+                              child: Text(context.tr('Aufheben', 'Unmute')),
                             ),
                           ),
                         ),
@@ -1042,7 +1180,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           Icon(Icons.block_rounded, color: cs.error, size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            'Blockierte Konten (${_blocked.length})',
+                            context.tr(
+                              'Blockierte Konten (${_blocked.length})',
+                              'Blocked accounts (${_blocked.length})',
+                            ),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -1053,7 +1194,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       const SizedBox(height: 10),
                       if (_blocked.isEmpty)
                         Text(
-                          'Aktuell sind keine Konten blockiert.',
+                          context.tr(
+                            'Aktuell sind keine Konten blockiert.',
+                            'No accounts are currently blocked.',
+                          ),
                           style: TextStyle(color: cs.onSurfaceVariant),
                         )
                       else
@@ -1079,7 +1223,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                                             _blocked.where((a) => a.id != acc.id).toList();
                                       });
                                     },
-                              child: const Text('Entblocken'),
+                              child: Text(context.tr('Entblocken', 'Unblock')),
                             ),
                           ),
                         ),
@@ -1105,6 +1249,8 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
     final order = ref.watch(timelineOrderProvider);
     final xmpp = ref.watch(xmppProvider);
     final active = ref.watch(accountsProvider).activeAccount;
+    final selectedLocale = ref.watch(appLocaleProvider);
+    final localeChoice = selectedLocale?.languageCode ?? 'auto';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -1114,6 +1260,68 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Language / Sprache (Auto OS Detection + Manual Override)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.translate_rounded, color: cs.primary, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            context.tr('Sprache / Language', 'Language / Sprache'),
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        context.tr(
+                          'Standardmäßig erkennt Rarounic automatisch die Sprache deines Betriebssystems (Deutsch bei deutschen Systemen, sonst Englisch).',
+                          'By default, Rarounic automatically detects your operating system language (German on German systems, English otherwise).',
+                        ),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<String>(
+                        segments: [
+                          ButtonSegment(
+                            value: 'auto',
+                            icon: const Icon(Icons.auto_mode_rounded, size: 16),
+                            label: Text(context.tr('Automatisch', 'Auto (System)')),
+                          ),
+                          const ButtonSegment(
+                            value: 'de',
+                            label: Text('Deutsch'),
+                          ),
+                          const ButtonSegment(
+                            value: 'en',
+                            label: Text('English'),
+                          ),
+                        ],
+                        selected: {localeChoice},
+                        onSelectionChanged: (s) {
+                          final v = s.first;
+                          ref
+                              .read(appLocaleProvider.notifier)
+                              .setLocale(v == 'auto' ? null : Locale(v));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
               // Design & Theme
               Card(
                 child: Padding(
@@ -1122,7 +1330,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Erscheinungsbild & Farbwelt',
+                        context.tr('Erscheinungsbild & Farbwelt', 'Appearance & Color Theme'),
                         style: Theme.of(context)
                             .textTheme
                             .titleMedium
@@ -1130,21 +1338,21 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       ),
                       const SizedBox(height: 12),
                       SegmentedButton<ThemeMode>(
-                        segments: const [
+                        segments: [
                           ButtonSegment(
                             value: ThemeMode.dark,
-                            icon: Icon(Icons.dark_mode_rounded, size: 16),
-                            label: Text('Dunkel'),
+                            icon: const Icon(Icons.dark_mode_rounded, size: 16),
+                            label: Text(context.tr('Dunkel', 'Dark')),
                           ),
                           ButtonSegment(
                             value: ThemeMode.light,
-                            icon: Icon(Icons.light_mode_rounded, size: 16),
-                            label: Text('Hell'),
+                            icon: const Icon(Icons.light_mode_rounded, size: 16),
+                            label: Text(context.tr('Hell', 'Light')),
                           ),
                           ButtonSegment(
                             value: ThemeMode.system,
-                            icon: Icon(Icons.brightness_auto_rounded, size: 16),
-                            label: Text('System'),
+                            icon: const Icon(Icons.brightness_auto_rounded, size: 16),
+                            label: Text(context.tr('System', 'System')),
                           ),
                         ],
                         selected: {themeMode},
@@ -1206,7 +1414,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Standard-Timeline-Sortierung (Friendica-nativ)',
+                        context.tr(
+                          'Standard-Timeline-Sortierung (Friendica-nativ)',
+                          'Default Timeline Sorting (Friendica-native)',
+                        ),
                         style: Theme.of(context)
                             .textTheme
                             .titleMedium
@@ -1222,8 +1433,44 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                                 : Icons.radio_button_off_rounded,
                             color: order == o ? cs.primary : cs.onSurfaceVariant,
                           ),
-                          title: Text(o.label),
-                          subtitle: Text(o.description),
+                          title: Text(
+                            switch (o) {
+                              TimelineOrder.commented => context.tr('Aktivität', 'Activity'),
+                              TimelineOrder.received => context.tr('Empfangen', 'Received'),
+                              TimelineOrder.created => context.tr('Erstellt', 'Created'),
+                              TimelineOrder.changed => context.tr('Geändert', 'Changed'),
+                              TimelineOrder.edited => context.tr('Bearbeitet', 'Edited'),
+                              TimelineOrder.id => 'ID',
+                            },
+                          ),
+                          subtitle: Text(
+                            switch (o) {
+                              TimelineOrder.commented => context.tr(
+                                  'Neueste Kommentare zuerst (Thread-Aktivität)',
+                                  'Latest comments first (thread activity)',
+                                ),
+                              TimelineOrder.received => context.tr(
+                                  'Nach Empfangszeitpunkt auf deinem Server',
+                                  'By time received on your server',
+                                ),
+                              TimelineOrder.created => context.tr(
+                                  'Nach Erstellungszeitpunkt des Beitrags',
+                                  'By original post creation time',
+                                ),
+                              TimelineOrder.changed => context.tr(
+                                  'Nach letzter Aktivität oder Änderung',
+                                  'By latest activity or change',
+                                ),
+                              TimelineOrder.edited => context.tr(
+                                  'Nach letzter Bearbeitung des Beitrags',
+                                  'By last edit time',
+                                ),
+                              TimelineOrder.id => context.tr(
+                                  'Chronologisch nach Beitrags-ID',
+                                  'Chronologically by post ID',
+                                ),
+                            },
+                          ),
                           onTap: () => ref.read(timelineOrderProvider.notifier).setOrder(o),
                         ),
                       ),
@@ -1241,7 +1488,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'XMPP-Chat & Lokale Offline-Datenbank (SQLite + FTS5)',
+                        context.tr(
+                          'XMPP-Chat & Lokale Offline-Datenbank (SQLite + FTS5)',
+                          'XMPP Chat & Local Offline Database (SQLite + FTS5)',
+                        ),
                         style: Theme.of(context)
                             .textTheme
                             .titleMedium
@@ -1251,15 +1501,21 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(Icons.forum_rounded, color: cs.primary),
-                        title: const Text('Integrierter XMPP-Chat'),
+                        title: Text(context.tr('Integrierter XMPP-Chat', 'Built-in XMPP Chat')),
                         subtitle: Text(
                           xmpp.status == XmppConnectionStatus.connected
-                              ? 'Verbunden als ${xmpp.config?.jid ?? ''}'
-                              : 'Nicht verbunden – über das Chat-Symbol einblendbar',
+                              ? context.tr(
+                                  'Verbunden als ${xmpp.config?.jid ?? ''}',
+                                  'Connected as ${xmpp.config?.jid ?? ''}',
+                                )
+                              : context.tr(
+                                  'Nicht verbunden – über das Chat-Symbol einblendbar',
+                                  'Not connected — open via the chat icon',
+                                ),
                         ),
                         trailing: FilledButton.tonal(
                           onPressed: () => ref.read(xmppProvider.notifier).setPanelOpen(true),
-                          child: const Text('Chat öffnen'),
+                          child: Text(context.tr('Chat öffnen', 'Open chat')),
                         ),
                       ),
                       const Divider(),
@@ -1269,19 +1525,19 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           runSpacing: 10,
                           children: [
                             _PrefChip(
-                              label: 'Offline-Beiträge (FTS5)',
+                              label: context.tr('Offline-Beiträge (FTS5)', 'Offline posts (FTS5)'),
                               value: '${_cacheStats!.cachedPosts}',
                             ),
                             _PrefChip(
-                              label: 'Entwürfe',
+                              label: context.tr('Entwürfe', 'Drafts'),
                               value: '${_cacheStats!.drafts}',
                             ),
                             _PrefChip(
-                              label: 'Lokale Filter',
+                              label: context.tr('Lokale Filter', 'Local filters'),
                               value: '${_cacheStats!.filters}',
                             ),
                             _PrefChip(
-                              label: 'Privatsphäre-Vorlagen',
+                              label: context.tr('Privatsphäre-Vorlagen', 'Privacy presets'),
                               value: '${_cacheStats!.presets}',
                             ),
                           ],
@@ -1297,16 +1553,21 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                                 await _loadCacheStats();
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
+                                    SnackBar(
                                       content: Text(
-                                        'Offline-Timeline-Cache geleert (Entwürfe & Filter bleiben erhalten).',
+                                        context.tr(
+                                          'Offline-Timeline-Cache geleert (Entwürfe & Filter bleiben erhalten).',
+                                          'Offline timeline cache cleared (drafts & filters kept).',
+                                        ),
                                       ),
                                     ),
                                   );
                                 }
                               },
                         icon: const Icon(Icons.cleaning_services_rounded, size: 18),
-                        label: const Text('Offline-Timeline-Cache leeren'),
+                        label: Text(
+                          context.tr('Offline-Timeline-Cache leeren', 'Clear offline timeline cache'),
+                        ),
                       ),
                     ],
                   ),
@@ -1334,7 +1595,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            'Tresor & Master-Kennwort',
+                            context.tr('Tresor & Master-Kennwort', 'Vault & Master Password'),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -1345,8 +1606,14 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       const SizedBox(height: 6),
                       Text(
                         MasterPasswordService.isActive
-                            ? 'Aktiv: Zugangsdaten & OMEMO-Schlüssel sind mit deinem Master-Kennwort (PBKDF2-SHA256 + AES-256-GCM) geschützt und auf jedem PC portabel nutzbar.'
-                            : 'Aktuell über den Betriebssystem-Schlüsselspeicher (DPAPI / Keystore / Keychain) geschützt. Für USB-Sticks oder gemeinsamen PC-Zugriff kannst du zusätzlich ein Master-Kennwort aktivieren.',
+                            ? context.tr(
+                                'Aktiv: Zugangsdaten & OMEMO-Schlüssel sind mit deinem Master-Kennwort (PBKDF2-SHA256 + AES-256-GCM) geschützt und auf jedem PC portabel nutzbar.',
+                                'Active: Credentials & OMEMO keys are protected with your master password (PBKDF2-SHA256 + AES-256-GCM) and portable across PCs.',
+                              )
+                            : context.tr(
+                                'Aktuell über den Betriebssystem-Schlüsselspeicher (DPAPI / Keystore / Keychain) geschützt. Für USB-Sticks oder gemeinsamen PC-Zugriff kannst du zusätzlich ein Master-Kennwort aktivieren.',
+                                'Currently protected via your OS credential store (DPAPI / Keystore / Keychain). For USB drives or shared PCs, you can optionally enable a master password.',
+                              ),
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
@@ -1363,8 +1630,8 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                         ),
                         label: Text(
                           MasterPasswordService.isActive
-                              ? 'Master-Kennwort ändern'
-                              : 'Master-Kennwort aktivieren',
+                              ? context.tr('Master-Kennwort ändern', 'Change master password')
+                              : context.tr('Master-Kennwort aktivieren', 'Enable master password'),
                         ),
                       ),
                     ],
@@ -1392,7 +1659,11 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           insetPadding: responsiveDialogInsetPadding(ctx),
-          title: Text(isActive ? 'Master-Kennwort ändern' : 'Master-Kennwort aktivieren'),
+          title: Text(
+            isActive
+                ? ctx.tr('Master-Kennwort ändern', 'Change master password')
+                : ctx.tr('Master-Kennwort aktivieren', 'Enable master password'),
+          ),
           content: ResponsiveDialogContent(
             size: DialogSize.compact,
             child: SingleChildScrollView(
@@ -1405,7 +1676,9 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       controller: currentCtrl,
                       autofocus: true,
                       obscureText: true,
-                      decoration: const InputDecoration(labelText: 'Aktuelles Master-Kennwort'),
+                      decoration: InputDecoration(
+                        labelText: ctx.tr('Aktuelles Master-Kennwort', 'Current master password'),
+                      ),
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -1413,13 +1686,23 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                     controller: newCtrl,
                     autofocus: !isActive,
                     obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Neues Master-Kennwort (min. 6 Zeichen)'),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr(
+                        'Neues Master-Kennwort (min. 6 Zeichen)',
+                        'New master password (min. 6 characters)',
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: confirmCtrl,
                     obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Neues Master-Kennwort wiederholen'),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr(
+                        'Neues Master-Kennwort wiederholen',
+                        'Repeat new master password',
+                      ),
+                    ),
                   ),
                   if (err != null) ...[
                     const SizedBox(height: 10),
@@ -1432,18 +1715,28 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
           actions: [
             TextButton(
               onPressed: busy ? null : () => Navigator.pop(ctx),
-              child: const Text('Abbrechen'),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
             ),
             FilledButton(
               onPressed: busy
                   ? null
                   : () async {
                       if (newCtrl.text.length < 6) {
-                        setLocal(() => err = 'Mindestens 6 Zeichen erforderlich.');
+                        setLocal(
+                          () => err = ctx.tr(
+                            'Mindestens 6 Zeichen erforderlich.',
+                            'At least 6 characters required.',
+                          ),
+                        );
                         return;
                       }
                       if (newCtrl.text != confirmCtrl.text) {
-                        setLocal(() => err = 'Kennwörter stimmen nicht überein.');
+                        setLocal(
+                          () => err = ctx.tr(
+                            'Kennwörter stimmen nicht überein.',
+                            'Passwords do not match.',
+                          ),
+                        );
                         return;
                       }
                       setLocal(() {
@@ -1465,7 +1758,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       if (!ok) {
                         setLocal(() {
                           busy = false;
-                          err = 'Aktuelles Master-Kennwort ist falsch.';
+                          err = ctx.tr(
+                            'Aktuelles Master-Kennwort ist falsch.',
+                            'Current master password is incorrect.',
+                          );
                         });
                         return;
                       }
@@ -1476,8 +1772,14 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                           SnackBar(
                             content: Text(
                               isActive
-                                  ? 'Master-Kennwort aktualisiert & Tresor neu verschlüsselt.'
-                                  : 'Master-Kennwort aktiviert – Tresor & OMEMO-Schlüssel sind geschützt.',
+                                  ? this.context.tr(
+                                      'Master-Kennwort aktualisiert & Tresor neu verschlüsselt.',
+                                      'Master password updated & vault re-encrypted.',
+                                    )
+                                  : this.context.tr(
+                                      'Master-Kennwort aktiviert – Tresor & OMEMO-Schlüssel sind geschützt.',
+                                      'Master password enabled — vault & OMEMO keys are protected.',
+                                    ),
                             ),
                           ),
                         );
@@ -1489,7 +1791,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Speichern'),
+                  : Text(ctx.tr('Speichern', 'Save')),
             ),
           ],
         ),

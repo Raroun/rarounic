@@ -4,11 +4,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
 import 'package:rarounic/core/api/link_header_parser.dart';
 import 'package:rarounic/core/auth/master_password_service.dart';
 import 'package:rarounic/core/auth/secure_token_store.dart';
+import 'package:rarounic/core/l10n/app_l10n.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
@@ -747,5 +750,33 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  group('AppL10n automatic OS locale detection', () {
+    test('resolves German OS locales to de and all others to en', () {
+      expect(AppL10n.resolveLocale(const Locale('de', 'DE'), AppL10n.supportedLocales), const Locale('de'));
+      expect(AppL10n.resolveLocale(const Locale('de', 'AT'), AppL10n.supportedLocales), const Locale('de'));
+      expect(AppL10n.resolveLocale(const Locale('de', 'CH'), AppL10n.supportedLocales), const Locale('de'));
+      expect(AppL10n.resolveLocale(const Locale('en', 'US'), AppL10n.supportedLocales), const Locale('en'));
+      expect(AppL10n.resolveLocale(const Locale('en', 'GB'), AppL10n.supportedLocales), const Locale('en'));
+      expect(AppL10n.resolveLocale(const Locale('fr', 'FR'), AppL10n.supportedLocales), const Locale('en'));
+      expect(AppL10n.resolveLocale(null, AppL10n.supportedLocales), const Locale('en'));
+    });
+
+    test('TimelineSpec.localizedTitle translates built-in stream titles and list prefixes', () {
+      const home = TimelineSpec(kind: 'home', title: 'Netzwerk');
+      const local = TimelineSpec(kind: 'local', title: 'Lokale Community');
+      const fed = TimelineSpec(kind: 'federated', title: 'Globales Fediverse');
+      const circle = TimelineSpec(kind: 'list', title: 'Kreis: Freunde', param: '42');
+      const channel = TimelineSpec(kind: 'list', title: 'Kanal: Technik', param: 'channel:tech');
+
+      expect(home.localizedTitle(true), 'Netzwerk');
+      expect(home.localizedTitle(false), 'Network');
+      expect(local.localizedTitle(false), 'Local Community');
+      expect(fed.localizedTitle(false), 'Global Fediverse');
+      expect(circle.localizedTitle(true), 'Kreis: Freunde');
+      expect(circle.localizedTitle(false), 'Circle: Freunde');
+      expect(channel.localizedTitle(false), 'Channel: Technik');
+    });
   });
 }

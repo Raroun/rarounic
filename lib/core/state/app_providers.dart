@@ -241,6 +241,38 @@ class AppAccentNotifier extends Notifier<AppAccent> {
 
 final appAccentProvider = NotifierProvider<AppAccentNotifier, AppAccent>(AppAccentNotifier.new);
 
+/// Persisted UI language override (`null` = automatic OS language detection,
+/// `Locale('de')` = German, `Locale('en')` = English).
+class AppLocaleNotifier extends Notifier<Locale?> {
+  static const _prefKey = 'app_locale_v1';
+  bool _dirty = false;
+
+  @override
+  Locale? build() {
+    Future.microtask(_load);
+    return null;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (_dirty || raw == null || raw.isEmpty || raw == 'system') return;
+    if (raw == 'de') {
+      state = const Locale('de');
+    } else if (raw == 'en') {
+      state = const Locale('en');
+    }
+  }
+
+  Future<void> setLocale(Locale? locale) async {
+    _dirty = true;
+    state = locale;
+    final stored = locale == null ? 'system' : locale.languageCode;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, stored);
+  }
+}
+
+final appLocaleProvider = NotifierProvider<AppLocaleNotifier, Locale?>(AppLocaleNotifier.new);
+
 /// Friendica Protocol Filter (`all`, `dfrn`, `activitypub`, `at`, `diaspora`, `mail`, `feed`).
 class ProtocolFilterNotifier extends Notifier<String> {
   static const _prefKey = 'protocol_filter_v1';
@@ -798,6 +830,22 @@ class TimelineSpec {
   final String? param;
 
   String get cacheKey => '$kind:${param ?? ""}';
+
+  /// Returns a localized display title for built-in stream kinds (`home`,
+  /// `local`, `federated`, `personal`, `bookmarks`) while keeping user-defined
+  /// list/circle/hashtag titles intact.
+  String localizedTitle(bool isDe) => switch (kind) {
+        'home' => isDe ? 'Netzwerk' : 'Network',
+        'personal' => isDe ? 'Persönlich' : 'Personal',
+        'local' => isDe ? 'Lokale Community' : 'Local Community',
+        'federated' => isDe ? 'Globales Fediverse' : 'Global Fediverse',
+        'bookmarks' => isDe ? 'Lesezeichen' : 'Bookmarks',
+        'list' => title
+            .replaceFirst(RegExp(r'^Kreis:\s*'), isDe ? 'Kreis: ' : 'Circle: ')
+            .replaceFirst(RegExp(r'^Forum:\s*'), isDe ? 'Forum: ' : 'Forum: ')
+            .replaceFirst(RegExp(r'^Kanal:\s*'), isDe ? 'Kanal: ' : 'Channel: '),
+        _ => title,
+      };
 
   Map<String, dynamic> toJson() => {
         'kind': kind,

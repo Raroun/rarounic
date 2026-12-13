@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../timeline/widgets/friendica_html_body.dart';
@@ -134,7 +135,7 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
           : await client.followAccount(_account.id);
       if (mounted) setState(() => _relationship = rel);
     } catch (e) {
-      _toast('Fehler: $e');
+      _toast(AppL10n.tr('Fehler: $e', 'Error: $e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -150,9 +151,13 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
           ? await client.unmuteAccount(_account.id)
           : await client.muteAccount(_account.id);
       if (mounted) setState(() => _relationship = rel);
-      _toast(muting ? 'Stummschaltung aufgehoben.' : 'Konto stummgeschaltet.');
+      _toast(
+        muting
+            ? AppL10n.tr('Stummschaltung aufgehoben.', 'Unmuted.')
+            : AppL10n.tr('Konto stummgeschaltet.', 'Account muted.'),
+      );
     } catch (e) {
-      _toast('Fehler: $e');
+      _toast(AppL10n.tr('Fehler: $e', 'Error: $e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -168,9 +173,13 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
           ? await client.unblockAccount(_account.id)
           : await client.blockAccount(_account.id);
       if (mounted) setState(() => _relationship = rel);
-      _toast(blocking ? 'Blockierung aufgehoben.' : 'Konto blockiert.');
+      _toast(
+        blocking
+            ? AppL10n.tr('Blockierung aufgehoben.', 'Unblocked.')
+            : AppL10n.tr('Konto blockiert.', 'Account blocked.'),
+      );
     } catch (e) {
-      _toast('Fehler: $e');
+      _toast(AppL10n.tr('Fehler: $e', 'Error: $e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -190,7 +199,7 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
       }
       ref.invalidate(circlesWithMembersProvider);
     } catch (e) {
-      _toast('Kreis-Änderung fehlgeschlagen: $e');
+      _toast(AppL10n.tr('Kreis-Änderung fehlgeschlagen: $e', 'Failed to update circle: $e'));
     }
   }
 
@@ -199,9 +208,9 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
     if (client == null) return;
     try {
       await client.updateAccountNote(_account.id, _noteCtrl.text.trim());
-      _toast('Private Notiz gespeichert.');
+      _toast(AppL10n.tr('Private Notiz gespeichert.', 'Private note saved.'));
     } catch (e) {
-      _toast('Fehler: $e');
+      _toast(AppL10n.tr('Fehler: $e', 'Error: $e'));
     }
   }
 
@@ -254,14 +263,14 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                 children: [
                   if (_account.url.isNotEmpty)
                     IconButton.filledTonal(
-                      tooltip: 'Im Browser öffnen',
+                      tooltip: context.tr('Im Browser öffnen', 'Open in browser'),
                       icon: const Icon(Icons.open_in_new_rounded, size: 18),
                       onPressed: () =>
                           launchUrl(Uri.parse(_account.url), mode: LaunchMode.externalApplication),
                     ),
                   const SizedBox(width: 6),
                   IconButton.filledTonal(
-                    tooltip: 'Schließen',
+                    tooltip: context.tr('Schließen', 'Close'),
                     icon: const Icon(Icons.close_rounded, size: 19),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -313,7 +322,10 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                         if (_account.group) ...[
                           const SizedBox(width: 6),
                           Chip(
-                            label: const Text('Forum/Gruppe', style: TextStyle(fontSize: 10.5)),
+                            label: Text(
+                              context.tr('Forum/Gruppe', 'Forum/Group'),
+                              style: const TextStyle(fontSize: 10.5),
+                            ),
                             visualDensity: VisualDensity.compact,
                           ),
                         ],
@@ -326,7 +338,7 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              'Folgt dir',
+                              context.tr('Folgt dir', 'Follows you'),
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -338,7 +350,10 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                       ],
                     ),
                     Text(
-                      '@${_account.acct} • ${_account.statusesCount} Beiträge • ${_account.followersCount} Follower',
+                      context.tr(
+                        '@${_account.acct} • ${_account.statusesCount} Beiträge • ${_account.followersCount} Follower',
+                        '@${_account.acct} • ${_account.statusesCount} Posts • ${_account.followersCount} Followers',
+                      ),
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
@@ -357,7 +372,9 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                     : null,
                 icon: Icon(following ? Icons.person_remove_outlined : Icons.person_add_alt_1_rounded,
                     size: 17),
-                label: Text(following ? 'Entfolgen' : 'Folgen'),
+                label: Text(
+                  following ? context.tr('Entfolgen', 'Unfollow') : context.tr('Folgen', 'Follow'),
+                ),
               ),
               const SizedBox(width: 4),
               PopupMenuButton<String>(
@@ -368,11 +385,19 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                 itemBuilder: (_) => [
                   PopupMenuItem(
                     value: 'mute',
-                    child: Text(muting ? 'Stummschaltung aufheben' : 'Stummschalten'),
+                    child: Text(
+                      muting
+                          ? context.tr('Stummschaltung aufheben', 'Unmute')
+                          : context.tr('Stummschalten', 'Mute'),
+                    ),
                   ),
                   PopupMenuItem(
                     value: 'block',
-                    child: Text(blocking ? 'Blockierung aufheben' : 'Blockieren'),
+                    child: Text(
+                      blocking
+                          ? context.tr('Blockierung aufheben', 'Unblock')
+                          : context.tr('Blockieren', 'Block'),
+                    ),
                   ),
                 ],
               ),
@@ -412,9 +437,9 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'Kreis-Zuordnung',
-                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                              Text(
+                                context.tr('Kreis-Zuordnung', 'Circle assignment'),
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                               ),
                               const SizedBox(height: 6),
                               Wrap(
@@ -447,8 +472,11 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                             Expanded(
                               child: TextField(
                                 controller: _noteCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Private Notiz zu diesem Kontakt',
+                                decoration: InputDecoration(
+                                  labelText: context.tr(
+                                    'Private Notiz zu diesem Kontakt',
+                                    'Private note for this contact',
+                                  ),
                                   isDense: true,
                                 ),
                               ),
@@ -456,7 +484,7 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                             const SizedBox(width: 8),
                             FilledButton.tonal(
                               onPressed: _saveNote,
-                              child: const Text('Speichern'),
+                              child: Text(context.tr('Speichern', 'Save')),
                             ),
                           ],
                         ),
@@ -466,7 +494,7 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
 
                     // Recent Posts
                     Text(
-                      'Beiträge (${_statuses.length})',
+                      context.tr('Beiträge (${_statuses.length})', 'Posts (${_statuses.length})'),
                       style: Theme.of(context)
                           .textTheme
                           .titleSmall

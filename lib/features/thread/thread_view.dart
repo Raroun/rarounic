@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../composer/composer_dialog.dart';
@@ -110,7 +111,9 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
       await _loadThread();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
       }
     } finally {
       if (mounted) setState(() => _sendingReply = false);
@@ -217,7 +220,10 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Thread (${_context?.descendants.length ?? _focal.repliesCount} Kommentare)',
+                  context.tr(
+                    'Thread (${_context?.descendants.length ?? _focal.repliesCount} Kommentare)',
+                    'Thread (${_context?.descendants.length ?? _focal.repliesCount} comments)',
+                  ),
                   style: Theme.of(context)
                       .textTheme
                       .titleSmall
@@ -225,8 +231,14 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                 ),
               ),
               FilterChip(
-                label: const Text('Alle zeigen', style: TextStyle(fontSize: 11)),
-                tooltip: 'Auch stummgeschaltete/blockierte Kommentare (show_all=true)',
+                label: Text(
+                  context.tr('Alle zeigen', 'Show all'),
+                  style: const TextStyle(fontSize: 11),
+                ),
+                tooltip: context.tr(
+                  'Auch stummgeschaltete/blockierte Kommentare (show_all=true)',
+                  'Include muted/blocked comments (show_all=true)',
+                ),
                 selected: _showAll,
                 visualDensity: VisualDensity.compact,
                 onSelected: (v) {
@@ -235,13 +247,13 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                 },
               ),
               IconButton(
-                tooltip: 'Thread aktualisieren',
+                tooltip: context.tr('Thread aktualisieren', 'Refresh thread'),
                 icon: const Icon(Icons.refresh_rounded, size: 19),
                 onPressed: _loadThread,
               ),
               if (widget.showCloseButton)
                 IconButton(
-                  tooltip: 'Schließen',
+                  tooltip: context.tr('Schließen', 'Close'),
                   icon: const Icon(Icons.close_rounded, size: 19),
                   onPressed: widget.onClose,
                 ),
@@ -258,13 +270,16 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                     if (_error != null)
                       Padding(
                         padding: const EdgeInsets.all(12),
-                        child: Text('Fehler: $_error', style: TextStyle(color: cs.error)),
+                        child: Text(
+                          '${context.tr('Fehler', 'Error')}: $_error',
+                          style: TextStyle(color: cs.error),
+                        ),
                       ),
                     if (_context != null && _context!.ancestors.isNotEmpty) ...[
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                         child: Text(
-                          'Vorherige Beiträge',
+                          context.tr('Vorherige Beiträge', 'Previous posts'),
                           style: Theme.of(context)
                               .textTheme
                               .labelMedium
@@ -302,7 +317,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
                         child: Text(
-                          'Kommentarbaum',
+                          context.tr('Kommentarbaum', 'Comment tree'),
                           style: Theme.of(context)
                               .textTheme
                               .labelMedium
@@ -315,7 +330,10 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                         padding: const EdgeInsets.all(24),
                         child: Center(
                           child: Text(
-                            'Noch keine Kommentare — starte die Diskussion!',
+                            context.tr(
+                              'Noch keine Kommentare — starte die Diskussion!',
+                              'No comments yet — start the discussion!',
+                            ),
                             style: TextStyle(color: cs.onSurfaceVariant),
                           ),
                         ),
@@ -341,7 +359,10 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Antwort an ${(_replyTarget ?? _focal).account.effectiveName}',
+                      context.tr(
+                        'Antwort an ${(_replyTarget ?? _focal).account.effectiveName}',
+                        'Reply to ${(_replyTarget ?? _focal).account.effectiveName}',
+                      ),
                       style: Theme.of(context)
                           .textTheme
                           .labelSmall
@@ -362,7 +383,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                         _loadThread();
                       }
                     },
-                    child: const Text('Voll-Editor'),
+                    child: Text(context.tr('Voll-Editor', 'Full editor')),
                   ),
                 ],
               ),
@@ -373,16 +394,19 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       controller: _quickReplyController,
                       minLines: 1,
                       maxLines: 4,
-                      decoration: const InputDecoration(
-                        hintText: 'Kommentar schreiben (Markdown oder BBCode)…',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        hintText: context.tr(
+                          'Kommentar schreiben (Markdown oder BBCode)…',
+                          'Write a comment (Markdown or BBCode)…',
+                        ),
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
-                    tooltip: 'Antwort senden',
+                    tooltip: context.tr('Antwort senden', 'Send reply'),
                     onPressed: _sendingReply ? null : _sendQuickReply,
                     icon: _sendingReply
                         ? const SizedBox(
@@ -452,8 +476,11 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                     icon: Icon(isCollapsed ? Icons.unfold_more : Icons.unfold_less, size: 15),
                     label: Text(
                       isCollapsed
-                          ? '${node.children.length} Antworten ausklappen'
-                          : 'Zweig einklappen',
+                          ? context.tr(
+                              '${node.children.length} Antworten ausklappen',
+                              'Expand ${node.children.length} replies',
+                            )
+                          : context.tr('Zweig einklappen', 'Collapse branch'),
                       style: const TextStyle(fontSize: 11.5),
                     ),
                   ),

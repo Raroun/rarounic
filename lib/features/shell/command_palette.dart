@@ -3,6 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 
@@ -116,8 +117,11 @@ class _CommandPaletteBodyState extends ConsumerState<_CommandPaletteBody> {
                       filtered.first.onRun();
                     }
                   },
-                  decoration: const InputDecoration(
-                    hintText: 'Schnellstart: Kreis, Forum, Aktion oder Offline-Suche…',
+                  decoration: InputDecoration(
+                    hintText: context.tr(
+                      'Schnellstart: Kreis, Forum, Aktion oder Offline-Suche…',
+                      'Quick jump: circle, forum, action, or offline search…',
+                    ),
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
@@ -167,7 +171,7 @@ class _CommandPaletteBodyState extends ConsumerState<_CommandPaletteBody> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Text(
-                    'OFFLINE-CACHE TREFFER (FTS5)',
+                    context.tr('OFFLINE-CACHE TREFFER (FTS5)', 'OFFLINE CACHE MATCHES (FTS5)'),
                     style: TextStyle(
                       fontSize: 10.5,
                       letterSpacing: 0.9,

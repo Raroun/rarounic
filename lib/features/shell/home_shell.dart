@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
@@ -130,15 +131,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       await ref.read(deckColumnsProvider.notifier).addColumn(spec);
     }
     if (!mounted) return;
+    final displayTitle = spec.localizedTitle(context.isDe);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           alreadyInDeck
-              ? '„${spec.title}“ ist bereits im Multi-Deck.'
-              : '„${spec.title}“ zum Multi-Deck hinzugefügt.',
+              ? context.tr(
+                  '„$displayTitle“ ist bereits im Multi-Deck.',
+                  '"$displayTitle" is already in Multi-Deck.',
+                )
+              : context.tr(
+                  '„$displayTitle“ zum Multi-Deck hinzugefügt.',
+                  'Added "$displayTitle" to Multi-Deck.',
+                ),
         ),
         action: SnackBarAction(
-          label: 'Deck öffnen',
+          label: context.tr('Deck öffnen', 'Open Deck'),
           onPressed: () {
             ref.read(deckModeProvider.notifier).set(true);
             setState(() => _section = _Section.timeline);
@@ -186,86 +194,119 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final followedTags = ref.read(followedTagsProvider).asData?.value ?? const <String>[];
     final actions = <PaletteAction>[
       PaletteAction(
-        title: 'Neuer Beitrag',
-        subtitle: 'Composer mit Titel, BBCode, 4-Wege-ACL & Medien öffnen',
+        title: context.tr('Neuer Beitrag', 'New post'),
+        subtitle: context.tr(
+          'Composer mit Titel, BBCode, 4-Wege-ACL & Medien öffnen',
+          'Open composer with title, BBCode, 4-way ACL & media',
+        ),
         icon: Icons.edit_rounded,
-        badge: isMobilePlatform ? null : 'Strg+N',
+        badge: isMobilePlatform ? null : context.tr('Strg+N', 'Ctrl+N'),
         onRun: _openComposer,
       ),
       PaletteAction(
-        title: 'XMPP Chat ein-/ausblenden',
-        subtitle: 'Direktes Chat-Seitenpanel öffnen oder schließen',
+        title: context.tr('XMPP Chat ein-/ausblenden', 'Toggle XMPP Chat'),
+        subtitle: context.tr(
+          'Direktes Chat-Seitenpanel öffnen oder schließen',
+          'Open or close the direct chat side panel',
+        ),
         icon: Icons.chat_rounded,
-        badge: isMobilePlatform ? null : 'Strg+M',
+        badge: isMobilePlatform ? null : context.tr('Strg+M', 'Ctrl+M'),
         onRun: () => ref.read(xmppProvider.notifier).togglePanel(),
       ),
       if (isDesktop)
         PaletteAction(
-          title: 'Multi-Spalten Deck-Modus umschalten',
-          subtitle: 'Mehrere Friendica-Streams nebeneinander anzeigen',
+          title: context.tr(
+            'Multi-Spalten Deck-Modus umschalten',
+            'Toggle Multi-Column Deck Mode',
+          ),
+          subtitle: context.tr(
+            'Mehrere Friendica-Streams nebeneinander anzeigen',
+            'View multiple Friendica streams side by side',
+          ),
           icon: Icons.view_column_rounded,
-          badge: isMobilePlatform ? null : 'Strg+D',
+          badge: isMobilePlatform ? null : context.tr('Strg+D', 'Ctrl+D'),
           onRun: () {
             ref.read(deckModeProvider.notifier).toggle();
             setState(() => _section = _Section.timeline);
           },
         ),
       PaletteAction(
-        title: 'Netzwerk (Home)',
-        subtitle: 'Persönliche Friendica-Timeline',
+        title: context.tr('Netzwerk (Home)', 'Network (Home)'),
+        subtitle: context.tr('Persönliche Friendica-Timeline', 'Personal Friendica timeline'),
         icon: Icons.dynamic_feed_rounded,
         onRun: () => _openStream(const TimelineSpec(kind: 'home', title: 'Netzwerk')),
       ),
       PaletteAction(
-        title: 'Persönlich',
-        subtitle: 'Erwähnungen und persönliche Interaktionen',
+        title: context.tr('Persönlich', 'Personal'),
+        subtitle: context.tr(
+          'Erwähnungen und persönliche Interaktionen',
+          'Mentions and personal interactions',
+        ),
         icon: Icons.alternate_email_rounded,
         onRun: () => _openStream(const TimelineSpec(kind: 'personal', title: 'Persönlich')),
       ),
       PaletteAction(
-        title: 'Kreise, Kontakte & Geplante Posts',
-        subtitle: 'Kreise verwalten, Verzeichnis & geplante Beiträge',
+        title: context.tr(
+          'Kreise, Kontakte & Geplante Posts',
+          'Circles, Contacts & Scheduled Posts',
+        ),
+        subtitle: context.tr(
+          'Kreise verwalten, Verzeichnis & geplante Beiträge',
+          'Manage circles, directory & scheduled posts',
+        ),
         icon: Icons.groups_rounded,
         onRun: () => setState(() => _section = _Section.contacts),
       ),
       PaletteAction(
-        title: 'Kalender & Events',
-        subtitle: 'Monatskalender, Geburtstage & Termine',
+        title: context.tr('Kalender & Events', 'Calendar & Events'),
+        subtitle: context.tr(
+          'Monatskalender, Geburtstage & Termine',
+          'Monthly calendar, birthdays & appointments',
+        ),
         icon: Icons.calendar_month_rounded,
         onRun: () => setState(() => _section = _Section.events),
       ),
       PaletteAction(
-        title: 'Private Nachrichten',
-        subtitle: 'Gruppierte Direktnachrichten',
+        title: context.tr('Private Nachrichten', 'Direct Messages'),
+        subtitle: context.tr('Gruppierte Direktnachrichten', 'Grouped direct messages'),
         icon: Icons.forum_rounded,
         onRun: () => setState(() => _section = _Section.messages),
       ),
       PaletteAction(
-        title: 'Fotos & Fotoalben',
-        subtitle: 'Eigene Alben, Uploads & Galerie',
+        title: context.tr('Fotos & Fotoalben', 'Photos & Albums'),
+        subtitle: context.tr('Eigene Alben, Uploads & Galerie', 'Your albums, uploads & gallery'),
         icon: Icons.photo_library_rounded,
         onRun: () => setState(() => _section = _Section.photos),
       ),
       PaletteAction(
-        title: 'Mein Profil',
-        subtitle: 'Profilbild, Titelbild, Bio & eigene Beiträge',
+        title: context.tr('Mein Profil', 'My Profile'),
+        subtitle: context.tr(
+          'Profilbild, Titelbild, Bio & eigene Beiträge',
+          'Avatar, header image, bio & your posts',
+        ),
         icon: Icons.account_circle_rounded,
         onRun: () => setState(() => _section = _Section.profile),
       ),
       PaletteAction(
-        title: 'Einstellungen (Server, Addons & App)',
-        subtitle: 'Alle Friendica-Einstellungen (WebView), 2FA, Addons, Blockliste & Design',
+        title: context.tr(
+          'Einstellungen (Server, Addons & App)',
+          'Settings (Server, Addons & App)',
+        ),
+        subtitle: context.tr(
+          'Alle Friendica-Einstellungen (WebView), 2FA, Addons, Blockliste & Design',
+          'All Friendica settings (WebView), 2FA, addons, blocklist & theme',
+        ),
         icon: Icons.tune_rounded,
-        badge: isMobilePlatform ? null : 'Strg+,',
+        badge: isMobilePlatform ? null : context.tr('Strg+,', 'Ctrl+,'),
         onRun: () => setState(() => _section = _Section.settings),
       ),
       for (final l in lists)
         PaletteAction(
           title: l.title,
           subtitle: switch (l.kind) {
-            FriendicaListKind.circle => 'Kreis-Stream öffnen',
-            FriendicaListKind.channel => 'Kanal-Stream öffnen',
-            FriendicaListKind.group => 'Forum/Gruppe öffnen',
+            FriendicaListKind.circle => context.tr('Kreis-Stream öffnen', 'Open circle stream'),
+            FriendicaListKind.channel => context.tr('Kanal-Stream öffnen', 'Open channel stream'),
+            FriendicaListKind.group => context.tr('Forum/Gruppe öffnen', 'Open forum/group'),
           },
           icon: switch (l.kind) {
             FriendicaListKind.circle => Icons.donut_large_rounded,
@@ -277,7 +318,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       for (final tag in followedTags)
         PaletteAction(
           title: '#$tag',
-          subtitle: 'Gefolgter Hashtag',
+          subtitle: context.tr('Gefolgter Hashtag', 'Followed hashtag'),
           icon: Icons.tag_rounded,
           onRun: () => _openHashtag(tag),
         ),
@@ -305,7 +346,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('Deck-Spalte hinzufügen'),
+        title: Text(ctx.tr('Deck-Spalte hinzufügen', 'Add Deck Column')),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           desktopHeight: 460,
@@ -317,7 +358,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               return ListTile(
                 dense: true,
                 leading: const Icon(Icons.view_column_outlined),
-                title: Text(spec.title),
+                title: Text(spec.localizedTitle(ctx.isDe)),
                 onTap: () => Navigator.pop(ctx, spec),
               );
             },
@@ -422,7 +463,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ),
                   actions: [
                     IconButton(
-                      tooltip: 'XMPP Chat einblenden',
+                      tooltip: context.tr('XMPP Chat einblenden', 'Show XMPP Chat'),
                       icon: Badge(
                         isLabelVisible: xmppState.totalUnread > 0,
                         label: Text('${xmppState.totalUnread}'),
@@ -436,13 +477,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       onPressed: toggleXmppChat,
                     ),
                     IconButton(
-                      tooltip: 'Schnellstart & Suche',
+                      tooltip: context.tr('Schnellstart & Suche', 'Quick launch & search'),
                       icon: const Icon(Icons.search_rounded),
                       onPressed: () => _openCommandPalette(isDesktop, hasSplitPane),
                     ),
                     if (_section != _Section.timeline)
                       IconButton(
-                        tooltip: 'Neuer Beitrag',
+                        tooltip: context.tr('Neuer Beitrag', 'New post'),
                         icon: const Icon(Icons.edit_note_rounded),
                         onPressed: _openComposer,
                       ),
@@ -465,7 +506,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           floatingActionButton: (!isDesktop && _section == _Section.timeline)
               ? FloatingActionButton(
                   onPressed: _openComposer,
-                  tooltip: 'Neuer Beitrag',
+                  tooltip: context.tr('Neuer Beitrag', 'New post'),
                   child: const Icon(Icons.edit_rounded),
                 )
               : null,
@@ -496,10 +537,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     });
                   },
                   destinations: [
-                    const NavigationDestination(
-                      icon: Icon(Icons.dynamic_feed_outlined),
-                      selectedIcon: Icon(Icons.dynamic_feed_rounded),
-                      label: 'Stream',
+                    NavigationDestination(
+                      icon: const Icon(Icons.dynamic_feed_outlined),
+                      selectedIcon: const Icon(Icons.dynamic_feed_rounded),
+                      label: context.tr('Stream', 'Stream'),
                     ),
                     NavigationDestination(
                       icon: Badge(
@@ -512,22 +553,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         label: Text('$unreadCount'),
                         child: const Icon(Icons.notifications_rounded),
                       ),
-                      label: 'Hinweise',
+                      label: context.tr('Hinweise', 'Alerts'),
                     ),
-                    const NavigationDestination(
-                      icon: Icon(Icons.mail_outline_rounded),
-                      selectedIcon: Icon(Icons.mail_rounded),
-                      label: 'DMs',
+                    NavigationDestination(
+                      icon: const Icon(Icons.mail_outline_rounded),
+                      selectedIcon: const Icon(Icons.mail_rounded),
+                      label: context.tr('DMs', 'DMs'),
                     ),
-                    const NavigationDestination(
-                      icon: Icon(Icons.calendar_month_outlined),
-                      selectedIcon: Icon(Icons.calendar_month_rounded),
-                      label: 'Events',
+                    NavigationDestination(
+                      icon: const Icon(Icons.calendar_month_outlined),
+                      selectedIcon: const Icon(Icons.calendar_month_rounded),
+                      label: context.tr('Events', 'Events'),
                     ),
-                    const NavigationDestination(
-                      icon: Icon(Icons.photo_library_outlined),
-                      selectedIcon: Icon(Icons.photo_library_rounded),
-                      label: 'Fotos',
+                    NavigationDestination(
+                      icon: const Icon(Icons.photo_library_outlined),
+                      selectedIcon: const Icon(Icons.photo_library_rounded),
+                      label: context.tr('Fotos', 'Photos'),
                     ),
                   ],
                 ),
@@ -603,7 +644,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               Icon(Icons.view_column_rounded, color: cs.primary, size: 20),
               const SizedBox(width: 8),
               Text(
-                'Deck-Modus (${columns.length} Live-Spalten)',
+                context.tr(
+                  'Deck-Modus (${columns.length} Live-Spalten)',
+                  'Deck Mode (${columns.length} live columns)',
+                ),
                 style: Theme.of(context)
                     .textTheme
                     .titleSmall
@@ -613,13 +657,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               FilledButton.tonalIcon(
                 onPressed: _addDeckColumnDialog,
                 icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('Spalte hinzufügen'),
+                label: Text(context.tr('Spalte hinzufügen', 'Add column')),
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: () => ref.read(deckModeProvider.notifier).set(false),
                 icon: const Icon(Icons.fullscreen_exit_rounded, size: 17),
-                label: const Text('Fokus-Ansicht'),
+                label: Text(context.tr('Fokus-Ansicht', 'Focus view')),
               ),
             ],
           ),
@@ -660,15 +704,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   String _mobileTitle() => switch (_section) {
-        _Section.timeline => _activeStream.title,
-        _Section.notifications => 'Benachrichtigungen',
-        _Section.messages => 'Private Nachrichten',
-        _Section.events => 'Kalender & Events',
-        _Section.photos => 'Fotoalben',
-        _Section.contacts => 'Kreise & Kontakte',
-        _Section.search => 'Suche & Filter',
-        _Section.profile => 'Mein Profil',
-        _Section.settings => 'Einstellungen',
+        _Section.timeline => _activeStream.localizedTitle(context.isDe),
+        _Section.notifications => context.tr('Benachrichtigungen', 'Notifications'),
+        _Section.messages => context.tr('Private Nachrichten', 'Direct Messages'),
+        _Section.events => context.tr('Kalender & Events', 'Calendar & Events'),
+        _Section.photos => context.tr('Fotoalben', 'Photo Albums'),
+        _Section.contacts => context.tr('Kreise & Kontakte', 'Circles & Contacts'),
+        _Section.search => context.tr('Suche & Filter', 'Search & Filters'),
+        _Section.profile => context.tr('Mein Profil', 'My Profile'),
+        _Section.settings => context.tr('Einstellungen', 'Settings'),
       };
 
   int _mobileNavIndex() => switch (_section) {
@@ -873,7 +917,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         ),
                       ),
                       PopupMenuButton<String>(
-                        tooltip: 'Konten',
+                        tooltip: context.tr('Konten', 'Accounts'),
                         icon: const Icon(Icons.more_vert,
                             size: 18, color: RarounicTheme.sidebarMuted),
                         onSelected: (val) async {
@@ -898,19 +942,37 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           }
                         },
                         itemBuilder: (_) => [
-                          const PopupMenuItem(
-                              value: 'profile', child: Text('Mein Profil & Profilbild')),
-                          const PopupMenuItem(
-                              value: 'settings', child: Text('Einstellungen (Server & App)')),
+                          PopupMenuItem(
+                            value: 'profile',
+                            child: Text(
+                              context.tr('Mein Profil & Profilbild', 'My Profile & Avatar'),
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'settings',
+                            child: Text(
+                              context.tr('Einstellungen (Server & App)', 'Settings (Server & App)'),
+                            ),
+                          ),
                           for (final a in accState.accounts)
                             if (a.id != active.id)
                               PopupMenuItem(
                                 value: 'switch:${a.id}',
-                                child: Text('Wechseln: ${a.fullHandle}'),
+                                child: Text(
+                                  context.tr('Wechseln: ${a.fullHandle}', 'Switch: ${a.fullHandle}'),
+                                ),
                               ),
-                          const PopupMenuItem(value: 'add', child: Text('Weiteres Konto hinzufügen')),
+                          PopupMenuItem(
+                            value: 'add',
+                            child: Text(
+                              context.tr('Weiteres Konto hinzufügen', 'Add another account'),
+                            ),
+                          ),
                           const PopupMenuDivider(),
-                          const PopupMenuItem(value: 'logout', child: Text('Abmelden')),
+                          PopupMenuItem(
+                            value: 'logout',
+                            child: Text(context.tr('Abmelden', 'Sign out')),
+                          ),
                         ],
                       ),
                     ],
@@ -947,14 +1009,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         ],
                       ),
                       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.edit_rounded, size: 17, color: Colors.white),
-                          SizedBox(width: 7),
+                          const Icon(Icons.edit_rounded, size: 17, color: Colors.white),
+                          const SizedBox(width: 7),
                           Text(
-                            'Neuer Beitrag',
-                            style: TextStyle(
+                            context.tr('Neuer Beitrag', 'New post'),
+                            style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
                               fontSize: 13,
@@ -969,8 +1031,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               const SizedBox(width: 6),
               Tooltip(
                 message: isMobilePlatform
-                    ? 'Schnellsuche & Aktionen'
-                    : 'Spotlight Schnellstart (Strg+K)',
+                    ? context.tr('Schnellsuche & Aktionen', 'Quick search & actions')
+                    : context.tr(
+                        'Spotlight Schnellstart (Strg+K)',
+                        'Spotlight quick launch (Ctrl+K)',
+                      ),
                 child: Material(
                   color: RarounicTheme.sidebarSurface,
                   borderRadius: BorderRadius.circular(11),
@@ -1015,10 +1080,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   children: [
                     Icon(Icons.drag_indicator_rounded, size: 16, color: accent.primary),
                     const SizedBox(width: 5),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Menü sortieren',
-                        style: TextStyle(
+                        context.tr('Menü sortieren', 'Reorder menu'),
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: RarounicTheme.sidebarText,
@@ -1028,11 +1093,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     InkWell(
                       borderRadius: BorderRadius.circular(6),
                       onTap: () => ref.read(sidebarLayoutProvider.notifier).reset(),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         child: Text(
-                          'Standard',
-                          style: TextStyle(
+                          context.tr('Standard', 'Reset'),
+                          style: const TextStyle(
                             fontSize: 11,
                             color: RarounicTheme.sidebarMuted,
                             fontWeight: FontWeight.w600,
@@ -1050,9 +1115,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           color: accent.primary,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Text(
-                          'Fertig',
-                          style: TextStyle(
+                        child: Text(
+                          context.tr('Fertig', 'Done'),
+                          style: const TextStyle(
                             fontSize: 11,
                             color: Colors.white,
                             fontWeight: FontWeight.w700,
@@ -1063,9 +1128,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ],
                 ),
                 const SizedBox(height: 3),
-                const Text(
-                  'Gruppen & Einträge am ≡ Griff ziehen oder mit ↑ / ↓ verschieben.',
-                  style: TextStyle(fontSize: 10.5, color: RarounicTheme.sidebarMuted),
+                Text(
+                  context.tr(
+                    'Gruppen & Einträge am ≡ Griff ziehen oder mit ↑ / ↓ verschieben.',
+                    'Drag groups & items by the ≡ handle or move with ↑ / ↓.',
+                  ),
+                  style: const TextStyle(fontSize: 10.5, color: RarounicTheme.sidebarMuted),
                 ),
               ],
             ),
@@ -1124,10 +1192,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               const Spacer(),
               Tooltip(
                 message: _editingSidebar
-                    ? 'Sortiermodus beenden'
+                    ? context.tr('Sortiermodus beenden', 'Finish reordering')
                     : (isMobilePlatform
-                        ? 'Menü sortieren (↑↓ / Ziehen)'
-                        : 'Menü sortieren (Drag & Drop / ↑↓)'),
+                        ? context.tr('Menü sortieren (↑↓ / Ziehen)', 'Reorder menu (↑↓ / Drag)')
+                        : context.tr(
+                            'Menü sortieren (Drag & Drop / ↑↓)',
+                            'Reorder menu (Drag & Drop / ↑↓)',
+                          )),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () => setState(() => _editingSidebar = !_editingSidebar),
@@ -1152,7 +1223,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ),
               const SizedBox(width: 6),
               Tooltip(
-                message: themeMode == ThemeMode.dark ? 'Helles Design' : 'Dunkles Design',
+                message: themeMode == ThemeMode.dark
+                    ? context.tr('Helles Design', 'Light theme')
+                    : context.tr('Dunkles Design', 'Dark theme'),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: () {
@@ -1177,7 +1250,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          themeMode == ThemeMode.dark ? 'Hell' : 'Dunkel',
+                          themeMode == ThemeMode.dark
+                              ? context.tr('Hell', 'Light')
+                              : context.tr('Dunkel', 'Dark'),
                           style: const TextStyle(
                             fontSize: 11.5,
                             color: RarounicTheme.sidebarText,
@@ -1218,35 +1293,35 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     String groupLabel(String groupId) => switch (groupId) {
           'streams' => 'STREAMS',
-          'communication' => 'KOMMUNIKATION',
-          'collections' => 'KREISE, FOREN & KANÄLE',
-          'tools' => 'MEDIEN & WERKZEUGE',
-          'filters' => 'FILTER (PROTOKOLLE & TYP)',
+          'communication' => context.tr('KOMMUNIKATION', 'COMMUNICATION'),
+          'collections' => context.tr('KREISE, FOREN & KANÄLE', 'CIRCLES, FORUMS & CHANNELS'),
+          'tools' => context.tr('MEDIEN & WERKZEUGE', 'MEDIA & TOOLS'),
+          'filters' => context.tr('FILTER (PROTOKOLLE & TYP)', 'FILTERS (PROTOCOLS & TYPE)'),
           _ => groupId.toUpperCase(),
         };
 
     ({IconData icon, String label}) itemMeta(String itemId) => switch (itemId) {
-          'home' => (icon: Icons.dynamic_feed_rounded, label: 'Netzwerk (Home)'),
-          'local' => (icon: Icons.home_work_outlined, label: 'Lokale Community'),
-          'federated' => (icon: Icons.public_rounded, label: 'Globales Fediverse'),
-          'deck' => (icon: Icons.view_column_rounded, label: 'Deck-Modus (Multi-Spalten)'),
-          'notifications' => (icon: Icons.notifications_outlined, label: 'Benachrichtigungen'),
-          'messages' => (icon: Icons.forum_outlined, label: 'Private Nachrichten'),
+          'home' => (icon: Icons.dynamic_feed_rounded, label: context.tr('Netzwerk (Home)', 'Network (Home)')),
+          'local' => (icon: Icons.home_work_outlined, label: context.tr('Lokale Community', 'Local Community')),
+          'federated' => (icon: Icons.public_rounded, label: context.tr('Globales Fediverse', 'Global Fediverse')),
+          'deck' => (icon: Icons.view_column_rounded, label: context.tr('Deck-Modus (Multi-Spalten)', 'Deck Mode (Multi-Column)')),
+          'notifications' => (icon: Icons.notifications_outlined, label: context.tr('Benachrichtigungen', 'Notifications')),
+          'messages' => (icon: Icons.forum_outlined, label: context.tr('Private Nachrichten', 'Direct Messages')),
           'xmpp' => (icon: Icons.chat_rounded, label: 'XMPP Chat'),
-          'circles' => (icon: Icons.donut_large_rounded, label: 'Kreise (${circles.length})'),
-          'groups' => (icon: Icons.forum_outlined, label: 'Gruppen & Foren (${groups.length})'),
-          'channels' => (icon: Icons.auto_awesome_rounded, label: 'Kanäle (${channels.length})'),
+          'circles' => (icon: Icons.donut_large_rounded, label: context.tr('Kreise (${circles.length})', 'Circles (${circles.length})')),
+          'groups' => (icon: Icons.forum_outlined, label: context.tr('Gruppen & Foren (${groups.length})', 'Groups & Forums (${groups.length})')),
+          'channels' => (icon: Icons.auto_awesome_rounded, label: context.tr('Kanäle (${channels.length})', 'Channels (${channels.length})')),
           'hashtags' => (
             icon: Icons.tag_rounded,
-            label: 'Gefolgte Hashtags (${followedTags.length})'
+            label: context.tr('Gefolgte Hashtags (${followedTags.length})', 'Followed Hashtags (${followedTags.length})')
           ),
-          'photos' => (icon: Icons.photo_library_outlined, label: 'Fotos & Fotoalben'),
-          'events' => (icon: Icons.calendar_month_outlined, label: 'Kalender & Events'),
-          'contacts' => (icon: Icons.groups_rounded, label: 'Kreise, Kontakte & Geplant'),
-          'search' => (icon: Icons.search_rounded, label: 'Suche, Filter & Entwürfe'),
-          'settings' => (icon: Icons.tune_rounded, label: 'Einstellungen (Server & App)'),
-          'protocols' => (icon: Icons.hub_outlined, label: 'Protokolle'),
-          'account_types' => (icon: Icons.category_outlined, label: 'Kontenarten'),
+          'photos' => (icon: Icons.photo_library_outlined, label: context.tr('Fotos & Fotoalben', 'Photos & Albums')),
+          'events' => (icon: Icons.calendar_month_outlined, label: context.tr('Kalender & Events', 'Calendar & Events')),
+          'contacts' => (icon: Icons.groups_rounded, label: context.tr('Kreise, Kontakte & Geplant', 'Circles, Contacts & Scheduled')),
+          'search' => (icon: Icons.search_rounded, label: context.tr('Suche, Filter & Entwürfe', 'Search, Filters & Drafts')),
+          'settings' => (icon: Icons.tune_rounded, label: context.tr('Einstellungen (Server & App)', 'Settings (Server & App)')),
+          'protocols' => (icon: Icons.hub_outlined, label: context.tr('Protokolle', 'Protocols')),
+          'account_types' => (icon: Icons.category_outlined, label: context.tr('Kontenarten', 'Account types')),
           _ => (icon: Icons.circle_outlined, label: itemId),
         };
 
@@ -1269,7 +1344,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'home':
           return _DarkNavTile(
             icon: Icons.dynamic_feed_rounded,
-            label: 'Netzwerk (Home)',
+            label: context.tr('Netzwerk (Home)', 'Network (Home)'),
             accent: accent.primary,
             selected: _section == _Section.timeline &&
                 !deckMode &&
@@ -1284,7 +1359,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'local':
           return _DarkNavTile(
             icon: Icons.home_work_outlined,
-            label: 'Lokale Community',
+            label: context.tr('Lokale Community', 'Local Community'),
             accent: accent.primary,
             selected: _section == _Section.timeline && !deckMode && _activeStream.kind == 'local',
             onTap: () {
@@ -1295,7 +1370,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'federated':
           return _DarkNavTile(
             icon: Icons.public_rounded,
-            label: 'Globales Fediverse',
+            label: context.tr('Globales Fediverse', 'Global Fediverse'),
             accent: accent.primary,
             selected:
                 _section == _Section.timeline && !deckMode && _activeStream.kind == 'federated',
@@ -1307,7 +1382,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'deck':
           return _DarkNavTile(
             icon: Icons.view_column_rounded,
-            label: 'Deck-Modus (Multi-Spalten)',
+            label: context.tr('Deck-Modus (Multi-Spalten)', 'Deck Mode (Multi-Column)'),
             accent: accent.primary,
             selected: _section == _Section.timeline && deckMode,
             onTap: () {
@@ -1318,7 +1393,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'notifications':
           return _DarkNavTile(
             icon: Icons.notifications_outlined,
-            label: 'Benachrichtigungen',
+            label: context.tr('Benachrichtigungen', 'Notifications'),
             accent: accent.primary,
             badgeCount: unreadCount,
             selected: _section == _Section.notifications,
@@ -1330,7 +1405,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'messages':
           return _DarkNavTile(
             icon: Icons.forum_outlined,
-            label: 'Private Nachrichten',
+            label: context.tr('Private Nachrichten', 'Direct Messages'),
             accent: accent.primary,
             selected: _section == _Section.messages,
             onTap: () {
@@ -1342,8 +1417,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           return _DarkNavTile(
             icon: Icons.chat_rounded,
             label: xmppState.status == XmppConnectionStatus.connected
-                ? 'XMPP Chat (Online)'
-                : 'XMPP Chat einblenden',
+                ? context.tr('XMPP Chat (Online)', 'XMPP Chat (Online)')
+                : context.tr('XMPP Chat einblenden', 'Show XMPP Chat'),
             accent: xmppState.status == XmppConnectionStatus.connected
                 ? xmppState.ownPresence.color
                 : accent.primary,
@@ -1368,12 +1443,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           );
         case 'circles':
           return _DarkCollapsibleSection(
-            title: 'Kreise (${circles.length})',
+            title: context.tr('Kreise (${circles.length})', 'Circles (${circles.length})'),
             icon: Icons.donut_large_rounded,
             accent: accent.primary,
             initiallyExpanded: true,
             trailingAction: IconButton(
-              tooltip: 'Kreise bearbeiten',
+              tooltip: context.tr('Kreise bearbeiten', 'Edit circles'),
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.edit_outlined, size: 15, color: RarounicTheme.sidebarMuted),
               onPressed: () {
@@ -1394,7 +1469,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           );
         case 'groups':
           return _DarkCollapsibleSection(
-            title: 'Gruppen & Foren (${groups.length})',
+            title: context.tr(
+              'Gruppen & Foren (${groups.length})',
+              'Groups & Forums (${groups.length})',
+            ),
             icon: Icons.forum_outlined,
             accent: accent.primary,
             initiallyExpanded: false,
@@ -1411,7 +1489,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           );
         case 'channels':
           return _DarkCollapsibleSection(
-            title: 'Kanäle (${channels.length})',
+            title: context.tr('Kanäle (${channels.length})', 'Channels (${channels.length})'),
             icon: Icons.auto_awesome_rounded,
             accent: accent.primary,
             initiallyExpanded: false,
@@ -1437,7 +1515,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               dense: true,
               leading: Icon(Icons.tag_rounded, size: 17, color: accent.primary),
               title: Text(
-                'Gefolgte Hashtags (${followedTags.length})',
+                context.tr(
+                  'Gefolgte Hashtags (${followedTags.length})',
+                  'Followed Hashtags (${followedTags.length})',
+                ),
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -1466,7 +1547,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'photos':
           return _DarkNavTile(
             icon: Icons.photo_library_outlined,
-            label: 'Fotos & Fotoalben',
+            label: context.tr('Fotos & Fotoalben', 'Photos & Albums'),
             accent: accent.primary,
             selected: _section == _Section.photos,
             onTap: () {
@@ -1477,7 +1558,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'events':
           return _DarkNavTile(
             icon: Icons.calendar_month_outlined,
-            label: 'Kalender & Events',
+            label: context.tr('Kalender & Events', 'Calendar & Events'),
             accent: accent.primary,
             selected: _section == _Section.events,
             onTap: () {
@@ -1488,7 +1569,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'contacts':
           return _DarkNavTile(
             icon: Icons.groups_rounded,
-            label: 'Kreise, Kontakte & Geplant',
+            label: context.tr('Kreise, Kontakte & Geplant', 'Circles, Contacts & Scheduled'),
             accent: accent.primary,
             selected: _section == _Section.contacts,
             onTap: () {
@@ -1499,7 +1580,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'search':
           return _DarkNavTile(
             icon: Icons.search_rounded,
-            label: 'Suche, Filter & Entwürfe',
+            label: context.tr('Suche, Filter & Entwürfe', 'Search, Filters & Drafts'),
             accent: accent.primary,
             selected: _section == _Section.search,
             onTap: () {
@@ -1510,7 +1591,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'settings':
           return _DarkNavTile(
             icon: Icons.tune_rounded,
-            label: 'Einstellungen (Server & App)',
+            label: context.tr('Einstellungen (Server & App)', 'Settings (Server & App)'),
             accent: accent.primary,
             selected: _section == _Section.settings,
             onTap: () {
@@ -1529,7 +1610,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               dense: true,
               leading: Icon(Icons.hub_outlined, size: 17, color: accent.primary),
               title: Text(
-                protoFilter == 'all' ? 'Protokolle (Alle)' : 'Protokoll: $protoFilter',
+                protoFilter == 'all'
+                    ? context.tr('Protokolle (Alle)', 'Protocols (All)')
+                    : context.tr('Protokoll: $protoFilter', 'Protocol: $protoFilter'),
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -1537,13 +1620,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ),
               ),
               children: [
-                for (final p in const [
-                  ('all', 'Alle Protokolle', Icons.all_inclusive_rounded, null),
+                for (final p in [
+                  ('all', context.tr('Alle Protokolle', 'All protocols'), Icons.all_inclusive_rounded, null),
                   ('activitypub', 'ActivityPub / Mastodon', Icons.public_rounded, 'activitypub'),
-                  ('at', 'AT Protokoll (Bluesky)', Icons.cloud_outlined, 'bluesky'),
+                  ('at', context.tr('AT Protokoll (Bluesky)', 'AT Protocol (Bluesky)'), Icons.cloud_outlined, 'bluesky'),
                   ('dfrn', 'DFRN (Friendica)', Icons.hub_rounded, 'friendica'),
                   ('diaspora', 'Diaspora', Icons.star_outline_rounded, 'diaspora'),
-                  ('mail', 'E-Mail', Icons.mail_outline_rounded, 'email'),
+                  ('mail', context.tr('E-Mail', 'Email'), Icons.mail_outline_rounded, 'email'),
                   ('feed', 'RSS / Feeds', Icons.rss_feed_rounded, 'rss'),
                 ])
                   _DarkNavTile(
@@ -1578,7 +1661,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               dense: true,
               leading: Icon(Icons.category_outlined, size: 17, color: accent.primary),
               title: Text(
-                accTypeFilter == 'all' ? 'Kontenarten (Alle)' : 'Kontenart: $accTypeFilter',
+                accTypeFilter == 'all'
+                    ? context.tr('Kontenarten (Alle)', 'Account types (All)')
+                    : context.tr('Kontenart: $accTypeFilter', 'Account type: $accTypeFilter'),
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -1586,11 +1671,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ),
               ),
               children: [
-                for (final t in const [
-                  ('all', 'Alle Kontenarten', Icons.people_outline_rounded),
-                  ('person', 'Personen', Icons.person_outline_rounded),
-                  ('group', 'Gruppen & Foren', Icons.forum_outlined),
-                  ('bot', 'Seiten & Feeds/Bots', Icons.smart_toy_outlined),
+                for (final t in [
+                  ('all', context.tr('Alle Kontenarten', 'All account types'), Icons.people_outline_rounded),
+                  ('person', context.tr('Personen', 'People'), Icons.person_outline_rounded),
+                  ('group', context.tr('Gruppen & Foren', 'Groups & Forums'), Icons.forum_outlined),
+                  ('bot', context.tr('Seiten & Feeds/Bots', 'Pages & Feeds/Bots'), Icons.smart_toy_outlined),
                 ])
                   _DarkNavTile(
                     icon: t.$3,
@@ -1684,13 +1769,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       ),
                       _MiniMoveBtn(
                         icon: Icons.keyboard_arrow_up_rounded,
-                        tooltip: 'Gruppe nach oben',
+                        tooltip: context.tr('Gruppe nach oben', 'Move group up'),
                         enabled: gIdx > 0,
                         onTap: () => layoutNotifier.moveGroup(groupId, -1),
                       ),
                       _MiniMoveBtn(
                         icon: Icons.keyboard_arrow_down_rounded,
-                        tooltip: 'Gruppe nach unten',
+                        tooltip: context.tr('Gruppe nach unten', 'Move group down'),
                         enabled: gIdx < groupOrder.length - 1,
                         onTap: () => layoutNotifier.moveGroup(groupId, 1),
                       ),
@@ -1756,14 +1841,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           ),
                           _MiniMoveBtn(
                             icon: Icons.keyboard_arrow_up_rounded,
-                            tooltip: 'Nach oben',
+                            tooltip: context.tr('Nach oben', 'Move up'),
                             enabled: iIdx > 0,
                             onTap: () =>
                                 layoutNotifier.moveItem(groupId, visibleItems, itemId, -1),
                           ),
                           _MiniMoveBtn(
                             icon: Icons.keyboard_arrow_down_rounded,
-                            tooltip: 'Nach unten',
+                            tooltip: context.tr('Nach unten', 'Move down'),
                             enabled: iIdx < visibleItems.length - 1,
                             onTap: () =>
                                 layoutNotifier.moveItem(groupId, visibleItems, itemId, 1),
@@ -1805,11 +1890,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           if (normalChildren.isNotEmpty) normalChildren.add(const SizedBox(height: 8));
           normalChildren.add(_SidebarSectionLabel(groupLabel(groupId)));
           normalChildren.add(
-            const Padding(
-              padding: EdgeInsets.all(8),
+            Padding(
+              padding: const EdgeInsets.all(8),
               child: Text(
-                'Listen nicht ladbar',
-                style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                context.tr('Listen nicht ladbar', 'Failed to load lists'),
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
               ),
             ),
           );

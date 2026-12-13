@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/responsive_dialog.dart';
@@ -333,7 +334,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     } catch (e) {
       if (mounted && gen == _loadGeneration) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Weitere Beiträge konnten nicht geladen werden: $e')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Weitere Beiträge konnten nicht geladen werden: $e',
+                'Could not load more posts: $e',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -520,7 +528,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         builder: (ctx, snap) {
           return AlertDialog(
             insetPadding: responsiveDialogInsetPadding(ctx),
-            title: const Text('Reaktionen auf diesen Beitrag'),
+            title: Text(ctx.tr('Reaktionen auf diesen Beitrag', 'Reactions to this post')),
             content: ResponsiveDialogContent(
               size: DialogSize.medium,
               desktopHeight: 440,
@@ -535,7 +543,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                             tabs: [
                               Tab(text: 'Likes (${snap.data![0].length})'),
                               Tab(text: 'Dislikes (${snap.data![1].length})'),
-                              Tab(text: 'Geteilt (${snap.data![2].length})'),
+                              Tab(
+                                text: ctx.tr(
+                                  'Geteilt (${snap.data![2].length})',
+                                  'Shared (${snap.data![2].length})',
+                                ),
+                              ),
                             ],
                           ),
                           Expanded(
@@ -543,7 +556,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                               children: [
                                 for (final list in snap.data!)
                                   list.isEmpty
-                                      ? const Center(child: Text('Keine Einträge'))
+                                      ? Center(child: Text(ctx.tr('Keine Einträge', 'No entries')))
                                       : ListView.builder(
                                           itemCount: list.length,
                                           itemBuilder: (_, i) {
@@ -573,7 +586,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Schließen')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(ctx.tr('Schließen', 'Close')),
+              ),
             ],
           );
         },
@@ -587,11 +603,22 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Beitrag löschen?'),
-        content: const Text('Dieser Beitrag wird dauerhaft auf dem Server gelöscht.'),
+        title: Text(ctx.tr('Beitrag löschen?', 'Delete post?')),
+        content: Text(
+          ctx.tr(
+            'Dieser Beitrag wird dauerhaft auf dem Server gelöscht.',
+            'This post will be permanently deleted on the server.',
+          ),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Löschen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Löschen', 'Delete')),
+          ),
         ],
       ),
     );
@@ -647,7 +674,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   void _showErr(Object e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+    );
   }
 
   @override
@@ -736,7 +765,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      widget.spec.title,
+                      widget.spec.localizedTitle(context.isDe),
                       style: Theme.of(context)
                           .textTheme
                           .titleMedium
@@ -773,15 +802,19 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         isFollowingTag ? Icons.check_rounded : Icons.add_rounded,
                         size: 16,
                       ),
-                      label: Text(isFollowingTag ? 'Gefolgt' : 'Folgen'),
+                      label: Text(
+                        isFollowingTag
+                            ? context.tr('Gefolgt', 'Following')
+                            : context.tr('Folgen', 'Follow'),
+                      ),
                     ),
                   ),
                 if (_showingCacheOnly)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
                     child: Tooltip(
-                      message: 'Offline-Cache wird angezeigt',
-                      child: Icon(Icons.offline_bolt_outlined, size: 18),
+                      message: context.tr('Offline-Cache wird angezeigt', 'Showing offline cache'),
+                      child: const Icon(Icons.offline_bolt_outlined, size: 18),
                     ),
                   ),
                 if (!widget.isDeckColumn && widget.onAddToDeck != null) ...[
@@ -803,7 +836,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                             size: 16,
                           ),
                           label: Text(
-                            inDeck ? 'Im Deck' : '+ Multi-Deck',
+                            inDeck ? context.tr('Im Deck', 'In deck') : '+ Multi-Deck',
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -812,7 +845,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   ),
                 ],
                 IconButton(
-                  tooltip: 'Aktualisieren',
+                  tooltip: context.tr('Aktualisieren', 'Refresh'),
                   visualDensity: VisualDensity.compact,
                   onPressed: _loading ? null : _refreshFromServer,
                   icon: _loading
@@ -825,7 +858,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                 ),
                 if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
                   IconButton(
-                    tooltip: 'Spalte entfernen',
+                    tooltip: context.tr('Spalte entfernen', 'Remove column'),
                     visualDensity: VisualDensity.compact,
                     onPressed: widget.onRemoveDeckColumn,
                     icon: const Icon(Icons.close_rounded, size: 18),
@@ -852,7 +885,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                 children: [
                   if (isHomeFamily && widget.onSwitchStream != null) ...[
                     _StreamTabPill(
-                      label: 'Aktivität',
+                      label: context.tr('Aktivität', 'Activity'),
                       icon: Icons.forum_outlined,
                       selected:
                           widget.spec.kind == 'home' && order == TimelineOrder.commented,
@@ -870,7 +903,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       },
                     ),
                     _StreamTabPill(
-                      label: 'Empfangen',
+                      label: context.tr('Empfangen', 'Received'),
                       icon: Icons.move_to_inbox_outlined,
                       selected:
                           widget.spec.kind == 'home' && order == TimelineOrder.received,
@@ -888,7 +921,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       },
                     ),
                     _StreamTabPill(
-                      label: 'Erstellt',
+                      label: context.tr('Erstellt', 'Created'),
                       icon: Icons.schedule_rounded,
                       selected:
                           widget.spec.kind == 'home' && order == TimelineOrder.created,
@@ -906,7 +939,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       },
                     ),
                     _StreamTabPill(
-                      label: 'Persönlich',
+                      label: context.tr('Persönlich', 'Personal'),
                       icon: Icons.alternate_email_rounded,
                       selected: widget.spec.kind == 'personal',
                       onTap: () => widget.onSwitchStream!(
@@ -914,7 +947,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       ),
                     ),
                     _StreamTabPill(
-                      label: 'Lesezeichen',
+                      label: context.tr('Lesezeichen', 'Bookmarks'),
                       icon: Icons.bookmark_border_rounded,
                       selected: widget.spec.kind == 'bookmarks',
                       onTap: () => widget.onSwitchStream!(
@@ -928,7 +961,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       TimelineOrder.created,
                     ])
                       _StreamTabPill(
-                        label: o.label,
+                        label: switch (o) {
+                          TimelineOrder.commented => context.tr('Aktivität', 'Activity'),
+                          TimelineOrder.received => context.tr('Empfangen', 'Received'),
+                          TimelineOrder.created => context.tr('Erstellt', 'Created'),
+                          TimelineOrder.changed => context.tr('Geändert', 'Changed'),
+                          TimelineOrder.edited => context.tr('Bearbeitet', 'Edited'),
+                          TimelineOrder.id => 'ID',
+                        },
                         selected: order == o,
                         onTap: () async {
                           await ref.read(timelineOrderProvider.notifier).setOrder(o);
@@ -939,7 +979,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   if (supportsSort) ...[
                     const SizedBox(width: 6),
                     FilterChip(
-                      label: const Text('Medien', style: TextStyle(fontSize: 11.5)),
+                      label: Text(
+                        context.tr('Medien', 'Media'),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
                       selected: _onlyMedia,
                       visualDensity: VisualDensity.compact,
                       onSelected: (v) {
@@ -964,9 +1007,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       avatar: const Icon(Icons.filter_alt_rounded, size: 14),
                       label: Text(
                         [
-                          if (protoFilter != 'all') 'Protokoll: $protoFilter',
-                          if (accTypeFilter != 'all') 'Typ: $accTypeFilter',
-                          if (hiddenCount > 0) '$hiddenCount ausgeblendet',
+                          if (protoFilter != 'all')
+                            context.tr('Protokoll: $protoFilter', 'Protocol: $protoFilter'),
+                          if (accTypeFilter != 'all')
+                            context.tr('Typ: $accTypeFilter', 'Type: $accTypeFilter'),
+                          if (hiddenCount > 0)
+                            context.tr('$hiddenCount ausgeblendet', '$hiddenCount hidden'),
                         ].join(' • '),
                         style: const TextStyle(fontSize: 11),
                       ),
@@ -988,7 +1034,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
             backgroundColor: cs.errorContainer,
             content: Text(_error!, style: TextStyle(color: cs.onErrorContainer)),
             actions: [
-              TextButton(onPressed: _refreshFromServer, child: const Text('Erneut versuchen')),
+              TextButton(
+                onPressed: _refreshFromServer,
+                child: Text(context.tr('Erneut versuchen', 'Retry')),
+              ),
             ],
           ),
         Expanded(
@@ -1009,8 +1058,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                               Center(
                                 child: Text(
                                   hiddenCount > 0
-                                      ? 'Alle $hiddenCount Beiträge durch aktive Filter ausgeblendet.'
-                                      : 'Keine Beiträge in diesem Stream.',
+                                      ? context.tr(
+                                          'Alle $hiddenCount Beiträge durch aktive Filter ausgeblendet.',
+                                          'All $hiddenCount posts hidden by active filters.',
+                                        )
+                                      : context.tr(
+                                          'Keine Beiträge in diesem Stream.',
+                                          'No posts in this stream.',
+                                        ),
                                   style: TextStyle(color: cs.onSurfaceVariant),
                                 ),
                               ),
@@ -1100,8 +1155,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                               const SizedBox(width: 6),
                               Text(
                                 _pendingNewStatuses.length == 1
-                                    ? '1 neuer Beitrag'
-                                    : '${_pendingNewStatuses.length} neue Beiträge',
+                                    ? context.tr('1 neuer Beitrag', '1 new post')
+                                    : context.tr(
+                                        '${_pendingNewStatuses.length} neue Beiträge',
+                                        '${_pendingNewStatuses.length} new posts',
+                                      ),
                                 style: TextStyle(
                                   color: cs.onPrimary,
                                   fontSize: 12.5,

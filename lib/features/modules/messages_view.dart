@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
@@ -192,7 +193,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     if (filesToUpload.isEmpty) {
       if (showEmptyMessage && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Kein Bild in der Zwischenablage gefunden.')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Kein Bild in der Zwischenablage gefunden.',
+                'No image found in clipboard.',
+              ),
+            ),
+          ),
         );
       }
       return false;
@@ -220,8 +228,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? 'Bild hochgeladen & eingefügt (nur für Empfänger sichtbar).'
-                  : '$insertedCount Bilder hochgeladen & eingefügt.',
+                  ? context.tr(
+                      'Bild hochgeladen & eingefügt (nur für Empfänger sichtbar).',
+                      'Image uploaded & inserted (visible only to recipient).',
+                    )
+                  : context.tr(
+                      '$insertedCount Bilder hochgeladen & eingefügt.',
+                      '$insertedCount images uploaded & inserted.',
+                    ),
             ),
           ),
         );
@@ -229,7 +243,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Bild-Upload fehlgeschlagen: $e')),
+          SnackBar(
+            content: Text(
+              context.tr('Bild-Upload fehlgeschlagen: $e', 'Image upload failed: $e'),
+            ),
+          ),
         );
       }
     } finally {
@@ -279,8 +297,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? 'Bild hochgeladen & eingefügt.'
-                  : '$insertedCount Bilder hochgeladen & eingefügt.',
+                  ? context.tr('Bild hochgeladen & eingefügt.', 'Image uploaded & inserted.')
+                  : context.tr(
+                      '$insertedCount Bilder hochgeladen & eingefügt.',
+                      '$insertedCount images uploaded & inserted.',
+                    ),
             ),
           ),
         );
@@ -288,7 +309,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Bild-Upload fehlgeschlagen: $e')),
+          SnackBar(
+            content: Text(
+              context.tr('Bild-Upload fehlgeschlagen: $e', 'Image upload failed: $e'),
+            ),
+          ),
         );
       }
     } finally {
@@ -327,8 +352,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? 'Bild per Drag & Drop hochgeladen & eingefügt.'
-                  : '$insertedCount Bilder per Drag & Drop hochgeladen & eingefügt.',
+                  ? context.tr(
+                      'Bild per Drag & Drop hochgeladen & eingefügt.',
+                      'Image uploaded & inserted via drag & drop.',
+                    )
+                  : context.tr(
+                      '$insertedCount Bilder per Drag & Drop hochgeladen & eingefügt.',
+                      '$insertedCount images uploaded & inserted via drag & drop.',
+                    ),
             ),
           ),
         );
@@ -336,7 +367,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Drag & Drop Upload fehlgeschlagen: $e')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Drag & Drop Upload fehlgeschlagen: $e',
+                'Drag & drop upload failed: $e',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -492,19 +530,25 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('Private Nachricht löschen?'),
-        content: const ResponsiveDialogContent(
+        title: Text(ctx.tr('Private Nachricht löschen?', 'Delete private message?')),
+        content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: Text(
-            'Diese private Nachricht wird dauerhaft aus deinem Friendica-Postfach entfernt.',
+            ctx.tr(
+              'Diese private Nachricht wird dauerhaft aus deinem Friendica-Postfach entfernt.',
+              'This private message will be permanently removed from your Friendica inbox.',
+            ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Löschen'),
+            child: Text(ctx.tr('Löschen', 'Delete')),
           ),
         ],
       ),
@@ -523,13 +567,15 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           }
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Private Nachricht gelöscht.')),
+          SnackBar(
+            content: Text(context.tr('Private Nachricht gelöscht.', 'Private message deleted.')),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Löschen fehlgeschlagen: $e')),
+          SnackBar(content: Text(context.tr('Löschen fehlgeschlagen: $e', 'Delete failed: $e'))),
         );
       }
     }
@@ -545,23 +591,35 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         insetPadding: responsiveDialogInsetPadding(ctx),
         title: Text(
           msgs.length == 1
-              ? 'Nachricht löschen?'
-              : 'Gesamte Konversation (${msgs.length} Nachrichten) löschen?',
+              ? ctx.tr('Nachricht löschen?', 'Delete message?')
+              : ctx.tr(
+                  'Gesamte Konversation (${msgs.length} Nachrichten) löschen?',
+                  'Delete entire conversation (${msgs.length} messages)?',
+                ),
         ),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: Text(
             msgs.length == 1
-                ? 'Die Nachricht in „${group.title}“ wird dauerhaft aus deinem Postfach entfernt.'
-                : 'Alle ${msgs.length} Nachrichten in „${group.title}“ mit ${group.peerName} werden dauerhaft aus deinem Friendica-Postfach entfernt.',
+                ? ctx.tr(
+                    'Die Nachricht in „${group.title}“ wird dauerhaft aus deinem Postfach entfernt.',
+                    'The message in "${group.title}" will be permanently removed from your inbox.',
+                  )
+                : ctx.tr(
+                    'Alle ${msgs.length} Nachrichten in „${group.title}“ mit ${group.peerName} werden dauerhaft aus deinem Friendica-Postfach entfernt.',
+                    'All ${msgs.length} messages in "${group.title}" with ${group.peerName} will be permanently removed from your Friendica inbox.',
+                  ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Löschen'),
+            child: Text(ctx.tr('Löschen', 'Delete')),
           ),
         ],
       ),
@@ -592,8 +650,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           SnackBar(
             content: Text(
               lastError == null
-                  ? '$deleted private Nachricht(en) gelöscht.'
-                  : '$deleted/${msgs.length} gelöscht. Fehler: $lastError',
+                  ? context.tr(
+                      '$deleted private Nachricht(en) gelöscht.',
+                      '$deleted private message(s) deleted.',
+                    )
+                  : context.tr(
+                      '$deleted/${msgs.length} gelöscht. Fehler: $lastError',
+                      '$deleted/${msgs.length} deleted. Error: $lastError',
+                    ),
             ),
           ),
         );
@@ -621,7 +685,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       await _selectGroup(group);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -673,12 +739,15 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             final isDesktop = isDesktopDialogViewport(ctx);
             return AlertDialog(
               insetPadding: responsiveDialogInsetPadding(ctx),
-              title: const Text('Neue private Nachricht'),
+              title: Text(ctx.tr('Neue private Nachricht', 'New private message')),
               content: ResponsiveDialogContent(
                 size: DialogSize.large,
                 child: FileDropZone(
                   enabled: !dialogUploading,
-                  overlayText: 'Bilder hier ablegen zum Einfügen',
+                  overlayText: ctx.tr(
+                    'Bilder hier ablegen zum Einfügen',
+                    'Drop images here to insert',
+                  ),
                   onFilesDropped: (files) => _uploadDroppedImagesInto(
                     files,
                     bodyCtrl,
@@ -693,9 +762,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           DropdownButtonFormField<CircleContact>(
                             initialValue: selected,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Empfänger',
-                              prefixIcon: Icon(Icons.person_outline),
+                            decoration: InputDecoration(
+                              labelText: ctx.tr('Empfänger', 'Recipient'),
+                              prefixIcon: const Icon(Icons.person_outline),
                             ),
                             items: contacts
                                 .map(
@@ -709,13 +778,18 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                             onChanged: (v) => setLocal(() => selected = v),
                           )
                         else
-                          const Text('Keine Kontakte in deinen Kreisen gefunden.'),
+                          Text(
+                            ctx.tr(
+                              'Keine Kontakte in deinen Kreisen gefunden.',
+                              'No contacts found in your circles.',
+                            ),
+                          ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: titleCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Betreff',
-                            prefixIcon: Icon(Icons.subject_rounded),
+                          decoration: InputDecoration(
+                            labelText: ctx.tr('Betreff', 'Subject'),
+                            prefixIcon: const Icon(Icons.subject_rounded),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -726,8 +800,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           maxLines: isDesktop ? 16 : 8,
                           decoration: InputDecoration(
                             labelText: isMobilePlatform
-                                ? 'Nachricht'
-                                : 'Nachricht (Bilder per Strg+V oder Drag & Drop)',
+                                ? ctx.tr('Nachricht', 'Message')
+                                : ctx.tr(
+                                    'Nachricht (Bilder per Strg+V oder Drag & Drop)',
+                                    'Message (paste images with Ctrl+V or drag & drop)',
+                                  ),
                             alignLabelWithHint: true,
                           ),
                         ),
@@ -743,7 +820,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                         onUploadingChanged: (v) => setDialogUploading?.call(v),
                                       ),
                               icon: const Icon(Icons.image_outlined, size: 17),
-                              label: const Text('Bild anhängen'),
+                              label: Text(ctx.tr('Bild anhängen', 'Attach image')),
                             ),
                             TextButton.icon(
                               onPressed: dialogUploading
@@ -754,7 +831,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                         onUploadingChanged: (v) => setDialogUploading?.call(v),
                                       ),
                               icon: const Icon(Icons.content_paste_go_rounded, size: 17),
-                              label: const Text('Aus Zwischenablage'),
+                              label: Text(ctx.tr('Aus Zwischenablage', 'From clipboard')),
                             ),
                           ],
                         ),
@@ -766,7 +843,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
               ),
               actions: [
                 TextButton(
-                    onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(ctx.tr('Abbrechen', 'Cancel')),
+                ),
                 FilledButton.icon(
                   onPressed: (selected == null || dialogUploading)
                       ? null
@@ -782,7 +861,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           if (ctx.mounted) Navigator.pop(ctx, true);
                         },
                   icon: const Icon(Icons.send_rounded, size: 17),
-                  label: const Text('Senden'),
+                  label: Text(ctx.tr('Senden', 'Send')),
                 ),
               ],
             );
@@ -852,14 +931,22 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Private Nachrichten',
+                              context.tr('Private Nachrichten', 'Private Messages'),
                               style: Theme.of(context)
                                   .textTheme
                                   .titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w800),
                             ),
                             Text(
-                              '${groups.length} gruppierte ${_groupMode == _DmGroupMode.conversation ? "Konversationen" : "Kontakte"}',
+                              _groupMode == _DmGroupMode.conversation
+                                  ? context.tr(
+                                      '${groups.length} gruppierte Konversationen',
+                                      '${groups.length} grouped conversations',
+                                    )
+                                  : context.tr(
+                                      '${groups.length} gruppierte Kontakte',
+                                      '${groups.length} grouped contacts',
+                                    ),
                               style: Theme.of(context)
                                   .textTheme
                                   .labelSmall
@@ -871,16 +958,16 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     ),
                     SegmentedButton<_DmGroupMode>(
                       style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                           value: _DmGroupMode.conversation,
-                          icon: Icon(Icons.topic_outlined, size: 16),
-                          label: Text('Konversationen'),
+                          icon: const Icon(Icons.topic_outlined, size: 16),
+                          label: Text(context.tr('Konversationen', 'Conversations')),
                         ),
                         ButtonSegment(
                           value: _DmGroupMode.contact,
-                          icon: Icon(Icons.people_outline_rounded, size: 16),
-                          label: Text('Kontakte'),
+                          icon: const Icon(Icons.people_outline_rounded, size: 16),
+                          label: Text(context.tr('Kontakte', 'Contacts')),
                         ),
                       ],
                       selected: {_groupMode},
@@ -895,7 +982,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       child: TextField(
                         controller: _searchCtrl,
                         decoration: InputDecoration(
-                          hintText: 'Nachrichten durchsuchen…',
+                          hintText: context.tr('Nachrichten durchsuchen…', 'Search messages…'),
                           prefixIcon: const Icon(Icons.search_rounded, size: 18),
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
@@ -915,10 +1002,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     FilledButton.icon(
                       onPressed: _newMessageDialog,
                       icon: const Icon(Icons.add_comment_outlined, size: 17),
-                      label: const Text('Neu'),
+                      label: Text(context.tr('Neu', 'New')),
                     ),
                     IconButton(
-                      tooltip: 'Aktualisieren',
+                      tooltip: context.tr('Aktualisieren', 'Refresh'),
                       onPressed: _load,
                       icon: const Icon(Icons.refresh_rounded),
                     ),
@@ -932,14 +1019,17 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           child: SegmentedButton<_DmGroupMode>(
                             showSelectedIcon: false,
                             style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                            segments: const [
-                              ButtonSegment(
+                            segments: [
+                              const ButtonSegment(
                                 value: _DmGroupMode.conversation,
                                 label: Text('Threads', style: TextStyle(fontSize: 12.5)),
                               ),
                               ButtonSegment(
                                 value: _DmGroupMode.contact,
-                                label: Text('Kontakte', style: TextStyle(fontSize: 12.5)),
+                                label: Text(
+                                  context.tr('Kontakte', 'Contacts'),
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
                               ),
                             ],
                             selected: {_groupMode},
@@ -958,10 +1048,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           ),
                           onPressed: _newMessageDialog,
                           icon: const Icon(Icons.add_comment_outlined, size: 16),
-                          label: const Text('Neu', style: TextStyle(fontSize: 12.5)),
+                          label: Text(
+                            context.tr('Neu', 'New'),
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
                         ),
                         IconButton(
-                          tooltip: 'Aktualisieren',
+                          tooltip: context.tr('Aktualisieren', 'Refresh'),
                           visualDensity: VisualDensity.compact,
                           onPressed: _load,
                           icon: const Icon(Icons.refresh_rounded, size: 20),
@@ -972,7 +1065,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     TextField(
                       controller: _searchCtrl,
                       decoration: InputDecoration(
-                        hintText: 'Nachrichten durchsuchen…',
+                        hintText: context.tr('Nachrichten durchsuchen…', 'Search messages…'),
                         prefixIcon: const Icon(Icons.search_rounded, size: 18),
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
@@ -1000,7 +1093,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : groups.isEmpty
-                  ? const Center(child: Text('Keine privaten Nachrichten vorhanden.'))
+                  ? Center(
+                      child: Text(
+                        context.tr(
+                          'Keine privaten Nachrichten vorhanden.',
+                          'No private messages.',
+                        ),
+                      ),
+                    )
                   : isWide
                       ? Row(
                           children: [
@@ -1190,7 +1290,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final myUser = ref.watch(accountsProvider).activeAccount?.username ?? '';
     return FileDropZone(
       enabled: !_uploadingImage && !_sending,
-      overlayText: 'Bilder hier ablegen zum Einfügen in die Antwort',
+      overlayText: context.tr(
+        'Bilder hier ablegen zum Einfügen in die Antwort',
+        'Drop images here to insert into reply',
+      ),
       borderRadius: BorderRadius.zero,
       onFilesDropped: (files) => _uploadDroppedImagesInto(files, _replyCtrl),
       child: Column(
@@ -1223,7 +1326,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      '${group.peerName} (@${group.peerScreenName}) • ${msgs.length} Nachrichten',
+                      context.tr(
+                        '${group.peerName} (@${group.peerScreenName}) • ${msgs.length} Nachrichten',
+                        '${group.peerName} (@${group.peerScreenName}) • ${msgs.length} messages',
+                      ),
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
@@ -1239,12 +1345,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               IconButton(
-                tooltip: 'Zur letzten Nachricht springen',
+                tooltip: context.tr('Zur letzten Nachricht springen', 'Jump to latest message'),
                 onPressed: () => _scrollToLatest(animate: true),
                 icon: const Icon(Icons.vertical_align_bottom_rounded, size: 20),
               ),
               IconButton(
-                tooltip: 'Gesamte Konversation löschen',
+                tooltip: context.tr('Gesamte Konversation löschen', 'Delete entire conversation'),
                 onPressed: _sending ? null : () => _deleteConversation(group, msgs),
                 icon: Icon(Icons.delete_outline_rounded, size: 20, color: cs.error),
               ),
@@ -1340,7 +1446,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                 ),
                                 const SizedBox(width: 6),
                                 Tooltip(
-                                  message: 'Nachricht löschen',
+                                  message: context.tr('Nachricht löschen', 'Delete message'),
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(6),
                                     onTap: _sending ? null : () => _deleteSingleMessage(m),
@@ -1387,7 +1493,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton(
-                    tooltip: 'Bild anhängen',
+                    tooltip: context.tr('Bild anhängen', 'Attach image'),
                     visualDensity: VisualDensity.compact,
                     onPressed:
                         _uploadingImage ? null : () => _pickAndInsertImageInto(_replyCtrl),
@@ -1395,8 +1501,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                   ),
                   IconButton(
                     tooltip: isMobilePlatform
-                        ? 'Bild aus Zwischenablage einfügen'
-                        : 'Bild aus Zwischenablage einfügen (Strg+V)',
+                        ? context.tr(
+                            'Bild aus Zwischenablage einfügen',
+                            'Insert image from clipboard',
+                          )
+                        : context.tr(
+                            'Bild aus Zwischenablage einfügen (Strg+V)',
+                            'Insert image from clipboard (Ctrl+V)',
+                          ),
                     visualDensity: VisualDensity.compact,
                     onPressed: _uploadingImage
                         ? null
@@ -1412,8 +1524,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       maxLines: 5,
                       decoration: InputDecoration(
                         hintText: isMobilePlatform
-                            ? 'Antwort schreiben…'
-                            : 'Antwort schreiben… (Bilder per Strg+V oder Drag & Drop)',
+                            ? context.tr('Antwort schreiben…', 'Write a reply…')
+                            : context.tr(
+                                'Antwort schreiben… (Bilder per Strg+V oder Drag & Drop)',
+                                'Write a reply… (paste images with Ctrl+V or drag & drop)',
+                              ),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       ),
                     ),
@@ -1430,7 +1545,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.send_rounded, size: 17),
-                    label: const Text('Senden'),
+                    label: Text(context.tr('Senden', 'Send')),
                   ),
                 ],
               ),

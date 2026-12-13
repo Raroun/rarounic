@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
@@ -344,7 +345,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     } finally {
       if (mounted) setState(() => _loadingMore = false);
@@ -388,7 +391,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     } finally {
       if (mounted) setState(() => _loadingAllAlbum = false);
@@ -458,7 +463,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           insetPadding: responsiveDialogInsetPadding(ctx),
-          title: const Text('Neues Fotoalbum anlegen'),
+          title: Text(ctx.tr('Neues Fotoalbum anlegen', 'Create new photo album')),
           content: ResponsiveDialogContent(
             size: DialogSize.medium,
             child: Column(
@@ -468,15 +473,21 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                 TextField(
                   controller: ctrl,
                   autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Albumname',
-                    hintText: 'z. B. Urlaub 2026, Wallpapers, Blog-Grafiken…',
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('Albumname', 'Album name'),
+                    hintText: ctx.tr(
+                      'z. B. Urlaub 2026, Wallpapers, Blog-Grafiken…',
+                      'e.g. Vacation 2026, Wallpapers, Blog graphics…',
+                    ),
                   ),
                   onSubmitted: (_) => Navigator.pop(ctx, true),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Du kannst das Album leer anlegen und später Fotos hochladen oder aus anderen Alben hierher verschieben.',
+                  ctx.tr(
+                    'Du kannst das Album leer anlegen und später Fotos hochladen oder aus anderen Alben hierher verschieben.',
+                    'You can create an empty album now and upload photos later or move them from other albums.',
+                  ),
                   style: Theme.of(ctx)
                       .textTheme
                       .bodySmall
@@ -486,7 +497,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  title: const Text('Direkt im Anschluss Fotos auswählen'),
+                  title: Text(
+                    ctx.tr('Direkt im Anschluss Fotos auswählen', 'Select photos right after'),
+                  ),
                   value: uploadRightAway,
                   onChanged: (v) => setDialogState(() => uploadRightAway = v ?? false),
                 ),
@@ -494,10 +507,13 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Album erstellen'),
+              child: Text(ctx.tr('Album erstellen', 'Create album')),
             ),
           ],
         ),
@@ -513,7 +529,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       await _selectAlbum(existing.name);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Album „${existing.name}“ existiert bereits und wurde geöffnet.')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Album „${existing.name}“ existiert bereits und wurde geöffnet.',
+                'Album "${existing.name}" already exists and was opened.',
+              ),
+            ),
+          ),
         );
       }
       return;
@@ -533,7 +556,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Leeres Album „$name“ angelegt.')),
+        SnackBar(
+          content: Text(
+            context.tr('Leeres Album „$name“ angelegt.', 'Empty album "$name" created.'),
+          ),
+        ),
       );
     }
     if (uploadRightAway) {
@@ -560,7 +587,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     } else {
       final picked = await FilePicker.pickFiles(
         type: FileType.image,
-        dialogTitle: 'Fotos für „$album“ auswählen (Mehrfachauswahl möglich)',
+        dialogTitle: context.tr(
+          'Fotos für „$album“ auswählen (Mehrfachauswahl möglich)',
+          'Select photos for "$album" (multi-select supported)',
+        ),
       );
       files = picked.where((f) => f.path != null).map((f) => File(f.path!)).toList();
     }
@@ -580,8 +610,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             insetPadding: responsiveDialogInsetPadding(ctx),
             title: Text(
               files.length == 1
-                  ? '1 Foto nach „$album“ hochladen'
-                  : '${files.length} Fotos nach „$album“ hochladen',
+                  ? ctx.tr('1 Foto nach „$album“ hochladen', 'Upload 1 photo to "$album"')
+                  : ctx.tr(
+                      '${files.length} Fotos nach „$album“ hochladen',
+                      'Upload ${files.length} photos to "$album"',
+                    ),
             ),
             content: ResponsiveDialogContent(
               size: DialogSize.medium,
@@ -592,15 +625,23 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   children: [
                     Text(
                       files.map((f) => p.basename(f.path)).take(5).join(', ') +
-                          (files.length > 5 ? ' (+${files.length - 5} weitere)' : ''),
+                          (files.length > 5
+                              ? ctx.tr(' (+${files.length - 5} weitere)', ' (+${files.length - 5} more)')
+                              : ''),
                       style: Theme.of(ctx).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: descCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Beschreibung / Alt-Text (Klartext, optional)',
-                        hintText: 'Bildbeschreibung für Barrierefreiheit & Fotosuche (reiner Text, kein BBCode)',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr(
+                          'Beschreibung / Alt-Text (Klartext, optional)',
+                          'Description / Alt text (plain text, optional)',
+                        ),
+                        hintText: ctx.tr(
+                          'Bildbeschreibung für Barrierefreiheit & Fotosuche (reiner Text, kein BBCode)',
+                          'Image description for accessibility & photo search (plain text, no BBCode)',
+                        ),
                         alignLabelWithHint: true,
                       ),
                       minLines: isDesktop ? 5 : 3,
@@ -609,7 +650,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     if (circles.isNotEmpty) ...[
                       const SizedBox(height: 14),
                       Text(
-                        'Sichtbarkeit (leer = öffentlich):',
+                        ctx.tr('Sichtbarkeit (leer = öffentlich):', 'Visibility (empty = public):'),
                         style: Theme.of(ctx)
                             .textTheme
                             .labelMedium
@@ -640,11 +681,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(ctx.tr('Abbrechen', 'Cancel')),
+              ),
               FilledButton.icon(
                 onPressed: () => Navigator.pop(ctx, true),
                 icon: const Icon(Icons.cloud_upload_rounded, size: 17),
-                label: const Text('Hochladen'),
+                label: Text(ctx.tr('Hochladen', 'Upload')),
               ),
             ],
           );
@@ -658,7 +702,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     String? lastError;
     for (int i = 0; i < files.length; i++) {
       if (mounted) {
-        setState(() => _uploadProgress = 'Lade hoch (${i + 1}/${files.length}): ${p.basename(files[i].path)}');
+        setState(
+          () => _uploadProgress = context.tr(
+            'Lade hoch (${i + 1}/${files.length}): ${p.basename(files[i].path)}',
+            'Uploading (${i + 1}/${files.length}): ${p.basename(files[i].path)}',
+          ),
+        );
       }
       try {
         await client.uploadPhotoToAlbum(
@@ -679,8 +728,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         SnackBar(
           content: Text(
             lastError == null
-                ? '$uploaded Foto(s) in „$album“ hochgeladen.'
-                : '$uploaded/${files.length} hochgeladen. Fehler: $lastError',
+                ? context.tr(
+                    '$uploaded Foto(s) in „$album“ hochgeladen.',
+                    '$uploaded photo(s) uploaded to "$album".',
+                  )
+                : context.tr(
+                    '$uploaded/${files.length} hochgeladen. Fehler: $lastError',
+                    '$uploaded/${files.length} uploaded. Error: $lastError',
+                  ),
           ),
         ),
       );
@@ -703,19 +758,22 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('Album umbenennen'),
+        title: Text(ctx.tr('Album umbenennen', 'Rename album')),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: TextField(
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Neuer Albumname'),
+            decoration: InputDecoration(labelText: ctx.tr('Neuer Albumname', 'New album name')),
             onSubmitted: (v) => Navigator.pop(ctx, v),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('Abbrechen', 'Cancel'))),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: Text(ctx.tr('Speichern', 'Save')),
+          ),
         ],
       ),
     );
@@ -735,7 +793,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       await _loadAlbums(selectAlbumName: next.trim());
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     }
   }
@@ -752,18 +812,31 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isLocal ? 'Leeres Album entfernen?' : 'Album „$album“ komplett löschen?'),
+        title: Text(
+          isLocal
+              ? ctx.tr('Leeres Album entfernen?', 'Remove empty album?')
+              : ctx.tr('Album „$album“ komplett löschen?', 'Delete album "$album" completely?'),
+        ),
         content: Text(
           isLocal
-              ? 'Das lokale leere Album „$album“ wird aus deiner Liste entfernt.'
-              : 'ACHTUNG: Alle ${albumObj.count} Fotos in „$album“ werden dauerhaft vom Friendica-Server gelöscht!',
+              ? ctx.tr(
+                  'Das lokale leere Album „$album“ wird aus deiner Liste entfernt.',
+                  'The local empty album "$album" will be removed from your list.',
+                )
+              : ctx.tr(
+                  'ACHTUNG: Alle ${albumObj.count} Fotos in „$album“ werden dauerhaft vom Friendica-Server gelöscht!',
+                  'WARNING: All ${albumObj.count} photos in "$album" will be permanently deleted from the Friendica server!',
+                ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Löschen'),
+            child: Text(ctx.tr('Löschen', 'Delete')),
           ),
         ],
       ),
@@ -786,7 +859,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       await _loadAlbums();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     }
   }
@@ -842,17 +917,22 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   onChanged: (_) => setLocal(() {}),
                   minLines: isDesktop ? 12 : 5,
                   maxLines: isDesktop ? 18 : 10,
-                  decoration: const InputDecoration(
-                    labelText: 'Beschreibung / Alt-Text',
-                    hintText:
-                        'Beschreibe, was auf dem Bild zu sehen ist (reiner Text, kein BBCode — wird von Friendica als Bildbeschreibung & Alt-Text genutzt)…',
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('Beschreibung / Alt-Text', 'Description / Alt text'),
+                    hintText: ctx.tr(
+                      'Beschreibe, was auf dem Bild zu sehen ist (reiner Text, kein BBCode — wird von Friendica als Bildbeschreibung & Alt-Text genutzt)…',
+                      'Describe what is shown in the image (plain text, no BBCode — used by Friendica as image description & alt text)…',
+                    ),
                     alignLabelWithHint: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${ctrl.text.trim().length} Zeichen • Reiner Text (Friendica rendert in Foto-Alt-Texten kein BBCode)',
+                  ctx.tr(
+                    '${ctrl.text.trim().length} Zeichen • Reiner Text (Friendica rendert in Foto-Alt-Texten kein BBCode)',
+                    '${ctrl.text.trim().length} characters • Plain text (Friendica does not render BBCode in photo alt texts)',
+                  ),
                   style: Theme.of(ctx)
                       .textTheme
                       .bodySmall
@@ -869,7 +949,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Alt-Text & Beschreibung — ${photo.filename}',
+                      ctx.tr(
+                        'Alt-Text & Beschreibung — ${photo.filename}',
+                        'Alt text & description — ${photo.filename}',
+                      ),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -901,12 +984,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Abbrechen'),
+                  child: Text(ctx.tr('Abbrechen', 'Cancel')),
                 ),
                 FilledButton.icon(
                   onPressed: () => Navigator.pop(ctx, true),
                   icon: const Icon(Icons.save_rounded, size: 17),
-                  label: const Text('Speichern'),
+                  label: Text(ctx.tr('Speichern', 'Save')),
                 ),
               ],
             );
@@ -941,13 +1024,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           _savingMeta = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Beschreibung gespeichert.')),
+          SnackBar(content: Text(context.tr('Beschreibung gespeichert.', 'Description saved.'))),
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _savingMeta = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     }
   }
@@ -971,7 +1056,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$moved Foto(s) nach „$targetAlbum“ verschoben.')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              '$moved Foto(s) nach „$targetAlbum“ verschoben.',
+              '$moved photo(s) moved to "$targetAlbum".',
+            ),
+          ),
+        ),
       );
       setState(() {
         _selectionMode = false;
@@ -993,8 +1085,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           insetPadding: responsiveDialogInsetPadding(ctx),
           title: Text(
             photosToMove.length == 1
-                ? 'Foto in anderes Album verschieben'
-                : '${photosToMove.length} Fotos verschieben',
+                ? ctx.tr('Foto in anderes Album verschieben', 'Move photo to another album')
+                : ctx.tr('${photosToMove.length} Fotos verschieben', 'Move ${photosToMove.length} photos'),
           ),
           content: ResponsiveDialogContent(
             size: DialogSize.compact,
@@ -1003,7 +1095,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (choices.isNotEmpty) ...[
-                  const Text('Ziel-Album wählen:'),
+                  Text(ctx.tr('Ziel-Album wählen:', 'Select target album:')),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     initialValue: chosen,
@@ -1014,26 +1106,29 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     onChanged: (v) => setDialogState(() => chosen = v),
                   ),
                   const SizedBox(height: 12),
-                  const Text('Oder neuen Albumnamen eingeben:'),
+                  Text(ctx.tr('Oder neuen Albumnamen eingeben:', 'Or enter a new album name:')),
                   const SizedBox(height: 6),
                 ],
                 TextField(
                   controller: newAlbumCtrl,
-                  decoration: const InputDecoration(
-                    hintText: 'Neuer Albumname (optional)',
+                  decoration: InputDecoration(
+                    hintText: ctx.tr('Neuer Albumname (optional)', 'New album name (optional)'),
                   ),
                 ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
             FilledButton(
               onPressed: () {
                 final custom = newAlbumCtrl.text.trim();
                 Navigator.pop(ctx, custom.isNotEmpty ? custom : chosen);
               },
-              child: const Text('Verschieben'),
+              child: Text(ctx.tr('Verschieben', 'Move')),
             ),
           ],
         ),
@@ -1055,7 +1150,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           insetPadding: responsiveDialogInsetPadding(ctx),
-          title: const Text('Sichtbarkeit / Kreise ändern'),
+          title: Text(ctx.tr('Sichtbarkeit / Kreise ändern', 'Change visibility / circles')),
           content: ResponsiveDialogContent(
             size: DialogSize.medium,
             child: Column(
@@ -1064,13 +1159,19 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               children: [
                 Text(
                   selectedGids.isEmpty
-                      ? 'Aktuell: Öffentlich (alle dürfen das Foto sehen)'
-                      : 'Aktuell: Nur ausgewählte Kreise (${selectedGids.length})',
+                      ? ctx.tr(
+                          'Aktuell: Öffentlich (alle dürfen das Foto sehen)',
+                          'Current: Public (everyone can view this photo)',
+                        )
+                      : ctx.tr(
+                          'Aktuell: Nur ausgewählte Kreise (${selectedGids.length})',
+                          'Current: Selected circles only (${selectedGids.length})',
+                        ),
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
                 if (circles.isEmpty)
-                  const Text('Keine Kreise gefunden.')
+                  Text(ctx.tr('Keine Kreise gefunden.', 'No circles found.'))
                 else
                   Wrap(
                     spacing: 6,
@@ -1093,14 +1194,20 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                 const SizedBox(height: 10),
                 TextButton(
                   onPressed: () => setDialogState(() => selectedGids.clear()),
-                  child: const Text('Auf „Öffentlich“ zurücksetzen'),
+                  child: Text(ctx.tr('Auf „Öffentlich“ zurücksetzen', 'Reset to "Public"')),
                 ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Speichern')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ctx.tr('Speichern', 'Save')),
+            ),
           ],
         ),
       ),
@@ -1118,13 +1225,17 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Zugriffsrechte aktualisiert.')),
+          SnackBar(
+            content: Text(context.tr('Zugriffsrechte aktualisiert.', 'Access permissions updated.')),
+          ),
         );
         await _inspectPhoto(photo, openMobileSheet: false);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     }
   }
@@ -1139,8 +1250,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       builder: (ctx) => AlertDialog(
         title: Text(
           toDelete.length == 1
-              ? 'Foto endgültig löschen?'
-              : '${toDelete.length} Fotos endgültig löschen?',
+              ? ctx.tr('Foto endgültig löschen?', 'Permanently delete photo?')
+              : ctx.tr(
+                  '${toDelete.length} Fotos endgültig löschen?',
+                  'Permanently delete ${toDelete.length} photos?',
+                ),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1148,8 +1262,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           children: [
             Text(
               toDelete.length == 1
-                  ? 'Das Foto „${toDelete.first.filename}“ wird dauerhaft vom Server entfernt.'
-                  : 'Die ${toDelete.length} ausgewählten Fotos werden dauerhaft vom Server entfernt.',
+                  ? ctx.tr(
+                      'Das Foto „${toDelete.first.filename}“ wird dauerhaft vom Server entfernt.',
+                      'The photo "${toDelete.first.filename}" will be permanently removed from the server.',
+                    )
+                  : ctx.tr(
+                      'Die ${toDelete.length} ausgewählten Fotos werden dauerhaft vom Server entfernt.',
+                      'The ${toDelete.length} selected photos will be permanently removed from the server.',
+                    ),
             ),
             if (usedCount > 0) ...[
               const SizedBox(height: 12),
@@ -1165,7 +1285,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '$usedCount davon wird aktuell in Beiträgen verwendet! Nach dem Löschen ist das Bild dort nicht mehr sichtbar.',
+                        ctx.tr(
+                          '$usedCount davon wird aktuell in Beiträgen verwendet! Nach dem Löschen ist das Bild dort nicht mehr sichtbar.',
+                          '$usedCount of these is currently used in posts! After deletion, the image will no longer be visible there.',
+                        ),
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -1180,11 +1303,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Löschen'),
+            child: Text(ctx.tr('Löschen', 'Delete')),
           ),
         ],
       ),
@@ -1210,7 +1336,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         if (_selectedIds.isEmpty) _selectionMode = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${deletedIds.length} Foto(s) gelöscht.')),
+        SnackBar(
+          content: Text(
+            context.tr('${deletedIds.length} Foto(s) gelöscht.', '${deletedIds.length} photo(s) deleted.'),
+          ),
+        ),
       );
       await _loadAlbums(selectAlbumName: _selectedAlbum);
     }
@@ -1226,16 +1356,18 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         fileName: name,
         bytes: bytes,
         mimeType: photo.mimeType.isNotEmpty ? photo.mimeType : 'image/jpeg',
-        dialogTitle: 'Foto speichern',
+        dialogTitle: AppL10n.tr('Foto speichern', 'Save photo'),
       );
       if (saved != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Foto „$name“ gespeichert.')),
+          SnackBar(content: Text(context.tr('Foto „$name“ gespeichert.', 'Photo "$name" saved.'))),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Download-Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Download-Fehler: $e', 'Download error: $e'))),
+        );
       }
     }
   }
@@ -1248,7 +1380,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('Als Profilbild verwenden?'),
+        title: Text(ctx.tr('Als Profilbild verwenden?', 'Use as profile picture?')),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: Column(
@@ -1270,8 +1402,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               ),
               const SizedBox(height: 12),
               Text(
-                '„${photo.filename}“ ersetzt dein aktuelles Profilbild. '
-                'Das neue Bild ist sofort für alle sichtbar, die dein Profil sehen.',
+                ctx.tr(
+                  '„${photo.filename}“ ersetzt dein aktuelles Profilbild. '
+                      'Das neue Bild ist sofort für alle sichtbar, die dein Profil sehen.',
+                  '"${photo.filename}" will replace your current profile picture. '
+                      'The new image will be immediately visible to everyone who views your profile.',
+                ),
               ),
             ],
           ),
@@ -1279,12 +1415,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Abbrechen'),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.account_circle_outlined, size: 17),
-            label: const Text('Profilbild ändern'),
+            label: Text(ctx.tr('Profilbild ändern', 'Change profile picture')),
           ),
         ],
       ),
@@ -1301,12 +1437,18 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       await ref.read(accountsProvider.notifier).refreshActiveAccount(fresh);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Foto als Profilbild übernommen!')),
+          SnackBar(
+            content: Text(
+              context.tr('Foto als Profilbild übernommen!', 'Photo set as profile picture!'),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     }
   }
@@ -1409,7 +1551,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   child: Text(
                     _selectedAlbum != null
                         ? '$_selectedAlbum (${_photos.length})'
-                        : '${_albums.length} Alben',
+                        : context.tr('${_albums.length} Alben', '${_albums.length} albums'),
                     style: Theme.of(context)
                         .textTheme
                         .titleSmall
@@ -1428,14 +1570,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     label: const Text('Upload', style: TextStyle(fontSize: 12.5)),
                   ),
                 IconButton(
-                  tooltip: 'Neues Album',
+                  tooltip: context.tr('Neues Album', 'New album'),
                   visualDensity: VisualDensity.compact,
                   onPressed: _createEmptyAlbum,
                   icon: const Icon(Icons.create_new_folder_outlined, size: 20),
                 ),
                 if (_photos.isNotEmpty)
                   IconButton(
-                    tooltip: 'Filter & Suche',
+                    tooltip: context.tr('Filter & Suche', 'Filter & search'),
                     visualDensity: VisualDensity.compact,
                     onPressed: () =>
                         setState(() => _mobileFiltersExpanded = !_mobileFiltersExpanded),
@@ -1454,7 +1596,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   ),
                 if (_photos.isNotEmpty)
                   IconButton(
-                    tooltip: _selectionMode ? 'Auswahl beenden' : 'Mehrfachauswahl',
+                    tooltip: _selectionMode
+                        ? context.tr('Auswahl beenden', 'Exit selection')
+                        : context.tr('Mehrfachauswahl', 'Multi-select'),
                     visualDensity: VisualDensity.compact,
                     onPressed: () => setState(() {
                       _selectionMode = !_selectionMode;
@@ -1468,7 +1612,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   ),
                 if (_selectedAlbum != null)
                   PopupMenuButton<String>(
-                    tooltip: 'Album-Optionen',
+                    tooltip: context.tr('Album-Optionen', 'Album options'),
                     padding: EdgeInsets.zero,
                     icon: const Icon(Icons.more_vert_rounded, size: 20),
                     onSelected: (val) {
@@ -1480,32 +1624,32 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         _scanPostUsages();
                       }
                     },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
+                    itemBuilder: (ctx) => [
+                      PopupMenuItem(
                         value: 'refresh',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.refresh_rounded, size: 18),
-                          title: Text('Aktualisieren'),
+                          leading: const Icon(Icons.refresh_rounded, size: 18),
+                          title: Text(ctx.tr('Aktualisieren', 'Refresh')),
                         ),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'rename',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.drive_file_rename_outline_rounded, size: 18),
-                          title: Text('Album umbenennen'),
+                          leading: const Icon(Icons.drive_file_rename_outline_rounded, size: 18),
+                          title: Text(ctx.tr('Album umbenennen', 'Rename album')),
                         ),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'rescan',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.manage_search_rounded, size: 18),
-                          title: Text('Beitrags-Verwendung scannen'),
+                          leading: const Icon(Icons.manage_search_rounded, size: 18),
+                          title: Text(ctx.tr('Beitrags-Verwendung scannen', 'Scan post usage')),
                         ),
                       ),
                       const PopupMenuDivider(),
@@ -1515,7 +1659,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           leading: Icon(Icons.delete_forever_rounded, size: 18, color: cs.error),
-                          title: Text('Album löschen', style: TextStyle(color: cs.error)),
+                          title: Text(
+                            ctx.tr('Album löschen', 'Delete album'),
+                            style: TextStyle(color: cs.error),
+                          ),
                         ),
                       ),
                     ],
@@ -1554,15 +1701,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Foto-Studio & Alben',
+                          context.tr('Foto-Studio & Alben', 'Photo Studio & Albums'),
                           style: Theme.of(context)
                               .textTheme
                               .titleMedium
                               ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                         Text(
-                          '${_albums.length} Alben • ${_albums.fold<int>(0, (s, a) => s + a.count)} Fotos'
-                          '${_scanningPosts ? ' • Scanne Beiträge…' : ' • ${_indexedPosts.length} Beiträge indexiert'}',
+                          '${context.tr('${_albums.length} Alben • ${_albums.fold<int>(0, (s, a) => s + a.count)} Fotos', '${_albums.length} albums • ${_albums.fold<int>(0, (s, a) => s + a.count)} photos')}'
+                          '${_scanningPosts ? context.tr(' • Scanne Beiträge…', ' • Scanning posts…') : context.tr(' • ${_indexedPosts.length} Beiträge indexiert', ' • ${_indexedPosts.length} posts indexed')}',
                           style: Theme.of(context)
                               .textTheme
                               .labelSmall
@@ -1575,13 +1722,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                 OutlinedButton.icon(
                   onPressed: _createEmptyAlbum,
                   icon: const Icon(Icons.create_new_folder_outlined, size: 17),
-                  label: const Text('Neues Album'),
+                  label: Text(context.tr('Neues Album', 'New album')),
                 ),
                 if (_selectedAlbum != null) ...[
                   FilledButton.icon(
                     onPressed: _uploadProgress != null ? null : _uploadPhotos,
                     icon: const Icon(Icons.upload_rounded, size: 17),
-                    label: Text('Hochladen in „$_selectedAlbum“'),
+                    label: Text(
+                      context.tr('Hochladen in „$_selectedAlbum“', 'Upload to "$_selectedAlbum"'),
+                    ),
                   ),
                   if (_photos.isNotEmpty)
                     FilterChip(
@@ -1589,7 +1738,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         _selectionMode ? Icons.check_box_rounded : Icons.check_box_outline_blank,
                         size: 16,
                       ),
-                      label: Text(_selectionMode ? 'Auswahl (${_selectedIds.length})' : 'Auswählen'),
+                      label: Text(
+                        _selectionMode
+                            ? context.tr('Auswahl (${_selectedIds.length})', 'Selected (${_selectedIds.length})')
+                            : context.tr('Auswählen', 'Select'),
+                      ),
                       selected: _selectionMode,
                       onSelected: (v) => setState(() {
                         _selectionMode = v;
@@ -1597,30 +1750,32 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       }),
                     ),
                   PopupMenuButton<String>(
-                    tooltip: 'Album-Optionen',
+                    tooltip: context.tr('Album-Optionen', 'Album options'),
                     icon: const Icon(Icons.more_vert_rounded),
                     onSelected: (val) {
                       if (val == 'rename') _renameSelectedAlbum();
                       if (val == 'delete') _deleteSelectedAlbum();
                       if (val == 'rescan') _scanPostUsages();
                     },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
+                    itemBuilder: (ctx) => [
+                      PopupMenuItem(
                         value: 'rename',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.drive_file_rename_outline_rounded, size: 18),
-                          title: Text('Album umbenennen'),
+                          leading: const Icon(Icons.drive_file_rename_outline_rounded, size: 18),
+                          title: Text(ctx.tr('Album umbenennen', 'Rename album')),
                         ),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'rescan',
                         child: ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.manage_search_rounded, size: 18),
-                          title: Text('Beitrags-Verwendung neu scannen'),
+                          leading: const Icon(Icons.manage_search_rounded, size: 18),
+                          title: Text(
+                            ctx.tr('Beitrags-Verwendung neu scannen', 'Rescan post usage'),
+                          ),
                         ),
                       ),
                       const PopupMenuDivider(),
@@ -1630,14 +1785,17 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           leading: Icon(Icons.delete_forever_rounded, size: 18, color: cs.error),
-                          title: Text('Album löschen', style: TextStyle(color: cs.error)),
+                          title: Text(
+                            ctx.tr('Album löschen', 'Delete album'),
+                            style: TextStyle(color: cs.error),
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ],
                 IconButton(
-                  tooltip: 'Aktualisieren',
+                  tooltip: context.tr('Aktualisieren', 'Refresh'),
                   onPressed: () {
                     _loadAlbums(selectAlbumName: _selectedAlbum);
                     _scanPostUsages();
@@ -1681,7 +1839,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${_selectedIds.length} Foto(s) ausgewählt',
+                  context.tr(
+                    '${_selectedIds.length} Foto(s) ausgewählt',
+                    '${_selectedIds.length} photo(s) selected',
+                  ),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 FilledButton.tonalIcon(
@@ -1690,7 +1851,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     _promptMovePhotos(sel);
                   },
                   icon: const Icon(Icons.drive_file_move_outlined, size: 17),
-                  label: const Text('In Album verschieben'),
+                  label: Text(context.tr('In Album verschieben', 'Move to album')),
                 ),
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(foregroundColor: cs.error),
@@ -1699,7 +1860,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     _deletePhotos(sel);
                   },
                   icon: const Icon(Icons.delete_outline_rounded, size: 17),
-                  label: const Text('Löschen'),
+                  label: Text(context.tr('Löschen', 'Delete')),
                 ),
                 TextButton(
                   onPressed: () => setState(() {
@@ -1710,7 +1871,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     }
                   }),
                   child: Text(
-                    _selectedIds.length == visible.length ? 'Keine auswählen' : 'Alle auswählen',
+                    _selectedIds.length == visible.length
+                        ? context.tr('Keine auswählen', 'Deselect all')
+                        : context.tr('Alle auswählen', 'Select all'),
                   ),
                 ),
                 TextButton(
@@ -1718,7 +1881,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     _selectionMode = false;
                     _selectedIds.clear();
                   }),
-                  child: const Text('Abbrechen'),
+                  child: Text(context.tr('Abbrechen', 'Cancel')),
                 ),
               ],
             ),
@@ -1740,12 +1903,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                 children: [
                   Icon(Icons.photo_album_outlined, size: 52, color: cs.onSurfaceVariant),
                   const SizedBox(height: 12),
-                  const Text('Noch keine Fotoalben vorhanden.'),
+                  Text(context.tr('Noch keine Fotoalben vorhanden.', 'No photo albums yet.')),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: _createEmptyAlbum,
                     icon: const Icon(Icons.create_new_folder_outlined),
-                    label: const Text('Erstes Album anlegen'),
+                    label: Text(context.tr('Erstes Album anlegen', 'Create first album')),
                   ),
                 ],
               ),
@@ -1834,7 +1997,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
-                                        'Leer',
+                                        context.tr('Leer', 'Empty'),
                                         style: TextStyle(
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w700,
@@ -1846,7 +2009,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                 ],
                               ),
                               Text(
-                                '${a.count} Fotos',
+                                context.tr('${a.count} Fotos', '${a.count} photos'),
                                 style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                               ),
                             ],
@@ -1878,7 +2041,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                           controller: _searchCtrl,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
-                            hintText: 'Dateiname, Beschreibung, Beitragstext, #Hashtag…',
+                            hintText: context.tr(
+                              'Dateiname, Beschreibung, Beitragstext, #Hashtag…',
+                              'Filename, description, post text, #hashtag…',
+                            ),
                             prefixIcon: const Icon(Icons.search_rounded, size: 17),
                             suffixIcon: _searchCtrl.text.isNotEmpty
                                 ? IconButton(
@@ -1897,28 +2063,34 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
 
                         final filterChips = <Widget>[
                           ChoiceChip(
-                            label: Text('Alle (${_photos.length})'),
+                            label: Text(
+                              context.tr('Alle (${_photos.length})', 'All (${_photos.length})'),
+                            ),
                             selected: _filter == _PhotoFilter.all,
                             visualDensity: VisualDensity.compact,
                             onSelected: (_) => setState(() => _filter = _PhotoFilter.all),
                           ),
                           ChoiceChip(
                             avatar: const Icon(Icons.article_outlined, size: 15),
-                            label: Text('In Beiträgen ($usedTotal)'),
+                            label: Text(
+                              context.tr('In Beiträgen ($usedTotal)', 'In posts ($usedTotal)'),
+                            ),
                             selected: _filter == _PhotoFilter.used,
                             visualDensity: VisualDensity.compact,
                             onSelected: (_) => setState(() => _filter = _PhotoFilter.used),
                           ),
                           ChoiceChip(
                             avatar: const Icon(Icons.cleaning_services_outlined, size: 15),
-                            label: Text('Unverwendet ($unusedTotal)'),
+                            label: Text(
+                              context.tr('Unverwendet ($unusedTotal)', 'Unused ($unusedTotal)'),
+                            ),
                             selected: _filter == _PhotoFilter.unused,
                             visualDensity: VisualDensity.compact,
                             onSelected: (_) => setState(() => _filter = _PhotoFilter.unused),
                           ),
                           ChoiceChip(
                             avatar: const Icon(Icons.lock_outline_rounded, size: 15),
-                            label: const Text('Privat/Kreise'),
+                            label: Text(context.tr('Privat/Kreise', 'Private/Circles')),
                             selected: _filter == _PhotoFilter.restricted,
                             visualDensity: VisualDensity.compact,
                             onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
@@ -1944,14 +2116,20 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
                                   ),
-                              items: const [
-                                DropdownMenuItem(value: _PhotoSort.newest, child: Text('Neueste')),
-                                DropdownMenuItem(value: _PhotoSort.oldest, child: Text('Älteste')),
+                              items: [
+                                DropdownMenuItem(
+                                  value: _PhotoSort.newest,
+                                  child: Text(context.tr('Neueste', 'Newest')),
+                                ),
+                                DropdownMenuItem(
+                                  value: _PhotoSort.oldest,
+                                  child: Text(context.tr('Älteste', 'Oldest')),
+                                ),
                                 DropdownMenuItem(
                                   value: _PhotoSort.largest,
-                                  child: Text('Dateigröße'),
+                                  child: Text(context.tr('Dateigröße', 'File size')),
                                 ),
-                                DropdownMenuItem(value: _PhotoSort.name, child: Text('Name A–Z')),
+                                const DropdownMenuItem(value: _PhotoSort.name, child: Text('Name A–Z')),
                               ],
                               onChanged: (v) {
                                 if (v != null) setState(() => _sort = v);
@@ -2006,7 +2184,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                 controller: _searchCtrl,
                                 onChanged: (_) => setState(() {}),
                                 decoration: InputDecoration(
-                                  hintText: 'Dateiname, Beschreibung, #Tag…',
+                                  hintText: context.tr(
+                                    'Dateiname, Beschreibung, #Tag…',
+                                    'Filename, description, #tag…',
+                                  ),
                                   prefixIcon: const Icon(Icons.search_rounded, size: 17),
                                   suffixIcon: _searchCtrl.text.isNotEmpty
                                       ? IconButton(
@@ -2029,11 +2210,20 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                               isDense: true,
                               underline: const SizedBox.shrink(),
                               borderRadius: BorderRadius.circular(10),
-                              items: const [
-                                DropdownMenuItem(value: _PhotoSort.newest, child: Text('Neueste')),
-                                DropdownMenuItem(value: _PhotoSort.oldest, child: Text('Älteste')),
-                                DropdownMenuItem(value: _PhotoSort.largest, child: Text('Größe')),
-                                DropdownMenuItem(value: _PhotoSort.name, child: Text('Name')),
+                              items: [
+                                DropdownMenuItem(
+                                  value: _PhotoSort.newest,
+                                  child: Text(context.tr('Neueste', 'Newest')),
+                                ),
+                                DropdownMenuItem(
+                                  value: _PhotoSort.oldest,
+                                  child: Text(context.tr('Älteste', 'Oldest')),
+                                ),
+                                DropdownMenuItem(
+                                  value: _PhotoSort.largest,
+                                  child: Text(context.tr('Größe', 'Size')),
+                                ),
+                                const DropdownMenuItem(value: _PhotoSort.name, child: Text('Name')),
                               ],
                               onChanged: (v) {
                                 if (v != null) setState(() => _sort = v);
@@ -2048,28 +2238,40 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                             children: [
                               ChoiceChip(
                                 visualDensity: VisualDensity.compact,
-                                label: Text('Alle (${_photos.length})', style: const TextStyle(fontSize: 12)),
+                                label: Text(
+                                  context.tr('Alle (${_photos.length})', 'All (${_photos.length})'),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                                 selected: _filter == _PhotoFilter.all,
                                 onSelected: (_) => setState(() => _filter = _PhotoFilter.all),
                               ),
                               const SizedBox(width: 6),
                               ChoiceChip(
                                 visualDensity: VisualDensity.compact,
-                                label: Text('In Beiträgen ($usedTotal)', style: const TextStyle(fontSize: 12)),
+                                label: Text(
+                                  context.tr('In Beiträgen ($usedTotal)', 'In posts ($usedTotal)'),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                                 selected: _filter == _PhotoFilter.used,
                                 onSelected: (_) => setState(() => _filter = _PhotoFilter.used),
                               ),
                               const SizedBox(width: 6),
                               ChoiceChip(
                                 visualDensity: VisualDensity.compact,
-                                label: Text('Unverwendet ($unusedTotal)', style: const TextStyle(fontSize: 12)),
+                                label: Text(
+                                  context.tr('Unverwendet ($unusedTotal)', 'Unused ($unusedTotal)'),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                                 selected: _filter == _PhotoFilter.unused,
                                 onSelected: (_) => setState(() => _filter = _PhotoFilter.unused),
                               ),
                               const SizedBox(width: 6),
                               ChoiceChip(
                                 visualDensity: VisualDensity.compact,
-                                label: const Text('Privat/Kreise', style: TextStyle(fontSize: 12)),
+                                label: Text(
+                                  context.tr('Privat/Kreise', 'Private/Circles'),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
                                 selected: _filter == _PhotoFilter.restricted,
                                 onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
                               ),
@@ -2103,8 +2305,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         Expanded(
                           child: Text(
                             totalInAlbum > _photos.length
-                                ? 'Lade komplettes Album (${_photos.length} / $totalInAlbum Fotos)…'
-                                : 'Lade weitere Fotos (${_photos.length} geladen)…',
+                                ? context.tr(
+                                    'Lade komplettes Album (${_photos.length} / $totalInAlbum Fotos)…',
+                                    'Loading full album (${_photos.length} / $totalInAlbum photos)…',
+                                  )
+                                : context.tr(
+                                    'Lade weitere Fotos (${_photos.length} geladen)…',
+                                    'Loading more photos (${_photos.length} loaded)…',
+                                  ),
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -2114,8 +2322,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         Expanded(
                           child: Text(
                             totalInAlbum > _photos.length
-                                ? 'Suche/Filter prüft aktuell ${_photos.length} von $totalInAlbum Fotos in diesem Album.'
-                                : 'Es gibt noch weitere Fotos in diesem Album (${_photos.length} geladen).',
+                                ? context.tr(
+                                    'Suche/Filter prüft aktuell ${_photos.length} von $totalInAlbum Fotos in diesem Album.',
+                                    'Search/filter currently checks ${_photos.length} of $totalInAlbum photos in this album.',
+                                  )
+                                : context.tr(
+                                    'Es gibt noch weitere Fotos in diesem Album (${_photos.length} geladen).',
+                                    'There are more photos in this album (${_photos.length} loaded).',
+                                  ),
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -2129,8 +2343,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                           icon: const Icon(Icons.download_for_offline_outlined, size: 16),
                           label: Text(
                             totalInAlbum > _photos.length
-                                ? 'Alle $totalInAlbum Fotos laden'
-                                : 'Komplettes Album laden',
+                                ? context.tr(
+                                    'Alle $totalInAlbum Fotos laden',
+                                    'Load all $totalInAlbum photos',
+                                  )
+                                : context.tr('Komplettes Album laden', 'Load full album'),
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
@@ -2149,8 +2366,14 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               enabled: _uploadProgress == null && _selectedAlbum != null,
               borderRadius: BorderRadius.zero,
               overlayText: _selectedAlbum != null
-                  ? 'Fotos hier ablegen für „$_selectedAlbum“'
-                  : 'Fotos hier ablegen zum Hochladen',
+                  ? context.tr(
+                      'Fotos hier ablegen für „$_selectedAlbum“',
+                      'Drop photos here for "$_selectedAlbum"',
+                    )
+                  : context.tr(
+                      'Fotos hier ablegen zum Hochladen',
+                      'Drop photos here to upload',
+                    ),
               onFilesDropped: (files) => _uploadPhotos(preselectedFiles: files),
               child: _loadingPhotos
                   ? const Center(child: CircularProgressIndicator())
@@ -2162,7 +2385,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                               child: visible.isEmpty
                                   ? Center(
                                       child: Text(
-                                        'Keine Fotos entsprechen diesem Filter.',
+                                        context.tr(
+                                          'Keine Fotos entsprechen diesem Filter.',
+                                          'No photos match this filter.',
+                                        ),
                                         style: TextStyle(color: cs.onSurfaceVariant),
                                       ),
                                     )
@@ -2196,7 +2422,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                 child: Row(
                   children: [
                     IconButton(
-                      tooltip: 'Auswahl beenden',
+                      tooltip: context.tr('Auswahl beenden', 'Exit selection'),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => setState(() {
                         _selectionMode = false;
@@ -2234,7 +2460,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         }
                       }),
                       child: Text(
-                        _selectedIds.length == visible.length ? 'Keine' : 'Alle',
+                        _selectedIds.length == visible.length
+                            ? context.tr('Keine', 'None')
+                            : context.tr('Alle', 'All'),
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
@@ -2249,7 +2477,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         _promptMovePhotos(sel);
                       },
                       icon: const Icon(Icons.drive_file_move_outlined, size: 16),
-                      label: const Text('Verschieben', style: TextStyle(fontSize: 12)),
+                      label: Text(
+                        context.tr('Verschieben', 'Move'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                     const SizedBox(width: 6),
                     FilledButton.icon(
@@ -2264,7 +2495,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         _deletePhotos(sel);
                       },
                       icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: const Text('Löschen', style: TextStyle(fontSize: 12)),
+                      label: Text(
+                        context.tr('Löschen', 'Delete'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ],
                 ),
@@ -2286,12 +2520,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             Icon(Icons.add_photo_alternate_outlined, size: 56, color: cs.primary.withValues(alpha: 0.7)),
             const SizedBox(height: 12),
             Text(
-              'Album „$album“ ist noch leer',
+              context.tr('Album „$album“ ist noch leer', 'Album "$album" is still empty'),
               style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
             Text(
-              'Lade ein oder mehrere Fotos hoch – oder verschiebe bestehende Bilder aus anderen Alben hierher. Sobald das erste Foto enthalten ist, wird das Album automatisch auf dem Friendica-Server gespeichert.',
+              context.tr(
+                'Lade ein oder mehrere Fotos hoch – oder verschiebe bestehende Bilder aus anderen Alben hierher. Sobald das erste Foto enthalten ist, wird das Album automatisch auf dem Friendica-Server gespeichert.',
+                'Upload one or more photos — or move existing images here from other albums. Once the first photo is added, the album is automatically saved on the Friendica server.',
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
             ),
@@ -2299,7 +2536,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             FilledButton.icon(
               onPressed: () => _uploadPhotos(targetAlbum: album),
               icon: const Icon(Icons.upload_rounded),
-              label: const Text('Fotos hochladen'),
+              label: Text(context.tr('Fotos hochladen', 'Upload photos')),
             ),
           ],
         ),
@@ -2443,8 +2680,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                     },
                                     child: Tooltip(
                                       message: isBulkChecked
-                                          ? 'Auswahl aufheben'
-                                          : 'Foto für Mehrfachauswahl markieren',
+                                          ? context.tr('Auswahl aufheben', 'Clear selection')
+                                          : context.tr(
+                                              'Foto für Mehrfachauswahl markieren',
+                                              'Select photo',
+                                            ),
                                       child: Container(
                                         decoration: BoxDecoration(
                                           color: isBulkChecked
@@ -2491,7 +2731,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                       ),
                                     if (usageCount > 0)
                                       Tooltip(
-                                        message: 'In $usageCount Beitrag/Beiträgen verwendet',
+                                        message: context.tr(
+                                          'In $usageCount Beitrag/Beiträgen verwendet',
+                                          'Used in $usageCount post(s)',
+                                        ),
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 6, vertical: 3),
@@ -2568,12 +2811,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       OutlinedButton.icon(
                         onPressed: _loadMorePhotos,
                         icon: const Icon(Icons.expand_more_rounded),
-                        label: const Text('Weitere 60 laden'),
+                        label: Text(context.tr('Weitere 60 laden', 'Load 60 more')),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: _loadAllAlbumPhotos,
                         icon: const Icon(Icons.download_for_offline_outlined, size: 17),
-                        label: const Text('Komplettes Album laden'),
+                        label: Text(context.tr('Komplettes Album laden', 'Load full album')),
                       ),
                     ],
                   ),
@@ -2607,7 +2850,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Foto-Inspektor',
+                  context.tr('Foto-Inspektor', 'Photo Inspector'),
                   style: Theme.of(context)
                       .textTheme
                       .titleSmall
@@ -2659,12 +2902,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       color: Colors.black.withValues(alpha: 0.72),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.fullscreen_rounded, size: 15, color: Colors.white),
-                        SizedBox(width: 4),
-                        Text('Vollbild', style: TextStyle(color: Colors.white, fontSize: 11)),
+                        const Icon(Icons.fullscreen_rounded, size: 15, color: Colors.white),
+                        const SizedBox(width: 4),
+                        Text(
+                          context.tr('Vollbild', 'Fullscreen'),
+                          style: const TextStyle(color: Colors.white, fontSize: 11),
+                        ),
                       ],
                     ),
                   ),
@@ -2701,7 +2947,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         showComposerDialog(context, initialText: prefill);
                       },
                       icon: const Icon(Icons.send_rounded, size: 15),
-                      label: const Text('Posten', overflow: TextOverflow.ellipsis),
+                      label: Text(
+                        context.tr('Posten', 'Post'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                   cell(
@@ -2710,7 +2959,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: photo.bbcode));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('BBCode [img] kopiert.')),
+                          SnackBar(
+                            content: Text(
+                              context.tr('BBCode [img] kopiert.', 'BBCode [img] copied.'),
+                            ),
+                          ),
                         );
                       },
                       icon: const Icon(Icons.code_rounded, size: 15),
@@ -2723,7 +2976,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: photo.fullUrl));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Bild-URL kopiert.')),
+                          SnackBar(
+                            content: Text(context.tr('Bild-URL kopiert.', 'Image URL copied.')),
+                          ),
                         );
                       },
                       icon: const Icon(Icons.link_rounded, size: 15),
@@ -2735,7 +2990,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       style: btnStyle,
                       onPressed: () => _downloadPhoto(photo),
                       icon: const Icon(Icons.download_rounded, size: 15),
-                      label: const Text('Speichern', overflow: TextOverflow.ellipsis),
+                      label: Text(
+                        context.tr('Speichern', 'Save'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                   cell(
@@ -2743,7 +3001,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       style: btnStyle,
                       onPressed: () => _setAsProfileAvatar(photo),
                       icon: const Icon(Icons.account_circle_outlined, size: 15),
-                      label: const Text('Profilbild', overflow: TextOverflow.ellipsis),
+                      label: Text(
+                        context.tr('Profilbild', 'Avatar'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ],
@@ -2770,7 +3031,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Verwendung in Beiträgen (${usedIn.length})',
+                        context.tr(
+                          'Verwendung in Beiträgen (${usedIn.length})',
+                          'Used in posts (${usedIn.length})',
+                        ),
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                     ),
@@ -2791,14 +3055,17 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
-                        Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber),
-                        SizedBox(width: 6),
+                        const Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Rechte-Abweichung: Foto-ACL und Beitrags-Sichtbarkeit stimmen nicht überein.',
-                            style: TextStyle(fontSize: 11.5),
+                            context.tr(
+                              'Rechte-Abweichung: Foto-ACL und Beitrags-Sichtbarkeit stimmen nicht überein.',
+                              'Permission mismatch: Photo ACL and post visibility do not match.',
+                            ),
+                            style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
                       ],
@@ -2808,7 +3075,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                 const SizedBox(height: 8),
                 if (usedIn.isEmpty && (detail == null || detail.commentsCount == 0))
                   Text(
-                    'In keinem der ${_indexedPosts.length} geprüften Beiträge gefunden (unverwendet).',
+                    context.tr(
+                      'In keinem der ${_indexedPosts.length} geprüften Beiträge gefunden (unverwendet).',
+                      'Not found in any of the ${_indexedPosts.length} scanned posts (unused).',
+                    ),
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   )
                 else ...[
@@ -2841,14 +3111,17 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                   Text(
                                     post.plainText.trim().isNotEmpty
                                         ? post.plainText.trim()
-                                        : '(Bildbeitrag ohne Text)',
+                                        : context.tr(
+                                            '(Bildbeitrag ohne Text)',
+                                            '(Image post without text)',
+                                          ),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
                                   ),
                                   Text(
                                     '${DateFormat('dd.MM.yyyy HH:mm').format(post.createdAt.toLocal())}'
-                                    ' • ${post.repliesCount} Kommentare • ${post.favouritesCount} Likes',
+                                    '${context.tr(' • ${post.repliesCount} Kommentare • ${post.favouritesCount} Likes', ' • ${post.repliesCount} comments • ${post.favouritesCount} likes')}',
                                     style: TextStyle(fontSize: 10.5, color: cs.onSurfaceVariant),
                                   ),
                                 ],
@@ -2865,7 +3138,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
-                        'Foto-Reaktionen: 👍 ${detail.likesCount} • 👎 ${detail.dislikesCount} • 💬 ${detail.commentsCount}',
+                        context.tr(
+                          'Foto-Reaktionen: 👍 ${detail.likesCount} • 👎 ${detail.dislikesCount} • 💬 ${detail.commentsCount}',
+                          'Photo reactions: 👍 ${detail.likesCount} • 👎 ${detail.dislikesCount} • 💬 ${detail.commentsCount}',
+                        ),
                         style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
                       ),
                     ),
@@ -2889,10 +3165,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               children: [
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Organisieren & Beschreibung',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        context.tr('Organisieren & Beschreibung', 'Organize & description'),
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                     ),
                     TextButton.icon(
@@ -2902,7 +3178,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       ),
                       onPressed: _savingMeta ? null : () => _openLargeAltTextDialog(photo),
                       icon: const Icon(Icons.open_in_full_rounded, size: 14),
-                      label: const Text('Groß bearbeiten', style: TextStyle(fontSize: 12)),
+                      label: Text(
+                        context.tr('Groß bearbeiten', 'Expand editor'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ],
                 ),
@@ -2911,9 +3190,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   controller: _descCtrl,
                   minLines: 4,
                   maxLines: 8,
-                  decoration: const InputDecoration(
-                    labelText: 'Beschreibung / Alt-Text (Klartext)',
-                    hintText: 'Bildbeschreibung (reiner Text, kein BBCode)…',
+                  decoration: InputDecoration(
+                    labelText: context.tr(
+                      'Beschreibung / Alt-Text (Klartext)',
+                      'Description / Alt text (plain text)',
+                    ),
+                    hintText: context.tr(
+                      'Bildbeschreibung (reiner Text, kein BBCode)…',
+                      'Image description (plain text, no BBCode)…',
+                    ),
                     alignLabelWithHint: true,
                     isDense: true,
                   ),
@@ -2924,8 +3209,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     Expanded(
                       child: ValueListenableBuilder<TextEditingValue>(
                         valueListenable: _descCtrl,
-                        builder: (_, val, _) => Text(
-                          '${val.text.trim().length} Zeichen • Klartext',
+                        builder: (ctx, val, _) => Text(
+                          ctx.tr(
+                            '${val.text.trim().length} Zeichen • Klartext',
+                            '${val.text.trim().length} characters • Plain text',
+                          ),
                           style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                         ),
                       ),
@@ -2933,7 +3221,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     FilledButton.tonalIcon(
                       onPressed: _savingMeta ? null : () => _savePhotoDescription(photo),
                       icon: const Icon(Icons.save_rounded, size: 15),
-                      label: const Text('Speichern'),
+                      label: Text(context.tr('Speichern', 'Save')),
                     ),
                   ],
                 ),
@@ -2948,7 +3236,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     ),
                     TextButton(
                       onPressed: () => _promptMovePhotos([photo]),
-                      child: const Text('Verschieben'),
+                      child: Text(context.tr('Verschieben', 'Move')),
                     ),
                   ],
                 ),
@@ -2963,14 +3251,17 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     Expanded(
                       child: Text(
                         photo.isPrivate
-                            ? 'Eingeschränkt (${photo.allowGidList.length} Kreis(e))'
-                            : 'Öffentlich sichtbar',
+                            ? context.tr(
+                                'Eingeschränkt (${photo.allowGidList.length} Kreis(e))',
+                                'Restricted (${photo.allowGidList.length} circle(s))',
+                              )
+                            : context.tr('Öffentlich sichtbar', 'Publicly visible'),
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                       ),
                     ),
                     TextButton(
                       onPressed: () => _editPhotoVisibility(photo),
-                      child: const Text('Rechte ändern'),
+                      child: Text(context.tr('Rechte ändern', 'Edit permissions')),
                     ),
                   ],
                 ),
@@ -2991,26 +3282,32 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Datei-Details',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                Text(
+                  context.tr('Datei-Details', 'File details'),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 ),
                 const SizedBox(height: 8),
-                _MetaRow('Dateiname', photo.filename.isNotEmpty ? photo.filename : '—'),
                 _MetaRow(
-                  'Auflösung',
+                  context.tr('Dateiname', 'Filename'),
+                  photo.filename.isNotEmpty ? photo.filename : '—',
+                ),
+                _MetaRow(
+                  context.tr('Auflösung', 'Resolution'),
                   photo.effectiveWidth > 0
                       ? '${photo.effectiveWidth} × ${photo.effectiveHeight} px'
                       : '—',
                 ),
-                _MetaRow('Dateigröße', photo.formattedSize),
+                _MetaRow(context.tr('Dateigröße', 'File size'), photo.formattedSize),
                 _MetaRow('Format', photo.mimeType.isNotEmpty ? photo.mimeType : '—'),
                 if (photo.created != null)
                   _MetaRow(
-                    'Hochgeladen',
+                    context.tr('Hochgeladen', 'Uploaded'),
                     DateFormat('dd.MM.yyyy HH:mm').format(photo.created!.toLocal()),
                   ),
-                _MetaRow('Skalierungen', '${photo.scales.length} Versionen'),
+                _MetaRow(
+                  context.tr('Skalierungen', 'Scales'),
+                  context.tr('${photo.scales.length} Versionen', '${photo.scales.length} versions'),
+                ),
               ],
             ),
           ),
@@ -3028,7 +3325,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               _deletePhotos([photo]);
             },
             icon: const Icon(Icons.delete_outline_rounded, size: 18),
-            label: const Text('Foto endgültig löschen'),
+            label: Text(context.tr('Foto endgültig löschen', 'Permanently delete photo')),
           ),
         ],
       ),
@@ -3068,7 +3365,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Im Browser öffnen',
+                        tooltip: ctx.tr('Im Browser öffnen', 'Open in browser'),
                         icon: const Icon(Icons.open_in_new, color: Colors.white),
                         onPressed: () {
                           final uri = Uri.tryParse(photo.fullUrl);
@@ -3076,7 +3373,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         },
                       ),
                       IconButton(
-                        tooltip: 'Schließen',
+                        tooltip: ctx.tr('Schließen', 'Close'),
                         icon: const Icon(Icons.close, color: Colors.white),
                         onPressed: () => Navigator.pop(ctx),
                       ),

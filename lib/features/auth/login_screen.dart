@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/auth_service.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 
@@ -152,7 +153,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
     final isCompact = MediaQuery.sizeOf(context).width < 520;
 
     return Scaffold(
-      appBar: widget.isModal ? AppBar(title: const Text('Konto hinzufügen')) : null,
+      appBar: widget.isModal ? AppBar(title: Text(context.tr('Konto hinzufügen', 'Add account'))) : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -191,7 +192,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                     ?.copyWith(fontWeight: FontWeight.bold),
                               ),
                               Text(
-                                'Nativer Friendica-Client (AGPL-3.0)',
+                                context.tr(
+                                  'Nativer Friendica-Client (AGPL-3.0)',
+                                  'Native Friendica client (AGPL-3.0)',
+                                ),
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodySmall
@@ -208,18 +212,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                         Expanded(
                           child: TextField(
                             controller: _instanceController,
-                            decoration: const InputDecoration(
-                              labelText: 'Friendica-Instanz',
+                            decoration: InputDecoration(
+                              labelText: context.tr('Friendica-Instanz', 'Friendica instance'),
                               hintText: 'friendica.example.org',
-                              prefixIcon: Icon(Icons.dns_outlined),
-                              border: OutlineInputBorder(),
+                              prefixIcon: const Icon(Icons.dns_outlined),
+                              border: const OutlineInputBorder(),
                             ),
                             onSubmitted: (_) => _probeInstance(),
                           ),
                         ),
                         const SizedBox(width: 8),
                         IconButton.filledTonal(
-                          tooltip: 'Instanz prüfen',
+                          tooltip: context.tr('Instanz prüfen', 'Check instance'),
                           onPressed: _loading ? null : _probeInstance,
                           icon: const Icon(Icons.check_circle_outline),
                         ),
@@ -262,9 +266,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                     TabBar(
                       controller: _tabController,
                       onTap: (_) => setState(() {}),
-                      tabs: const [
-                        Tab(text: 'OAuth2 (Empfohlen)'),
-                        Tab(text: 'Direkt-Login'),
+                      tabs: [
+                        Tab(text: context.tr('OAuth2 (Empfohlen)', 'OAuth2 (Recommended)')),
+                        Tab(text: context.tr('Direkt-Login', 'Direct login')),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -277,7 +281,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                'Meldet dich sicher über deinen Browser an — unterstützt E-Mail-Login, 2FA, Leseposition-Sync (Markers) und Push.',
+                                context.tr(
+                                  'Meldet dich sicher über deinen Browser an — unterstützt E-Mail-Login, 2FA, Leseposition-Sync (Markers) und Push.',
+                                  'Signs you in securely via your browser — supports email login, 2FA, reading position sync (Markers), and push.',
+                                ),
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodySmall
@@ -294,13 +301,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                           child: CircularProgressIndicator(strokeWidth: 2),
                                         )
                                       : const Icon(Icons.open_in_browser),
-                                  label: const Text('Im Browser anmelden (Automatisch)'),
+                                  label: Text(
+                                    context.tr(
+                                      'Im Browser anmelden (Automatisch)',
+                                      'Sign in via browser (Automatic)',
+                                    ),
+                                  ),
                                 ),
                                 const SizedBox(height: 10),
                                 OutlinedButton.icon(
                                   onPressed: _loading ? null : _startOobOAuth,
                                   icon: const Icon(Icons.key_outlined),
-                                  label: const Text('Mit OAuth-Code anmelden (OOB)'),
+                                  label: Text(
+                                    context.tr(
+                                      'Mit OAuth-Code anmelden (OOB)',
+                                      'Sign in with OAuth code (OOB)',
+                                    ),
+                                  ),
                                 ),
                               ] else
                                 FilledButton.icon(
@@ -312,7 +329,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                           child: CircularProgressIndicator(strokeWidth: 2),
                                         )
                                       : const Icon(Icons.open_in_browser_rounded),
-                                  label: const Text('Im Browser anmelden & Code holen'),
+                                  label: Text(
+                                    context.tr(
+                                      'Im Browser anmelden & Code holen',
+                                      'Sign in via browser & get code',
+                                    ),
+                                  ),
                                 ),
                               if (_oobPending != null) ...[
                                 const SizedBox(height: 14),
@@ -329,8 +351,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
                                       Text(
-                                        '1. Im Browser anmelden & Zugriff erlauben.\n'
-                                        '2. Den angezeigten Code kopieren und hier einfügen:',
+                                        context.tr(
+                                          '1. Im Browser anmelden & Zugriff erlauben.\n'
+                                              '2. Den angezeigten Code kopieren und hier einfügen:',
+                                          '1. Sign in via your browser & authorize access.\n'
+                                              '2. Copy the displayed code and paste it here:',
+                                        ),
                                         style: Theme.of(context)
                                             .textTheme
                                             .bodySmall
@@ -340,11 +366,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                       TextField(
                                         controller: _oobCodeController,
                                         decoration: InputDecoration(
-                                          labelText: 'OAuth-Code einfügen',
-                                          hintText: 'Code aus dem Browser…',
+                                          labelText: context.tr(
+                                            'OAuth-Code einfügen',
+                                            'Paste OAuth code',
+                                          ),
+                                          hintText: context.tr(
+                                            'Code aus dem Browser…',
+                                            'Code from browser…',
+                                          ),
                                           border: const OutlineInputBorder(),
                                           suffixIcon: IconButton(
-                                            tooltip: 'Aus Zwischenablage einfügen',
+                                            tooltip: context.tr(
+                                              'Aus Zwischenablage einfügen',
+                                              'Paste from clipboard',
+                                            ),
                                             icon: const Icon(Icons.content_paste_rounded, size: 19),
                                             onPressed: () async {
                                               final clip = await Clipboard.getData(
@@ -363,7 +398,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                       FilledButton.icon(
                                         onPressed: _loading ? null : _completeOobOAuth,
                                         icon: const Icon(Icons.check_rounded, size: 18),
-                                        label: const Text('Code bestätigen & anmelden'),
+                                        label: Text(
+                                          context.tr(
+                                            'Code bestätigen & anmelden',
+                                            'Confirm code & sign in',
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -379,11 +419,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                           children: [
                             TextField(
                               controller: _usernameController,
-                              decoration: const InputDecoration(
-                                labelText: 'Nickname (nicht E-Mail)',
-                                hintText: 'z. B. raroun',
-                                prefixIcon: Icon(Icons.person_outline),
-                                border: OutlineInputBorder(),
+                              decoration: InputDecoration(
+                                labelText: context.tr(
+                                  'Nickname (nicht E-Mail)',
+                                  'Username (not email)',
+                                ),
+                                hintText: context.tr('z. B. raroun', 'e.g. raroun'),
+                                prefixIcon: const Icon(Icons.person_outline),
+                                border: const OutlineInputBorder(),
                                 isDense: true,
                               ),
                             ),
@@ -392,7 +435,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                               controller: _passwordController,
                               obscureText: _obscurePassword,
                               decoration: InputDecoration(
-                                labelText: 'Passwort / 2FA-App-Passwort',
+                                labelText: context.tr(
+                                  'Passwort / 2FA-App-Passwort',
+                                  'Password / 2FA app password',
+                                ),
                                 prefixIcon: const Icon(Icons.lock_outline),
                                 border: const OutlineInputBorder(),
                                 isDense: true,
@@ -418,7 +464,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                       child: CircularProgressIndicator(strokeWidth: 2),
                                     )
                                   : const Icon(Icons.login),
-                              label: const Text('Anmelden'),
+                              label: Text(context.tr('Anmelden', 'Sign in')),
                             ),
                           ],
                         );

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/master_password_service.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/state/app_providers.dart';
 
 /// Startup gate that checks whether a Master Password needs to be set up
@@ -164,8 +165,11 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                     const SizedBox(height: 16),
                     Text(
                       isSetup
-                          ? 'Master-Kennwort festlegen'
-                          : 'Rarounic Portable entsperren',
+                          ? context.tr('Master-Kennwort festlegen', 'Set master password')
+                          : context.tr(
+                              'Rarounic Portable entsperren',
+                              'Unlock Rarounic Portable',
+                            ),
                       textAlign: TextAlign.center,
                       style: Theme.of(context)
                           .textTheme
@@ -185,7 +189,10 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Warum braucht die Portable-Version ein Master-Kennwort?',
+                              context.tr(
+                                'Warum braucht die Portable-Version ein Master-Kennwort?',
+                                'Why does the portable version need a master password?',
+                              ),
                               style: Theme.of(context).textTheme.labelLarge?.copyWith(
                                     fontWeight: FontWeight.w800,
                                     color: cs.primary,
@@ -193,8 +200,12 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Im Portable-Modus speichert Rarounic alle Daten im Ordner „RarounicData“ direkt neben der EXE (z. B. auf einem USB-Stick). '
-                              'Damit niemand bei Verlust oder Weitergabe des Sticks deine Logins auslesen kann – und damit du deine Daten trotzdem nahtlos an verschiedenen PCs nutzen kannst – werden deine Zugangsdaten, XMPP-Passwörter und privaten OMEMO-Schlüssel mit diesem Master-Kennwort (PBKDF2-SHA256 + AES-256-GCM) verschlüsselt.',
+                              context.tr(
+                                'Im Portable-Modus speichert Rarounic alle Daten im Ordner „RarounicData“ direkt neben der EXE (z. B. auf einem USB-Stick). '
+                                    'Damit niemand bei Verlust oder Weitergabe des Sticks deine Logins auslesen kann – und damit du deine Daten trotzdem nahtlos an verschiedenen PCs nutzen kannst – werden deine Zugangsdaten, XMPP-Passwörter und privaten OMEMO-Schlüssel mit diesem Master-Kennwort (PBKDF2-SHA256 + AES-256-GCM) verschlüsselt.',
+                                'In portable mode, Rarounic stores all data in the "RarounicData" folder right next to the EXE (e.g. on a USB drive). '
+                                    'To prevent anyone from reading your logins if the drive is lost — while still letting you move seamlessly between PCs — your credentials, XMPP passwords, and private OMEMO keys are encrypted with this master password (PBKDF2-SHA256 + AES-256-GCM).',
+                              ),
                               style: Theme.of(context)
                                   .textTheme
                                   .bodySmall
@@ -208,7 +219,10 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    'Das Kennwort wird niemals gespeichert. Bitte gut merken – ohne das Kennwort lassen sich die verschlüsselten Logins nicht entsperren.',
+                                    context.tr(
+                                      'Das Kennwort wird niemals gespeichert. Bitte gut merken – ohne das Kennwort lassen sich die verschlüsselten Logins nicht entsperren.',
+                                      'This password is never stored. Please remember it — encrypted logins cannot be unlocked without it.',
+                                    ),
                                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
@@ -224,7 +238,10 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                       )
                     else
                       Text(
-                        'Gib dein Master-Kennwort ein, um deine verschlüsselten Zugangsdaten und OMEMO-Schlüssel im Portable-Tresor freizugeben.',
+                        context.tr(
+                          'Gib dein Master-Kennwort ein, um deine verschlüsselten Zugangsdaten und OMEMO-Schlüssel im Portable-Tresor freizugeben.',
+                          'Enter your master password to unlock your encrypted credentials and OMEMO keys in the portable vault.',
+                        ),
                         textAlign: TextAlign.center,
                         style: Theme.of(context)
                             .textTheme
@@ -238,7 +255,7 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                       obscureText: _obscure,
                       enabled: !_busy,
                       decoration: InputDecoration(
-                        labelText: 'Master-Kennwort',
+                        labelText: context.tr('Master-Kennwort', 'Master password'),
                         prefixIcon: const Icon(Icons.key_rounded),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -257,9 +274,12 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                         controller: _confirmCtrl,
                         obscureText: _obscure,
                         enabled: !_busy,
-                        decoration: const InputDecoration(
-                          labelText: 'Master-Kennwort wiederholen',
-                          prefixIcon: Icon(Icons.verified_user_outlined),
+                        decoration: InputDecoration(
+                          labelText: context.tr(
+                            'Master-Kennwort wiederholen',
+                            'Confirm master password',
+                          ),
+                          prefixIcon: const Icon(Icons.verified_user_outlined),
                         ),
                         onSubmitted: (_) {
                           if (!_busy) _handleSetup();
@@ -292,15 +312,22 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                           : Icon(isSetup ? Icons.shield_rounded : Icons.lock_open_rounded, size: 18),
                       label: Text(
                         _busy
-                            ? 'Schlüssel wird berechnet…'
-                            : (isSetup ? 'Master-Kennwort aktivieren' : 'Entsperren'),
+                            ? context.tr('Schlüssel wird berechnet…', 'Deriving key…')
+                            : (isSetup
+                                ? context.tr('Master-Kennwort aktivieren', 'Enable master password')
+                                : context.tr('Entsperren', 'Unlock')),
                       ),
                     ),
                     if (isSetup) ...[
                       const SizedBox(height: 8),
                       TextButton(
                         onPressed: _busy ? null : _handleSkip,
-                        child: const Text('Ohne Master-Kennwort fortfahren'),
+                        child: Text(
+                          context.tr(
+                            'Ohne Master-Kennwort fortfahren',
+                            'Continue without master password',
+                          ),
+                        ),
                       ),
                     ],
                   ],

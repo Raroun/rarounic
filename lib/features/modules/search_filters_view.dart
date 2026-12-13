@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/responsive_dialog.dart';
@@ -111,7 +112,7 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           insetPadding: responsiveDialogInsetPadding(ctx),
-          title: const Text('Neue lokale Filterregel'),
+          title: Text(ctx.tr('Neue lokale Filterregel', 'New local filter rule')),
           content: ResponsiveDialogContent(
             size: DialogSize.medium,
             child: SingleChildScrollView(
@@ -122,33 +123,49 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                   TextField(
                     controller: nameCtrl,
                     autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Bezeichnung',
-                      hintText: 'z. B. Keine RSS-Feeds / Politik ausblenden',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Bezeichnung', 'Name'),
+                      hintText: ctx.tr(
+                        'z. B. Keine RSS-Feeds / Politik ausblenden',
+                        'e.g. No RSS feeds / Hide politics',
+                      ),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: patternCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Suchwort / Regex',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Suchwort / Regex', 'Keyword / Regex'),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: target,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Anwenden auf',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Anwenden auf', 'Apply to'),
+                      border: const OutlineInputBorder(),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'content', child: Text('Beitragstext & Titel')),
-                      DropdownMenuItem(value: 'author', child: Text('Autor / Handle')),
+                    items: [
                       DropdownMenuItem(
-                          value: 'network', child: Text('Netzwerk / Plattform (z. B. RSS, Bluesky)')),
+                        value: 'content',
+                        child: Text(ctx.tr('Beitragstext & Titel', 'Post text & title')),
+                      ),
+                      DropdownMenuItem(
+                        value: 'author',
+                        child: Text(ctx.tr('Autor / Handle', 'Author / Handle')),
+                      ),
+                      DropdownMenuItem(
+                        value: 'network',
+                        child: Text(
+                          ctx.tr(
+                            'Netzwerk / Plattform (z. B. RSS, Bluesky)',
+                            'Network / Platform (e.g. RSS, Bluesky)',
+                          ),
+                        ),
+                      ),
                     ],
                     onChanged: (v) => setLocal(() => target = v ?? 'content'),
                   ),
@@ -156,7 +173,12 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: isRegex,
-                    title: const Text('Als Regulären Ausdruck (Regex) auswerten'),
+                    title: Text(
+                      ctx.tr(
+                        'Als Regulären Ausdruck (Regex) auswerten',
+                        'Evaluate as regular expression (Regex)',
+                      ),
+                    ),
                     onChanged: (v) => setLocal(() => isRegex = v ?? false),
                   ),
                 ],
@@ -164,13 +186,16 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
             FilledButton(
               onPressed: () {
                 if (patternCtrl.text.trim().isEmpty) return;
                 Navigator.pop(ctx, true);
               },
-              child: const Text('Speichern'),
+              child: Text(ctx.tr('Speichern', 'Save')),
             ),
           ],
         ),
@@ -219,7 +244,7 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  'Suche, Filter & Entwürfe',
+                  context.tr('Suche, Filter & Entwürfe', 'Search, Filters & Drafts'),
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
@@ -238,20 +263,29 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
             controller: _tabs,
             tabs: isDesktop
                 ? [
-                    const Tab(icon: Icon(Icons.search), text: 'Suche & Trends'),
+                    Tab(
+                      icon: const Icon(Icons.search),
+                      text: context.tr('Suche & Trends', 'Search & Trends'),
+                    ),
                     Tab(
                       icon: const Icon(Icons.filter_alt_outlined),
-                      text: 'Filter (${filters.length})',
+                      text: context.tr('Filter (${filters.length})', 'Filters (${filters.length})'),
                     ),
                     Tab(
                       icon: const Icon(Icons.drafts_outlined),
-                      text: 'Entwürfe (${drafts.length})',
+                      text: context.tr('Entwürfe (${drafts.length})', 'Drafts (${drafts.length})'),
                     ),
                   ]
                 : [
-                    const Tab(height: 40, text: 'Suche'),
-                    Tab(height: 40, text: 'Filter (${filters.length})'),
-                    Tab(height: 40, text: 'Entwürfe (${drafts.length})'),
+                    Tab(height: 40, text: context.tr('Suche', 'Search')),
+                    Tab(
+                      height: 40,
+                      text: context.tr('Filter (${filters.length})', 'Filters (${filters.length})'),
+                    ),
+                    Tab(
+                      height: 40,
+                      text: context.tr('Entwürfe (${drafts.length})', 'Drafts (${drafts.length})'),
+                    ),
                   ],
           ),
         ),
@@ -270,8 +304,14 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                           controller: _queryCtrl,
                           decoration: InputDecoration(
                             labelText: isDesktop
-                                ? 'Suche (Offline-FTS5 + Friendica-Server)'
-                                : 'Suchen (Offline & Server)…',
+                                ? context.tr(
+                                    'Suche (Offline-FTS5 + Friendica-Server)',
+                                    'Search (Offline FTS5 + Friendica Server)',
+                                  )
+                                : context.tr(
+                                    'Suchen (Offline & Server)…',
+                                    'Search (Offline & Server)…',
+                                  ),
                             prefixIcon: const Icon(Icons.search),
                             border: const OutlineInputBorder(),
                             isDense: !isDesktop,
@@ -282,7 +322,7 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                       const SizedBox(width: 8),
                       FilledButton(
                         onPressed: _searching ? null : _runSearch,
-                        child: const Text('Suchen'),
+                        child: Text(context.tr('Suchen', 'Search')),
                       ),
                     ],
                   ),
@@ -293,7 +333,10 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                   if (_offlineResults.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     Text(
-                      'Offline-Cache Treffer (${_offlineResults.length} — SQLite FTS5)',
+                      context.tr(
+                        'Offline-Cache Treffer (${_offlineResults.length} — SQLite FTS5)',
+                        'Offline cache results (${_offlineResults.length} — SQLite FTS5)',
+                      ),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     for (final s in _offlineResults)
@@ -305,7 +348,10 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                   ],
                   if (_serverAccounts.isNotEmpty) ...[
                     const SizedBox(height: 16),
-                    const Text('Gefundene Konten', style: TextStyle(fontWeight: FontWeight.bold)),
+                    Text(
+                      context.tr('Gefundene Konten', 'Found accounts'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     for (final a in _serverAccounts)
                       ListTile(
                         title: Text(a.effectiveName),
@@ -316,7 +362,10 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                   if (_serverStatuses.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     Text(
-                      'Server-Treffer (${_serverStatuses.length})',
+                      context.tr(
+                        'Server-Treffer (${_serverStatuses.length})',
+                        'Server results (${_serverStatuses.length})',
+                      ),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     for (final s in _serverStatuses)
@@ -328,8 +377,13 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                   ],
                   if (_localTrends.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    const Text('Lokale Trends auf deiner Instanz',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    Text(
+                      context.tr(
+                        'Lokale Trends auf deiner Instanz',
+                        'Local trends on your instance',
+                      ),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -344,8 +398,13 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                   ],
                   if (_globalTrends.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    const Text('Globale Trends im Fediverse',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    Text(
+                      context.tr(
+                        'Globale Trends im Fediverse',
+                        'Global trends in the Fediverse',
+                      ),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -368,23 +427,33 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                     padding: const EdgeInsets.all(12),
                     child: Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Lokale Filterregeln (schließt Friendicas fehlende Server-Filter-API)',
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                            context.tr(
+                              'Lokale Filterregeln (schließt Friendicas fehlende Server-Filter-API)',
+                              "Local filter rules (fills in for Friendica's missing server filter API)",
+                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ),
                         FilledButton.icon(
                           onPressed: _addFilterDialog,
                           icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Regel hinzufügen'),
+                          label: Text(context.tr('Regel hinzufügen', 'Add rule')),
                         ),
                       ],
                     ),
                   ),
                   Expanded(
                     child: filters.isEmpty
-                        ? const Center(child: Text('Noch keine lokalen Filter angelegt.'))
+                        ? Center(
+                            child: Text(
+                              context.tr(
+                                'Noch keine lokalen Filter angelegt.',
+                                'No local filters created yet.',
+                              ),
+                            ),
+                          )
                         : ListView.builder(
                             itemCount: filters.length,
                             itemBuilder: (context, idx) {
@@ -392,7 +461,11 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                               return ListTile(
                                 title: Text(f.name),
                                 subtitle: Text(
-                                    'Ziel: ${f.target} • ${f.isRegex ? "Regex" : "Text"}: „${f.pattern}“'),
+                                  context.tr(
+                                    'Ziel: ${f.target} • ${f.isRegex ? "Regex" : "Text"}: „${f.pattern}“',
+                                    'Target: ${f.target} • ${f.isRegex ? "Regex" : "Text"}: "${f.pattern}"',
+                                  ),
+                                ),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -425,7 +498,14 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
 
               // Tab 3: Offline Drafts
               drafts.isEmpty
-                  ? const Center(child: Text('Keine lokal gespeicherten Entwürfe.'))
+                  ? Center(
+                      child: Text(
+                        context.tr(
+                          'Keine lokal gespeicherten Entwürfe.',
+                          'No locally saved drafts.',
+                        ),
+                      ),
+                    )
                   : ListView.builder(
                       padding: const EdgeInsets.all(12),
                       itemCount: drafts.length,
@@ -433,9 +513,16 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                         final d = drafts[idx];
                         return Card(
                           child: ListTile(
-                            title: Text(d.title.isNotEmpty ? d.title : '(Ohne Titel)'),
+                            title: Text(
+                              d.title.isNotEmpty
+                                  ? d.title
+                                  : context.tr('(Ohne Titel)', '(Untitled)'),
+                            ),
                             subtitle: Text(
-                              '${d.body}\nGespeichert: ${DateFormat('dd.MM.yy HH:mm').format(d.updatedAt)}',
+                              context.tr(
+                                '${d.body}\nGespeichert: ${DateFormat('dd.MM.yy HH:mm').format(d.updatedAt)}',
+                                '${d.body}\nSaved: ${DateFormat('dd.MM.yy HH:mm').format(d.updatedAt)}',
+                              ),
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
                             ),

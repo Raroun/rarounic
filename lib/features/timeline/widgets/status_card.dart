@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/l10n/app_l10n.dart';
 import '../../../core/models/friendica_models.dart';
 import '../../../shared/platform_logo.dart';
 import 'friendica_html_body.dart';
@@ -155,7 +156,10 @@ class _StatusCardState extends State<StatusCard> {
                           child: InkWell(
                             onTap: () => widget.onAccountTap?.call(outer.account),
                             child: Text(
-                              '${outer.account.effectiveName} hat dies geteilt',
+                              context.tr(
+                                '${outer.account.effectiveName} hat dies geteilt',
+                                '${outer.account.effectiveName} shared this',
+                              ),
                               style: Theme.of(context)
                                   .textTheme
                                   .labelMedium
@@ -252,7 +256,7 @@ class _StatusCardState extends State<StatusCard> {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    '@${s.account.acct} • ${_relativeTime(s.createdAt)}',
+                                    '@${s.account.acct} • ${_relativeTime(context, s.createdAt)}',
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
@@ -263,8 +267,10 @@ class _StatusCardState extends State<StatusCard> {
                                 if (commentedAfterCreated) ...[
                                   const SizedBox(width: 6),
                                   Tooltip(
-                                    message:
-                                        'Letzter Kommentar in diesem Thread: ${DateFormat('dd.MM.yyyy HH:mm').format(ext.commentedAt!.toLocal())}',
+                                    message: context.tr(
+                                      'Letzter Kommentar in diesem Thread: ${DateFormat('dd.MM.yyyy HH:mm').format(ext.commentedAt!.toLocal())}',
+                                      'Latest comment in this thread: ${DateFormat('yyyy-MM-dd HH:mm').format(ext.commentedAt!.toLocal())}',
+                                    ),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 6,
@@ -284,7 +290,10 @@ class _StatusCardState extends State<StatusCard> {
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
-                                            'Kommentar ${_relativeTime(ext.commentedAt!)}',
+                                            context.tr(
+                                              'Kommentar ${_relativeTime(context, ext.commentedAt!)}',
+                                              'Comment ${_relativeTime(context, ext.commentedAt!)}',
+                                            ),
                                             style: TextStyle(
                                               fontSize: 10,
                                               color: cs.primary,
@@ -380,7 +389,11 @@ class _StatusCardState extends State<StatusCard> {
                       ),
                       TextButton(
                         onPressed: () => setState(() => _cwExpanded = !_cwExpanded),
-                        child: Text(_cwExpanded ? 'Verbergen' : 'Anzeigen'),
+                        child: Text(
+                          _cwExpanded
+                              ? context.tr('Verbergen', 'Hide')
+                              : context.tr('Anzeigen', 'Show'),
+                        ),
                       ),
                     ],
                   ),
@@ -474,7 +487,7 @@ class _StatusCardState extends State<StatusCard> {
                   _ActionButton(
                     icon: Icons.chat_bubble_outline_rounded,
                     count: s.repliesCount,
-                    tooltip: 'Antworten / Thread öffnen',
+                    tooltip: context.tr('Antworten / Thread öffnen', 'Reply / Open thread'),
                     onPressed: widget.onReply ?? widget.onTap,
                   ),
                   _ActionButton(
@@ -482,12 +495,12 @@ class _StatusCardState extends State<StatusCard> {
                     count: s.reblogsCount,
                     active: s.reblogged,
                     activeColor: Colors.green,
-                    tooltip: 'Teilen (Reshare)',
+                    tooltip: context.tr('Teilen (Reshare)', 'Share (Reshare)'),
                     onPressed: widget.onToggleReblog,
                   ),
                   _ActionButton(
                     icon: Icons.format_quote_rounded,
-                    tooltip: 'Zitieren (Quote-Post)',
+                    tooltip: context.tr('Zitieren (Quote-Post)', 'Quote post'),
                     onPressed: widget.onQuote,
                   ),
                   _ActionButton(
@@ -495,7 +508,7 @@ class _StatusCardState extends State<StatusCard> {
                     count: s.favouritesCount,
                     active: s.favourited,
                     activeColor: cs.primary,
-                    tooltip: 'Gefällt mir',
+                    tooltip: context.tr('Gefällt mir', 'Like'),
                     onPressed: widget.onToggleFavourite,
                   ),
                   _ActionButton(
@@ -505,14 +518,17 @@ class _StatusCardState extends State<StatusCard> {
                     count: ext?.dislikesCount ?? 0,
                     active: ext?.disliked ?? false,
                     activeColor: cs.error,
-                    tooltip: 'Gefällt mir nicht (Friendica Dislike)',
+                    tooltip: context.tr(
+                      'Gefällt mir nicht (Friendica Dislike)',
+                      'Dislike (Friendica Dislike)',
+                    ),
                     onPressed: widget.onToggleDislike,
                   ),
                   const Spacer(),
                   IconButton(
                     iconSize: 19,
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Lesezeichen',
+                    tooltip: context.tr('Lesezeichen', 'Bookmark'),
                     icon: Icon(
                       s.bookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
                       color: s.bookmarked ? cs.primary : cs.onSurfaceVariant,
@@ -524,24 +540,45 @@ class _StatusCardState extends State<StatusCard> {
                     padding: EdgeInsets.zero,
                     itemBuilder: (context) => [
                       if (widget.onShowReactions != null)
-                        const PopupMenuItem(
-                            value: 'reactions', child: Text('Wer hat reagiert / geteilt?')),
+                        PopupMenuItem(
+                          value: 'reactions',
+                          child: Text(
+                            context.tr('Wer hat reagiert / geteilt?', 'Who reacted / shared?'),
+                          ),
+                        ),
                       if (widget.onEdit != null)
-                        const PopupMenuItem(value: 'edit', child: Text('Beitrag bearbeiten')),
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: Text(context.tr('Beitrag bearbeiten', 'Edit post')),
+                        ),
                       if (widget.onTogglePin != null)
                         PopupMenuItem(
-                            value: 'pin',
-                            child: Text(s.pinned ? 'Nicht mehr anpinnen' : 'Am Profil anpinnen')),
+                          value: 'pin',
+                          child: Text(
+                            s.pinned
+                                ? context.tr('Nicht mehr anpinnen', 'Unpin from profile')
+                                : context.tr('Am Profil anpinnen', 'Pin to profile'),
+                          ),
+                        ),
                       if (widget.onToggleMute != null)
                         PopupMenuItem(
-                            value: 'mute',
-                            child: Text(s.muted
-                                ? 'Thread wieder laut stellen'
-                                : 'Thread stummschalten')),
+                          value: 'mute',
+                          child: Text(
+                            s.muted
+                                ? context.tr('Thread wieder laut stellen', 'Unmute thread')
+                                : context.tr('Thread stummschalten', 'Mute thread'),
+                          ),
+                        ),
                       if (s.url != null && s.url!.isNotEmpty)
-                        const PopupMenuItem(value: 'open', child: Text('Im Browser öffnen')),
+                        PopupMenuItem(
+                          value: 'open',
+                          child: Text(context.tr('Im Browser öffnen', 'Open in browser')),
+                        ),
                       if (widget.onDelete != null)
-                        const PopupMenuItem(value: 'delete', child: Text('Beitrag löschen')),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Text(context.tr('Beitrag löschen', 'Delete post')),
+                        ),
                     ],
                     onSelected: (value) {
                       if (value == 'reactions') {
@@ -699,7 +736,12 @@ class _StatusCardState extends State<StatusCard> {
       return OutlinedButton.icon(
         onPressed: () => setState(() => _sensitiveMediaRevealed = true),
         icon: const Icon(Icons.visibility_off_outlined),
-        label: Text('Sensible Medien (${attachments.length}) anzeigen'),
+        label: Text(
+          context.tr(
+            'Sensible Medien (${attachments.length}) anzeigen',
+            'Show sensitive media (${attachments.length})',
+          ),
+        ),
       );
     }
 
@@ -787,7 +829,10 @@ class _StatusCardState extends State<StatusCard> {
               ),
               title: Text(other.description?.isNotEmpty == true
                   ? other.description!
-                  : 'Medienanhang (${other.type})'),
+                  : context.tr(
+                      'Medienanhang (${other.type})',
+                      'Media attachment (${other.type})',
+                    )),
               trailing: const Icon(Icons.open_in_new, size: 18),
               onTap: () => launchUrl(Uri.parse(other.url), mode: LaunchMode.externalApplication),
             ),
@@ -825,7 +870,7 @@ class _StatusCardState extends State<StatusCard> {
                 ),
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Schließen'),
+                  child: Text(ctx.tr('Schließen', 'Close')),
                 ),
               ],
             ),
@@ -842,13 +887,20 @@ class _StatusCardState extends State<StatusCard> {
         _ => Icons.lock_outline,
       };
 
-  static String _relativeTime(DateTime dt) {
+  static String _relativeTime(BuildContext context, DateTime dt) {
     final diff = DateTime.now().toUtc().difference(dt.toUtc());
-    if (diff.inSeconds < 60) return 'gerade';
-    if (diff.inMinutes < 60) return 'vor ${diff.inMinutes}m';
-    if (diff.inHours < 24) return 'vor ${diff.inHours}h';
-    if (diff.inDays < 7) return 'vor ${diff.inDays}T';
-    return DateFormat('dd.MM.yy HH:mm').format(dt.toLocal());
+    if (context.isDe) {
+      if (diff.inSeconds < 60) return 'gerade';
+      if (diff.inMinutes < 60) return 'vor ${diff.inMinutes}m';
+      if (diff.inHours < 24) return 'vor ${diff.inHours}h';
+      if (diff.inDays < 7) return 'vor ${diff.inDays}T';
+      return DateFormat('dd.MM.yy HH:mm').format(dt.toLocal());
+    }
+    if (diff.inSeconds < 60) return 'just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return DateFormat('yyyy-MM-dd HH:mm').format(dt.toLocal());
   }
 }
 
@@ -1095,7 +1147,10 @@ class _PollDisplay extends StatelessWidget {
           Row(
             children: [
               Text(
-                '${poll.votesCount} Stimmen • ${poll.expired ? "Beendet" : "Aktiv"}',
+                context.tr(
+                  '${poll.votesCount} Stimmen • ${poll.expired ? "Beendet" : "Aktiv"}',
+                  '${poll.votesCount} votes • ${poll.expired ? "Ended" : "Active"}',
+                ),
                 style: Theme.of(context).textTheme.labelSmall,
               ),
               const Spacer(),
@@ -1103,7 +1158,7 @@ class _PollDisplay extends StatelessWidget {
                 TextButton(
                   onPressed: () =>
                       launchUrl(Uri.parse(statusUrl!), mode: LaunchMode.externalApplication),
-                  child: const Text('Im Browser abstimmen'),
+                  child: Text(context.tr('Im Browser abstimmen', 'Vote in browser')),
                 ),
             ],
           ),
@@ -1139,8 +1194,10 @@ class _DeliveryTracker extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Föderation: ${data.queueDone}/${data.queueCount} Server'
-                  '${data.queueFailed > 0 ? " (${data.queueFailed} fehlgeschlagen)" : ""}',
+                  context.tr(
+                    'Föderation: ${data.queueDone}/${data.queueCount} Server${data.queueFailed > 0 ? " (${data.queueFailed} fehlgeschlagen)" : ""}',
+                    'Federation: ${data.queueDone}/${data.queueCount} servers${data.queueFailed > 0 ? " (${data.queueFailed} failed)" : ""}',
+                  ),
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
                 const SizedBox(height: 3),

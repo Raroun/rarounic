@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/theme.dart';
+import 'core/l10n/app_l10n.dart';
 import 'core/state/app_providers.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/master_password_gate.dart';
@@ -21,10 +24,21 @@ class RarounicApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
     final accent = ref.watch(appAccentProvider);
+    final userLocale = ref.watch(appLocaleProvider);
 
     return MaterialApp(
       title: 'Rarounic',
       debugShowCheckedModeBanner: false,
+      locale: userLocale,
+      supportedLocales: AppL10n.supportedLocales,
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      localeResolutionCallback: (deviceLocale, supported) {
+        final effective = userLocale ?? deviceLocale;
+        return AppL10n.resolveLocale(effective, supported);
+      },
       themeMode: themeMode,
       theme: RarounicTheme.light(accent),
       darkTheme: RarounicTheme.dark(accent),

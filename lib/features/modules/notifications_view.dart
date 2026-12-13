@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 
@@ -64,7 +65,9 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
       setState(() => _followRequests.removeWhere((a) => a.id == req.id));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fehler: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
+        );
       }
     }
   }
@@ -123,14 +126,16 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Benachrichtigungen',
+                      context.tr('Benachrichtigungen', 'Notifications'),
                       style: Theme.of(context)
                           .textTheme
                           .titleMedium
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     Text(
-                      unreadTotal > 0 ? '$unreadTotal ungelesen' : 'Alles auf dem neuesten Stand',
+                      unreadTotal > 0
+                          ? context.tr('$unreadTotal ungelesen', '$unreadTotal unread')
+                          : context.tr('Alles auf dem neuesten Stand', 'All caught up'),
                       style: Theme.of(context)
                           .textTheme
                           .labelSmall
@@ -147,11 +152,11 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                     _load();
                   },
                   icon: const Icon(Icons.done_all_rounded, size: 17),
-                  label: const Text('Alle gelesen'),
+                  label: Text(context.tr('Alle gelesen', 'Mark all read')),
                 ),
                 const SizedBox(width: 4),
                 IconButton(
-                  tooltip: 'Aktualisieren',
+                  tooltip: context.tr('Aktualisieren', 'Refresh'),
                   onPressed: _load,
                   icon: const Icon(Icons.refresh_rounded),
                 ),
@@ -173,13 +178,13 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (final entry in const [
-                        ('all', 'Alle', Icons.all_inbox_outlined),
-                        ('unread', 'Ungelesen', Icons.mark_email_unread_outlined),
-                        ('mention', 'Erwähnungen', Icons.alternate_email_rounded),
-                        ('favourite', 'Likes', Icons.thumb_up_outlined),
-                        ('reblog', 'Geteilt', Icons.repeat_rounded),
-                        ('follow', 'Folgen', Icons.person_add_outlined),
+                      for (final entry in [
+                        ('all', context.tr('Alle', 'All'), Icons.all_inbox_outlined),
+                        ('unread', context.tr('Ungelesen', 'Unread'), Icons.mark_email_unread_outlined),
+                        ('mention', context.tr('Erwähnungen', 'Mentions'), Icons.alternate_email_rounded),
+                        ('favourite', context.tr('Likes', 'Likes'), Icons.thumb_up_outlined),
+                        ('reblog', context.tr('Geteilt', 'Shared'), Icons.repeat_rounded),
+                        ('follow', context.tr('Folgen', 'Follows'), Icons.person_add_outlined),
                       ])
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
@@ -197,7 +202,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
               ),
               if (!isWide) ...[
                 IconButton(
-                  tooltip: 'Alle als gelesen markieren',
+                  tooltip: context.tr('Alle als gelesen markieren', 'Mark all as read'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () async {
                     final client = ref.read(apiClientProvider);
@@ -208,7 +213,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                   icon: const Icon(Icons.done_all_rounded, size: 19),
                 ),
                 IconButton(
-                  tooltip: 'Aktualisieren',
+                  tooltip: context.tr('Aktualisieren', 'Refresh'),
                   visualDensity: VisualDensity.compact,
                   onPressed: _load,
                   icon: const Icon(Icons.refresh_rounded, size: 19),
@@ -233,7 +238,10 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                       children: [
                         if (_followRequests.isNotEmpty) ...[
                           _SectionHeader(
-                            title: 'Kontaktanfragen (${_followRequests.length})',
+                            title: context.tr(
+                              'Kontaktanfragen (${_followRequests.length})',
+                              'Follow requests (${_followRequests.length})',
+                            ),
                             color: const Color(0xFFF59E0B),
                           ),
                           for (final req in _followRequests)
@@ -281,17 +289,17 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                                               FilledButton.tonal(
                                                 onPressed: () =>
                                                     _handleFollowRequest(req, 'authorize'),
-                                                child: const Text('Annehmen'),
+                                                child: Text(context.tr('Annehmen', 'Accept')),
                                               ),
                                               OutlinedButton(
                                                 onPressed: () =>
                                                     _handleFollowRequest(req, 'reject'),
-                                                child: const Text('Ablehnen'),
+                                                child: Text(context.tr('Ablehnen', 'Reject')),
                                               ),
                                               TextButton(
                                                 onPressed: () =>
                                                     _handleFollowRequest(req, 'ignore'),
-                                                child: const Text('Ignorieren'),
+                                                child: Text(context.tr('Ignorieren', 'Ignore')),
                                               ),
                                             ],
                                           ),
@@ -346,7 +354,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                                                 ),
                                                 onPressed: () =>
                                                     _handleFollowRequest(req, 'authorize'),
-                                                child: const Text('Annehmen'),
+                                                child: Text(context.tr('Annehmen', 'Accept')),
                                               ),
                                               OutlinedButton(
                                                 style: OutlinedButton.styleFrom(
@@ -354,7 +362,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                                                 ),
                                                 onPressed: () =>
                                                     _handleFollowRequest(req, 'reject'),
-                                                child: const Text('Ablehnen'),
+                                                child: Text(context.tr('Ablehnen', 'Reject')),
                                               ),
                                               TextButton(
                                                 style: TextButton.styleFrom(
@@ -362,7 +370,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                                                 ),
                                                 onPressed: () =>
                                                     _handleFollowRequest(req, 'ignore'),
-                                                child: const Text('Ignorieren'),
+                                                child: Text(context.tr('Ignorieren', 'Ignore')),
                                               ),
                                             ],
                                           ),
@@ -373,9 +381,16 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                           const SizedBox(height: 12),
                         ],
                         if (filtered.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(48),
-                            child: Center(child: Text('Keine Benachrichtigungen in dieser Ansicht.')),
+                          Padding(
+                            padding: const EdgeInsets.all(48),
+                            child: Center(
+                              child: Text(
+                                context.tr(
+                                  'Keine Benachrichtigungen in dieser Ansicht.',
+                                  'No notifications in this view.',
+                                ),
+                              ),
+                            ),
                           )
                         else
                           ..._buildGroupedList(context, filtered),
@@ -424,9 +439,9 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
       widgets.add(const SizedBox(height: 8));
     }
 
-    addSection('Heute', today);
-    addSection('Diese Woche', thisWeek);
-    addSection('Älter', older);
+    addSection(context.tr('Heute', 'Today'), today);
+    addSection(context.tr('Diese Woche', 'This week'), thisWeek);
+    addSection(context.tr('Älter', 'Older'), older);
     return widgets;
   }
 }
@@ -468,7 +483,7 @@ class _NotificationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final meta = _typeMeta(notification.type);
+    final meta = _typeMeta(context, notification.type);
     final unread = !notification.dismissed;
 
     return Card(
@@ -578,7 +593,7 @@ class _NotificationTile extends StatelessWidget {
               if (unread) ...[
                 const SizedBox(width: 6),
                 IconButton(
-                  tooltip: 'Als gelesen markieren',
+                  tooltip: context.tr('Als gelesen markieren', 'Mark as read'),
                   icon: Icon(Icons.check_circle_outline_rounded, color: cs.primary, size: 20),
                   onPressed: onDismiss,
                 ),
@@ -590,40 +605,44 @@ class _NotificationTile extends StatelessWidget {
     );
   }
 
-  static ({IconData icon, String label, Color color}) _typeMeta(String type) => switch (type) {
+  static ({IconData icon, String label, Color color}) _typeMeta(
+    BuildContext context,
+    String type,
+  ) =>
+      switch (type) {
         'favourite' => (
             icon: Icons.thumb_up_rounded,
-            label: 'gefällt dein Beitrag',
+            label: context.tr('gefällt dein Beitrag', 'liked your post'),
             color: const Color(0xFFEC4899),
           ),
         'reblog' => (
             icon: Icons.repeat_rounded,
-            label: 'hat deinen Beitrag geteilt',
+            label: context.tr('hat deinen Beitrag geteilt', 'shared your post'),
             color: const Color(0xFF10B981),
           ),
         'follow' => (
             icon: Icons.person_add_rounded,
-            label: 'folgt dir jetzt',
+            label: context.tr('folgt dir jetzt', 'followed you'),
             color: const Color(0xFF6366F1),
           ),
         'follow_request' => (
             icon: Icons.person_add_alt_1_rounded,
-            label: 'möchte dir folgen',
+            label: context.tr('möchte dir folgen', 'wants to follow you'),
             color: const Color(0xFFF59E0B),
           ),
         'mention' => (
             icon: Icons.alternate_email_rounded,
-            label: 'hat dich erwähnt / geantwortet',
+            label: context.tr('hat dich erwähnt / geantwortet', 'mentioned / replied to you'),
             color: const Color(0xFF0EA5E9),
           ),
         'status' => (
             icon: Icons.campaign_rounded,
-            label: 'hat einen neuen Beitrag veröffentlicht',
+            label: context.tr('hat einen neuen Beitrag veröffentlicht', 'published a new post'),
             color: const Color(0xFF8B5CF6),
           ),
         _ => (
             icon: Icons.notifications_rounded,
-            label: 'Aktivität ($type)',
+            label: context.tr('Aktivität ($type)', 'Activity ($type)'),
             color: const Color(0xFF64748B),
           ),
       };

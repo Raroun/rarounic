@@ -12,6 +12,7 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
@@ -100,7 +101,7 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: responsiveDialogInsetPadding(ctx),
-        title: const Text('Profilbild ändern?'),
+        title: Text(ctx.tr('Profilbild ändern?', 'Change profile picture?')),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
           child: Column(
@@ -116,8 +117,12 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
               ),
               const SizedBox(height: 12),
               Text(
-                '„${p.basename(file.path)}“ ersetzt dein aktuelles Profilbild. '
-                'Das neue Bild ist sofort für alle sichtbar, die dein Profil sehen.',
+                ctx.tr(
+                  '„${p.basename(file.path)}“ ersetzt dein aktuelles Profilbild. '
+                  'Das neue Bild ist sofort für alle sichtbar, die dein Profil sehen.',
+                  '“${p.basename(file.path)}” will replace your current profile picture. '
+                  'The new image will be immediately visible to everyone who can see your profile.',
+                ),
               ),
             ],
           ),
@@ -125,12 +130,12 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Abbrechen'),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.account_circle_outlined, size: 17),
-            label: const Text('Profilbild ändern'),
+            label: Text(ctx.tr('Profilbild ändern', 'Change profile picture')),
           ),
         ],
       ),
@@ -149,13 +154,27 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
       if (mounted) {
         setState(() => _account = updated);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profilbild erfolgreich aktualisiert!')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Profilbild erfolgreich aktualisiert!',
+                'Profile picture updated successfully!',
+              ),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Profilbild konnte nicht geändert werden: $e')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Profilbild konnte nicht geändert werden: $e',
+                'Could not update profile picture: $e',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -180,13 +199,27 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
       if (mounted) {
         setState(() => _account = updated);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Titelbild erfolgreich aktualisiert!')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Titelbild erfolgreich aktualisiert!',
+                'Header image updated successfully!',
+              ),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Titelbild konnte nicht geändert werden: $e')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Titelbild konnte nicht geändert werden: $e',
+                'Could not update header image: $e',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -244,7 +277,12 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null && _account == null) {
-      return Center(child: Text('Fehler: $_error', style: TextStyle(color: cs.error)));
+      return Center(
+        child: Text(
+          context.tr('Fehler: $_error', 'Error: $_error'),
+          style: TextStyle(color: cs.error),
+        ),
+      );
     }
     final acc = _account;
     if (acc == null) return const SizedBox.shrink();
@@ -298,7 +336,9 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                       onPressed: _saving ? null : _changeHeader,
                       icon: const Icon(Icons.photo_camera_outlined, size: 15),
                       label: Text(
-                        isWide ? 'Titelbild ändern' : 'Titelbild',
+                        isWide
+                            ? context.tr('Titelbild ändern', 'Change header')
+                            : context.tr('Titelbild', 'Header'),
                         style: TextStyle(fontSize: isWide ? 13 : 12),
                       ),
                     ),
@@ -329,7 +369,7 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                           right: 0,
                           bottom: 0,
                           child: Tooltip(
-                            message: 'Profilbild ändern',
+                            message: context.tr('Profilbild ändern', 'Change profile picture'),
                             child: Material(
                               color: cs.primary,
                               shape: const CircleBorder(),
@@ -374,7 +414,10 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
-                              '@${acc.acct} • ${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                              context.tr(
+                                '@${acc.acct} • ${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                                '@${acc.acct} • ${acc.statusesCount} Posts • ${acc.followersCount} Followers • ${acc.followingCount} Following',
+                              ),
                               style: Theme.of(context)
                                   .textTheme
                                   .bodySmall
@@ -391,12 +434,12 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                           OutlinedButton.icon(
                             onPressed: _saving ? null : _changeAvatar,
                             icon: const Icon(Icons.account_circle_outlined, size: 17),
-                            label: const Text('Profilbild ändern'),
+                            label: Text(context.tr('Profilbild ändern', 'Change avatar')),
                           ),
                           FilledButton.icon(
                             onPressed: _saving ? null : _editProfileDialog,
                             icon: const Icon(Icons.edit_outlined, size: 17),
-                            label: const Text('Profil bearbeiten'),
+                            label: Text(context.tr('Profil bearbeiten', 'Edit profile')),
                           ),
                         ],
                       ),
@@ -428,7 +471,10 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                        context.tr(
+                          '${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                          '${acc.statusesCount} Posts • ${acc.followersCount} Followers • ${acc.followingCount} Following',
+                        ),
                         style: Theme.of(context)
                             .textTheme
                             .labelSmall
@@ -445,7 +491,10 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                               ),
                               onPressed: _saving ? null : _changeAvatar,
                               icon: const Icon(Icons.account_circle_outlined, size: 16),
-                              label: const Text('Profilbild', overflow: TextOverflow.ellipsis),
+                              label: Text(
+                                context.tr('Profilbild', 'Avatar'),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -457,7 +506,10 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                               ),
                               onPressed: _saving ? null : _editProfileDialog,
                               icon: const Icon(Icons.edit_outlined, size: 16),
-                              label: const Text('Bearbeiten', overflow: TextOverflow.ellipsis),
+                              label: Text(
+                                context.tr('Bearbeiten', 'Edit'),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ),
                         ],
@@ -471,15 +523,21 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                 tabs: [
                   Tab(
                     icon: const Icon(Icons.article_outlined, size: 20),
-                    text: isWide ? 'Meine Beiträge' : 'Beiträge',
+                    text: isWide
+                        ? context.tr('Meine Beiträge', 'My posts')
+                        : context.tr('Beiträge', 'Posts'),
                   ),
                   Tab(
                     icon: const Icon(Icons.photo_library_outlined, size: 20),
-                    text: isWide ? 'Fotos & Alben' : 'Fotos',
+                    text: isWide
+                        ? context.tr('Fotos & Alben', 'Photos & Albums')
+                        : context.tr('Fotos', 'Photos'),
                   ),
                   Tab(
                     icon: const Icon(Icons.info_outline_rounded, size: 20),
-                    text: isWide ? 'Profil-Details' : 'Details',
+                    text: isWide
+                        ? context.tr('Profil-Details', 'Profile details')
+                        : context.tr('Details', 'Details'),
                   ),
                 ],
               ),
@@ -496,7 +554,11 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 840),
                   child: _ownStatuses.isEmpty
-                      ? const Center(child: Text('Keine eigenen Beiträge geladen.'))
+                      ? Center(
+                          child: Text(
+                            context.tr('Keine eigenen Beiträge geladen.', 'No own posts loaded.'),
+                          ),
+                        )
                       : ListView.builder(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           itemCount: _ownStatuses.length,
@@ -526,9 +588,9 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Über mich',
-                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                                Text(
+                                  context.tr('Über mich', 'About me'),
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                                 ),
                                 const SizedBox(height: 8),
                                 FriendicaHtmlBody(html: acc.note),
@@ -544,9 +606,9 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Profilfelder',
-                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                                Text(
+                                  context.tr('Profilfelder', 'Profile fields'),
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                                 ),
                                 const SizedBox(height: 8),
                                 for (final f in acc.fields)
@@ -703,13 +765,23 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
     if (files.isEmpty) {
       if (showEmptyMessage && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Kein Bild in der Zwischenablage gefunden.')),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Kein Bild in der Zwischenablage gefunden.',
+                'No image found in clipboard.',
+              ),
+            ),
+          ),
         );
       }
       return false;
     }
 
-    await _uploadImagesAndInsert(files, sourceLabel: 'Zwischenablage');
+    await _uploadImagesAndInsert(
+      files,
+      sourceLabel: AppL10n.tr('Zwischenablage', 'Clipboard'),
+    );
     return true;
   }
 
@@ -721,7 +793,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
         .map((f) => (file: File(f.path!), deleteAfter: false))
         .toList();
     if (files.isEmpty) return;
-    await _uploadImagesAndInsert(files, sourceLabel: 'Datei');
+    await _uploadImagesAndInsert(files, sourceLabel: AppL10n.tr('Datei', 'File'));
   }
 
   Future<void> _uploadImagesAndInsert(
@@ -735,8 +807,14 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
       _uploading = true;
       _error = null;
       _uploadStatus = items.length == 1
-          ? 'Bild ($sourceLabel) wird hochgeladen…'
-          : '${items.length} Bilder ($sourceLabel) werden hochgeladen…';
+          ? AppL10n.tr(
+              'Bild ($sourceLabel) wird hochgeladen…',
+              'Uploading image ($sourceLabel)…',
+            )
+          : AppL10n.tr(
+              '${items.length} Bilder ($sourceLabel) werden hochgeladen…',
+              'Uploading ${items.length} images ($sourceLabel)…',
+            );
     });
 
     int inserted = 0;
@@ -756,14 +834,27 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
           SnackBar(
             content: Text(
               inserted == 1
-                  ? 'Bild hochgeladen & ins Profil eingefügt.'
-                  : '$inserted Bilder hochgeladen & ins Profil eingefügt.',
+                  ? context.tr(
+                      'Bild hochgeladen & ins Profil eingefügt.',
+                      'Image uploaded & inserted into profile.',
+                    )
+                  : context.tr(
+                      '$inserted Bilder hochgeladen & ins Profil eingefügt.',
+                      '$inserted images uploaded & inserted into profile.',
+                    ),
             ),
           ),
         );
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Bild-Upload fehlgeschlagen: $e');
+      if (mounted) {
+        setState(
+          () => _error = context.tr(
+            'Bild-Upload fehlgeschlagen: $e',
+            'Image upload failed: $e',
+          ),
+        );
+      }
     } finally {
       for (final item in items) {
         if (item.deleteAfter) {
@@ -802,7 +893,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = 'Speichern fehlgeschlagen: $e';
+          _error = context.tr('Speichern fehlgeschlagen: $e', 'Failed to save: $e');
         });
       }
     }
@@ -828,10 +919,16 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
       textAlignVertical: TextAlignVertical.top,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
-        labelText: 'Über mich (Bio / BBCode & Markdown)',
+        labelText: context.tr(
+          'Über mich (Bio / BBCode & Markdown)',
+          'About me (Bio / BBCode & Markdown)',
+        ),
         hintText: isMobilePlatform
-            ? 'Erzähle etwas über dich…'
-            : 'Erzähle etwas über dich… Bilder kannst du per Strg+V oder Drag & Drop einfügen.',
+            ? context.tr('Erzähle etwas über dich…', 'Tell something about yourself…')
+            : context.tr(
+                'Erzähle etwas über dich… Bilder kannst du per Strg+V oder Drag & Drop einfügen.',
+                'Tell something about yourself… You can insert images via Ctrl+V or Drag & Drop.',
+              ),
         alignLabelWithHint: true,
         border: const OutlineInputBorder(),
         contentPadding: const EdgeInsets.all(14),
@@ -851,7 +948,10 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
         child: _bioCtrl.text.trim().isEmpty
             ? Center(
                 child: Text(
-                  'Live-Vorschau deines Profiltextes',
+                  context.tr(
+                    'Live-Vorschau deines Profiltextes',
+                    'Live preview of your profile bio',
+                  ),
                   style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
                 ),
               )
@@ -878,9 +978,9 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                     flex: 2,
                     child: TextField(
                       controller: _nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Anzeigename',
-                        prefixIcon: Icon(Icons.badge_outlined, size: 19),
+                      decoration: InputDecoration(
+                        labelText: context.tr('Anzeigename', 'Display name'),
+                        prefixIcon: const Icon(Icons.badge_outlined, size: 19),
                         isDense: true,
                       ),
                     ),
@@ -891,14 +991,18 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                       _locked ? Icons.lock_rounded : Icons.lock_open_rounded,
                       size: 16,
                     ),
-                    label: const Text('Anfragen manuell bestätigen'),
+                    label: Text(
+                      context.tr('Anfragen manuell bestätigen', 'Approve requests manually'),
+                    ),
                     selected: _locked,
                     onSelected: (v) => setState(() => _locked = v),
                   ),
                   const SizedBox(width: 8),
                   FilterChip(
                     avatar: const Icon(Icons.travel_explore_rounded, size: 16),
-                    label: const Text('Im Verzeichnis auffindbar'),
+                    label: Text(
+                      context.tr('Im Verzeichnis auffindbar', 'Discoverable in directory'),
+                    ),
                     selected: _discoverable,
                     onSelected: (v) => setState(() => _discoverable = v),
                   ),
@@ -907,9 +1011,9 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
             else ...[
               TextField(
                 controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Anzeigename',
-                  prefixIcon: Icon(Icons.badge_outlined, size: 19),
+                decoration: InputDecoration(
+                  labelText: context.tr('Anzeigename', 'Display name'),
+                  prefixIcon: const Icon(Icons.badge_outlined, size: 19),
                   isDense: true,
                 ),
               ),
@@ -920,13 +1024,19 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                 children: [
                   FilterChip(
                     visualDensity: VisualDensity.compact,
-                    label: const Text('Anfragen bestätigen', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      context.tr('Anfragen bestätigen', 'Approve requests'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                     selected: _locked,
                     onSelected: (v) => setState(() => _locked = v),
                   ),
                   FilterChip(
                     visualDensity: VisualDensity.compact,
-                    label: const Text('Verzeichnis', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      context.tr('Verzeichnis', 'Directory'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                     selected: _discoverable,
                     onSelected: (v) => setState(() => _discoverable = v),
                   ),
@@ -942,37 +1052,37 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 IconButton(
-                  tooltip: 'Fett ([b])',
+                  tooltip: context.tr('Fett ([b])', 'Bold ([b])'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _wrapSelection('[b]', '[/b]'),
                   icon: const Icon(Icons.format_bold, size: 19),
                 ),
                 IconButton(
-                  tooltip: 'Kursiv ([i])',
+                  tooltip: context.tr('Kursiv ([i])', 'Italic ([i])'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _wrapSelection('[i]', '[/i]'),
                   icon: const Icon(Icons.format_italic, size: 19),
                 ),
                 IconButton(
-                  tooltip: 'Unterstrichen ([u])',
+                  tooltip: context.tr('Unterstrichen ([u])', 'Underline ([u])'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _wrapSelection('[u]', '[/u]'),
                   icon: const Icon(Icons.format_underlined, size: 19),
                 ),
                 IconButton(
-                  tooltip: 'Link ([url=...])',
+                  tooltip: context.tr('Link ([url=...])', 'Link ([url=...])'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _wrapSelection('[url=https://]', '[/url]', placeholder: 'Link'),
                   icon: const Icon(Icons.link_rounded, size: 19),
                 ),
                 IconButton(
-                  tooltip: 'Zitat ([quote])',
+                  tooltip: context.tr('Zitat ([quote])', 'Quote ([quote])'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _wrapSelection('[quote]', '[/quote]'),
                   icon: const Icon(Icons.format_quote_rounded, size: 19),
                 ),
                 IconButton(
-                  tooltip: 'Spoiler ([spoiler=...])',
+                  tooltip: context.tr('Spoiler ([spoiler=...])', 'Spoiler ([spoiler=...])'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _wrapSelection('[spoiler=Mehr]', '[/spoiler]'),
                   icon: const Icon(Icons.visibility_off_outlined, size: 19),
@@ -985,7 +1095,10 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                   ),
                   onPressed: _uploading ? null : _pickAndInsertImages,
                   icon: const Icon(Icons.image_outlined, size: 16),
-                  label: const Text('Bild', style: TextStyle(fontSize: 12)),
+                  label: Text(
+                    context.tr('Bild', 'Image'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
                 ),
                 const SizedBox(width: 4),
                 OutlinedButton.icon(
@@ -996,7 +1109,9 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                   onPressed: _uploading ? null : () => _pasteImageFromClipboard(),
                   icon: const Icon(Icons.content_paste_go_rounded, size: 16),
                   label: Text(
-                    isMobilePlatform ? 'Einfügen' : 'Strg+V',
+                    isMobilePlatform
+                        ? context.tr('Einfügen', 'Paste')
+                        : context.tr('Strg+V', 'Ctrl+V'),
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -1008,10 +1123,13 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   segments: [
-                    const ButtonSegment(
+                    ButtonSegment(
                       value: _ProfileEditMode.write,
-                      icon: Icon(Icons.edit_outlined, size: 15),
-                      label: Text('Schreiben', style: TextStyle(fontSize: 12)),
+                      icon: const Icon(Icons.edit_outlined, size: 15),
+                      label: Text(
+                        context.tr('Schreiben', 'Write'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                     if (canSplit)
                       const ButtonSegment(
@@ -1019,10 +1137,13 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                         icon: Icon(Icons.vertical_split_rounded, size: 15),
                         label: Text('Split', style: TextStyle(fontSize: 12)),
                       ),
-                    const ButtonSegment(
+                    ButtonSegment(
                       value: _ProfileEditMode.preview,
-                      icon: Icon(Icons.visibility_outlined, size: 15),
-                      label: Text('Vorschau', style: TextStyle(fontSize: 12)),
+                      icon: const Icon(Icons.visibility_outlined, size: 15),
+                      label: Text(
+                        context.tr('Vorschau', 'Preview'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ],
                   selected: {effectiveMode},
@@ -1102,19 +1223,19 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
       return Scaffold(
         appBar: AppBar(
           leading: IconButton(
-            tooltip: 'Abbrechen',
+            tooltip: context.tr('Abbrechen', 'Cancel'),
             icon: const Icon(Icons.close_rounded),
             onPressed: _saving ? null : () => Navigator.pop(context, false),
           ),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Profil bearbeiten',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              Text(
+                context.tr('Profil bearbeiten', 'Edit profile'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
               Text(
-                '${_bioCtrl.text.length} Zeichen',
+                context.tr('${_bioCtrl.text.length} Zeichen', '${_bioCtrl.text.length} characters'),
                 style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
               ),
             ],
@@ -1135,7 +1256,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.save_rounded, size: 17),
-                label: const Text('Speichern'),
+                label: Text(context.tr('Speichern', 'Save')),
               ),
             ),
           ],
@@ -1160,7 +1281,10 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
         height: (size.height * 0.86).clamp(560, 860),
         child: FileDropZone(
           enabled: !_uploading && !_saving,
-          overlayText: 'Bilder hier ablegen zum Einfügen ins Profil',
+          overlayText: context.tr(
+            'Bilder hier ablegen zum Einfügen ins Profil',
+            'Drop images here to insert into profile',
+          ),
           onFilesDropped: (files) => _uploadImagesAndInsert(
             files.map((f) => (file: f, deleteAfter: false)).toList(),
             sourceLabel: 'Drag & Drop',
@@ -1185,7 +1309,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Profil bearbeiten',
+                            context.tr('Profil bearbeiten', 'Edit profile'),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -1193,8 +1317,14 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                           ),
                           Text(
                             isMobilePlatform
-                                ? '${_bioCtrl.text.length} Zeichen'
-                                : '${_bioCtrl.text.length} Zeichen • Bilder per Strg+V oder Drag & Drop',
+                                ? context.tr(
+                                    '${_bioCtrl.text.length} Zeichen',
+                                    '${_bioCtrl.text.length} characters',
+                                  )
+                                : context.tr(
+                                    '${_bioCtrl.text.length} Zeichen • Bilder per Strg+V oder Drag & Drop',
+                                    '${_bioCtrl.text.length} characters • Images via Ctrl+V or Drag & Drop',
+                                  ),
                             style: Theme.of(context)
                                 .textTheme
                                 .labelSmall
@@ -1205,7 +1335,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                     ),
                     TextButton(
                       onPressed: _saving ? null : () => Navigator.pop(context, false),
-                      child: const Text('Abbrechen'),
+                      child: Text(context.tr('Abbrechen', 'Cancel')),
                     ),
                     const SizedBox(width: 6),
                     FilledButton.icon(
@@ -1217,7 +1347,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.save_rounded, size: 18),
-                      label: const Text('Speichern'),
+                      label: Text(context.tr('Speichern', 'Save')),
                     ),
                   ],
                 ),

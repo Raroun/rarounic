@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/responsive_dialog.dart';
@@ -22,11 +23,16 @@ class EventsView extends ConsumerStatefulWidget {
 }
 
 class _EventsViewState extends ConsumerState<EventsView> {
-  static const _monthNames = [
+  static const _monthNamesDe = [
     'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
     'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember',
   ];
-  static const _weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  static const _monthNamesEn = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  static const _weekdaysDe = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  static const _weekdaysEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   List<FriendicaEvent> _events = [];
   bool _loading = true;
@@ -163,11 +169,11 @@ class _EventsViewState extends ConsumerState<EventsView> {
                     ),
                     TextButton(
                       onPressed: saving ? null : onPick,
-                      child: const Text('Ändern'),
+                      child: Text(ctx.tr('Ändern', 'Change')),
                     ),
                     if (onClear != null)
                       IconButton(
-                        tooltip: 'Endzeit entfernen',
+                        tooltip: ctx.tr('Endzeit entfernen', 'Remove end time'),
                         visualDensity: VisualDensity.compact,
                         onPressed: saving ? null : onClear,
                         icon: const Icon(Icons.close_rounded, size: 17),
@@ -179,7 +185,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
 
             final startTile = buildDateTile(
               icon: Icons.event_rounded,
-              label: 'Start *',
+              label: ctx.tr('Start *', 'Start *'),
               value: DateFormat('dd.MM.yyyy • HH:mm').format(start),
               onPick: () async {
                 final picked = await pickDateTime(ctx, start);
@@ -195,10 +201,10 @@ class _EventsViewState extends ConsumerState<EventsView> {
 
             final endTile = buildDateTile(
               icon: Icons.event_available_rounded,
-              label: 'Ende (optional)',
+              label: ctx.tr('Ende (optional)', 'End (optional)'),
               value: end != null
                   ? DateFormat('dd.MM.yyyy • HH:mm').format(end!)
-                  : 'Kein Ende gesetzt',
+                  : ctx.tr('Kein Ende gesetzt', 'No end time set'),
               onPick: () async {
                 final picked = await pickDateTime(
                   ctx,
@@ -216,7 +222,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
                 children: [
                   Icon(Icons.calendar_month_rounded, color: cs.primary, size: 22),
                   const SizedBox(width: 10),
-                  const Expanded(child: Text('Neues Friendica-Event')),
+                  Expanded(child: Text(ctx.tr('Neues Friendica-Event', 'New Friendica Event'))),
                 ],
               ),
               content: ResponsiveDialogContent(
@@ -229,10 +235,13 @@ class _EventsViewState extends ConsumerState<EventsView> {
                       TextField(
                         controller: nameCtrl,
                         autofocus: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Titel *',
-                          hintText: 'z. B. Community-Treffen, Stammtisch, Release-Party…',
-                          prefixIcon: Icon(Icons.title_rounded),
+                        decoration: InputDecoration(
+                          labelText: ctx.tr('Titel *', 'Title *'),
+                          hintText: ctx.tr(
+                            'z. B. Community-Treffen, Stammtisch, Release-Party…',
+                            'e.g. Community meetup, hangout, release party…',
+                          ),
+                          prefixIcon: const Icon(Icons.title_rounded),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -252,10 +261,13 @@ class _EventsViewState extends ConsumerState<EventsView> {
                       const SizedBox(height: 12),
                       TextField(
                         controller: placeCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Ort (optional)',
-                          hintText: 'Adresse, Stadt oder Online-Link',
-                          prefixIcon: Icon(Icons.place_outlined),
+                        decoration: InputDecoration(
+                          labelText: ctx.tr('Ort (optional)', 'Location (optional)'),
+                          hintText: ctx.tr(
+                            'Adresse, Stadt oder Online-Link',
+                            'Address, city, or online link',
+                          ),
+                          prefixIcon: const Icon(Icons.place_outlined),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -263,9 +275,12 @@ class _EventsViewState extends ConsumerState<EventsView> {
                         controller: descCtrl,
                         minLines: isDesktop ? 7 : 3,
                         maxLines: isDesktop ? 14 : 6,
-                        decoration: const InputDecoration(
-                          labelText: 'Beschreibung (optional)',
-                          hintText: 'Details, Ablauf, Links oder BBCode-Formatierung…',
+                        decoration: InputDecoration(
+                          labelText: ctx.tr('Beschreibung (optional)', 'Description (optional)'),
+                          hintText: ctx.tr(
+                            'Details, Ablauf, Links oder BBCode-Formatierung…',
+                            'Details, schedule, links, or BBCode formatting…',
+                          ),
                           alignLabelWithHint: true,
                         ),
                       ),
@@ -273,7 +288,12 @@ class _EventsViewState extends ConsumerState<EventsView> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         value: publish,
-                        title: const Text('Als Beitrag im Stream veröffentlichen'),
+                        title: Text(
+                          ctx.tr(
+                            'Als Beitrag im Stream veröffentlichen',
+                            'Publish as a post in the stream',
+                          ),
+                        ),
                         onChanged: saving ? null : (v) => setLocal(() => publish = v ?? true),
                       ),
                     ],
@@ -283,7 +303,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
               actions: [
                 TextButton(
                   onPressed: saving ? null : () => Navigator.pop(ctx, false),
-                  child: const Text('Abbrechen'),
+                  child: Text(ctx.tr('Abbrechen', 'Cancel')),
                 ),
                 FilledButton.icon(
                   onPressed: saving
@@ -308,7 +328,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
                           }
                         },
                   icon: const Icon(Icons.check_rounded, size: 18),
-                  label: const Text('Erstellen'),
+                  label: Text(ctx.tr('Erstellen', 'Create')),
                 ),
               ],
             );
@@ -364,7 +384,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
                         ),
                         const SizedBox(width: 10),
                         Text(
-                          'Kalender & Events',
+                          context.tr('Kalender & Events', 'Calendar & Events'),
                           style: Theme.of(context)
                               .textTheme
                               .titleMedium
@@ -374,16 +394,16 @@ class _EventsViewState extends ConsumerState<EventsView> {
                     ),
                     SegmentedButton<_CalendarMode>(
                       style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                           value: _CalendarMode.month,
-                          icon: Icon(Icons.calendar_view_month_rounded, size: 16),
-                          label: Text('Monat'),
+                          icon: const Icon(Icons.calendar_view_month_rounded, size: 16),
+                          label: Text(context.tr('Monat', 'Month')),
                         ),
                         ButtonSegment(
                           value: _CalendarMode.agenda,
-                          icon: Icon(Icons.view_agenda_outlined, size: 16),
-                          label: Text('Liste'),
+                          icon: const Icon(Icons.view_agenda_outlined, size: 16),
+                          label: Text(context.tr('Liste', 'List')),
                         ),
                       ],
                       selected: {_mode},
@@ -391,7 +411,10 @@ class _EventsViewState extends ConsumerState<EventsView> {
                     ),
                     FilterChip(
                       avatar: const Icon(Icons.cake_outlined, size: 15),
-                      label: const Text('Geburtstage', style: TextStyle(fontSize: 12)),
+                      label: Text(
+                        context.tr('Geburtstage', 'Birthdays'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                       selected: _showBirthdays,
                       visualDensity: VisualDensity.compact,
                       onSelected: (v) => setState(() => _showBirthdays = v),
@@ -399,10 +422,10 @@ class _EventsViewState extends ConsumerState<EventsView> {
                     FilledButton.icon(
                       onPressed: () => _createEventDialog(initialDate: _selectedDay),
                       icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Event erstellen'),
+                      label: Text(context.tr('Event erstellen', 'Create event')),
                     ),
                     IconButton(
-                      tooltip: 'Aktualisieren',
+                      tooltip: context.tr('Aktualisieren', 'Refresh'),
                       onPressed: _load,
                       icon: const Icon(Icons.refresh_rounded),
                     ),
@@ -413,14 +436,20 @@ class _EventsViewState extends ConsumerState<EventsView> {
                     SegmentedButton<_CalendarMode>(
                       showSelectedIcon: false,
                       style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                      segments: const [
+                      segments: [
                         ButtonSegment(
                           value: _CalendarMode.month,
-                          label: Text('Monat', style: TextStyle(fontSize: 12)),
+                          label: Text(
+                            context.tr('Monat', 'Month'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                         ButtonSegment(
                           value: _CalendarMode.agenda,
-                          label: Text('Liste', style: TextStyle(fontSize: 12)),
+                          label: Text(
+                            context.tr('Liste', 'List'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                       ],
                       selected: {_mode},
@@ -428,7 +457,9 @@ class _EventsViewState extends ConsumerState<EventsView> {
                     ),
                     const Spacer(),
                     IconButton(
-                      tooltip: _showBirthdays ? 'Geburtstage ausblenden' : 'Geburtstage anzeigen',
+                      tooltip: _showBirthdays
+                          ? context.tr('Geburtstage ausblenden', 'Hide birthdays')
+                          : context.tr('Geburtstage anzeigen', 'Show birthdays'),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => setState(() => _showBirthdays = !_showBirthdays),
                       icon: Icon(
@@ -447,7 +478,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
                       label: const Text('Event', style: TextStyle(fontSize: 12.5)),
                     ),
                     IconButton(
-                      tooltip: 'Aktualisieren',
+                      tooltip: context.tr('Aktualisieren', 'Refresh'),
                       visualDensity: VisualDensity.compact,
                       onPressed: _load,
                       icon: const Icon(Icons.refresh_rounded, size: 20),
@@ -496,6 +527,8 @@ class _EventsViewState extends ConsumerState<EventsView> {
 
   Widget _buildMonthGridPane(BuildContext context, List<FriendicaEvent> source) {
     final cs = Theme.of(context).colorScheme;
+    final monthNames = context.isDe ? _monthNamesDe : _monthNamesEn;
+    final weekdays = context.isDe ? _weekdaysDe : _weekdaysEn;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
@@ -512,7 +545,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
           Row(
             children: [
               IconButton.filledTonal(
-                tooltip: 'Vorheriger Monat',
+                tooltip: context.tr('Vorheriger Monat', 'Previous month'),
                 icon: const Icon(Icons.chevron_left_rounded),
                 onPressed: () => setState(() {
                   _displayedMonth = DateTime(_displayedMonth.year, _displayedMonth.month - 1);
@@ -520,7 +553,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
               ),
               const SizedBox(width: 12),
               Text(
-                '${_monthNames[_displayedMonth.month - 1]} ${_displayedMonth.year}',
+                '${monthNames[_displayedMonth.month - 1]} ${_displayedMonth.year}',
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
@@ -528,7 +561,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
               ),
               const SizedBox(width: 12),
               IconButton.filledTonal(
-                tooltip: 'Nächster Monat',
+                tooltip: context.tr('Nächster Monat', 'Next month'),
                 icon: const Icon(Icons.chevron_right_rounded),
                 onPressed: () => setState(() {
                   _displayedMonth = DateTime(_displayedMonth.year, _displayedMonth.month + 1);
@@ -541,7 +574,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
                   _selectedDay = today;
                 }),
                 icon: const Icon(Icons.today_rounded, size: 16),
-                label: const Text('Heute'),
+                label: Text(context.tr('Heute', 'Today')),
               ),
             ],
           ),
@@ -549,27 +582,24 @@ class _EventsViewState extends ConsumerState<EventsView> {
 
           // Weekday Headers
           Row(
-            children: _weekdays
-                .map(
-                  (w) => Expanded(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Text(
-                          w,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: (w == 'Sa' || w == 'So')
-                                ? cs.primary
-                                : cs.onSurfaceVariant,
-                          ),
+            children: [
+              for (var i = 0; i < weekdays.length; i++)
+                Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        weekdays[i],
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: i >= 5 ? cs.primary : cs.onSurfaceVariant,
                         ),
                       ),
                     ),
                   ),
-                )
-                .toList(),
+                ),
+            ],
           ),
 
           // Calendar Cells Grid
@@ -721,8 +751,8 @@ class _EventsViewState extends ConsumerState<EventsView> {
                     ),
                     Text(
                       dayEvents.isEmpty
-                          ? 'Keine Einträge an diesem Tag'
-                          : '${dayEvents.length} ${dayEvents.length == 1 ? "Eintrag" : "Einträge"}',
+                          ? context.tr('Keine Einträge an diesem Tag', 'No entries on this day')
+                          : '${dayEvents.length} ${dayEvents.length == 1 ? context.tr("Eintrag", "entry") : context.tr("Einträge", "entries")}',
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
@@ -732,7 +762,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
                 ),
               ),
               IconButton.filledTonal(
-                tooltip: 'Event an diesem Tag anlegen',
+                tooltip: context.tr('Event an diesem Tag anlegen', 'Create event on this day'),
                 onPressed: () => _createEventDialog(initialDate: _selectedDay),
                 icon: const Icon(Icons.add_rounded, size: 19),
               ),
@@ -749,7 +779,10 @@ class _EventsViewState extends ConsumerState<EventsView> {
                   Icon(Icons.event_available_outlined, size: 38, color: cs.onSurfaceVariant),
                   const SizedBox(height: 8),
                   Text(
-                    'Kein Termin am ${DateFormat('dd.MM.yyyy').format(_selectedDay)}.',
+                    context.tr(
+                      'Kein Termin am ${DateFormat('dd.MM.yyyy').format(_selectedDay)}.',
+                      'No events on ${DateFormat('dd.MM.yyyy').format(_selectedDay)}.',
+                    ),
                     style: TextStyle(color: cs.onSurfaceVariant),
                   ),
                 ],
@@ -781,7 +814,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
 
   Widget _buildAgendaView(BuildContext context, List<FriendicaEvent> filtered) {
     if (filtered.isEmpty) {
-      return const Center(child: Text('Keine Events gefunden.'));
+      return Center(child: Text(context.tr('Keine Events gefunden.', 'No events found.')));
     }
     return Center(
       child: ConstrainedBox(
@@ -848,7 +881,10 @@ class _EventCard extends StatelessWidget {
                       ),
                       Text(
                         event.isBirthday
-                            ? 'Jährlich am ${DateFormat('dd.MM.').format(event.startTime.toLocal())}'
+                            ? context.tr(
+                                'Jährlich am ${DateFormat('dd.MM.').format(event.startTime.toLocal())}',
+                                'Yearly on ${DateFormat('dd.MM.').format(event.startTime.toLocal())}',
+                              )
                             : DateFormat('dd.MM.yyyy HH:mm').format(event.startTime.toLocal()) +
                                 (event.endTime != null
                                     ? ' – ${DateFormat('dd.MM.yyyy HH:mm').format(event.endTime!.toLocal())}'
@@ -860,7 +896,7 @@ class _EventCard extends StatelessWidget {
                       ),
                       if (event.place.isNotEmpty)
                         Text(
-                          'Ort: ${event.place}',
+                          context.tr('Ort: ${event.place}', 'Location: ${event.place}'),
                           style: Theme.of(context)
                               .textTheme
                               .bodySmall
@@ -871,7 +907,7 @@ class _EventCard extends StatelessWidget {
                 ),
                 if (onDelete != null)
                   IconButton(
-                    tooltip: 'Event löschen',
+                    tooltip: context.tr('Event löschen', 'Delete event'),
                     icon: const Icon(Icons.delete_outline, size: 19),
                     onPressed: onDelete,
                   ),

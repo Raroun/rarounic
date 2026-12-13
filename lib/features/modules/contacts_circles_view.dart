@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/responsive_dialog.dart';
@@ -114,7 +115,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fehler: $e')),
+          SnackBar(content: Text(context.tr('Fehler: $e', 'Error: $e'))),
         );
       }
     } finally {
@@ -139,24 +140,24 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
         context: context,
         builder: (ctx) => AlertDialog(
           insetPadding: responsiveDialogInsetPadding(ctx),
-          title: const Text('Neuen Kreis erstellen'),
+          title: Text(ctx.tr('Neuen Kreis erstellen', 'Create new circle')),
           content: ResponsiveDialogContent(
             size: DialogSize.compact,
             child: TextField(
               controller: ctrl,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Kreisname',
-                hintText: 'z. B. Familie, Fotografie, Lokal…',
+              decoration: InputDecoration(
+                labelText: ctx.tr('Kreisname', 'Circle name'),
+                hintText: ctx.tr('z. B. Familie, Fotografie, Lokal…', 'e.g. Family, Photography, Local…'),
               ),
               onSubmitted: (v) => Navigator.pop(ctx, v),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('Abbrechen', 'Cancel'))),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, ctrl.text),
-              child: const Text('Erstellen'),
+              child: Text(ctx.tr('Erstellen', 'Create')),
             ),
           ],
         ),
@@ -168,15 +169,18 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     final clean = name.trim();
-    await _runMutation('Erstelle Kreis „$clean“…', () async {
-      await client.createCircle(clean);
-      _refreshCircles();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Kreis „$clean“ erstellt.')),
-        );
-      }
-    });
+    await _runMutation(
+      AppL10n.tr('Erstelle Kreis „$clean“…', 'Creating circle "$clean"…'),
+      () async {
+        await client.createCircle(clean);
+        _refreshCircles();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.tr('Kreis „$clean“ erstellt.', 'Circle "$clean" created.'))),
+          );
+        }
+      },
+    );
   }
 
   Future<void> _renameCircleDialog(FriendicaCircle c) async {
@@ -187,21 +191,21 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
         context: context,
         builder: (ctx) => AlertDialog(
           insetPadding: responsiveDialogInsetPadding(ctx),
-          title: const Text('Kreis umbenennen'),
+          title: Text(ctx.tr('Kreis umbenennen', 'Rename circle')),
           content: ResponsiveDialogContent(
             size: DialogSize.compact,
             child: TextField(
               controller: ctrl,
               autofocus: true,
-              decoration: const InputDecoration(labelText: 'Neuer Kreisname'),
+              decoration: InputDecoration(labelText: ctx.tr('Neuer Kreisname', 'New circle name')),
               onSubmitted: (v) => Navigator.pop(ctx, v),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('Abbrechen', 'Cancel'))),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, ctrl.text),
-              child: const Text('Speichern'),
+              child: Text(ctx.tr('Speichern', 'Save')),
             ),
           ],
         ),
@@ -213,15 +217,18 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     final clean = next.trim();
-    await _runMutation('Benenne Kreis um…', () async {
-      await client.renameCircle(c.gid.toString(), clean);
-      _refreshCircles();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Kreis in „$clean“ umbenannt.')),
-        );
-      }
-    });
+    await _runMutation(
+      AppL10n.tr('Benenne Kreis um…', 'Renaming circle…'),
+      () async {
+        await client.renameCircle(c.gid.toString(), clean);
+        _refreshCircles();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.tr('Kreis in „$clean“ umbenannt.', 'Circle renamed to "$clean".'))),
+          );
+        }
+      },
+    );
   }
 
   Future<void> _deleteCircles(List<FriendicaCircle> targets) async {
@@ -232,8 +239,8 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
         insetPadding: responsiveDialogInsetPadding(ctx),
         title: Text(
           targets.length == 1
-              ? 'Kreis „${targets.first.name}“ löschen?'
-              : '${targets.length} Kreise löschen?',
+              ? ctx.tr('Kreis „${targets.first.name}“ löschen?', 'Delete circle "${targets.first.name}"?')
+              : ctx.tr('${targets.length} Kreise löschen?', 'Delete ${targets.length} circles?'),
         ),
         content: ResponsiveDialogContent(
           size: DialogSize.compact,
@@ -241,8 +248,11 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Deine Kontakte selbst bleiben vollständig erhalten — es werden nur die ausgewählten Kreise entfernt.',
+              Text(
+                ctx.tr(
+                  'Deine Kontakte selbst bleiben vollständig erhalten — es werden nur die ausgewählten Kreise entfernt.',
+                  'Your contacts themselves remain completely intact — only the selected circles will be removed.',
+                ),
               ),
               if (targets.length > 1) ...[
                 const SizedBox(height: 10),
@@ -263,11 +273,15 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('Abbrechen', 'Cancel'))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(targets.length == 1 ? 'Löschen' : '${targets.length} Kreise löschen'),
+            child: Text(
+              targets.length == 1
+                  ? ctx.tr('Löschen', 'Delete')
+                  : ctx.tr('${targets.length} Kreise löschen', 'Delete ${targets.length} circles'),
+            ),
           ),
         ],
       ),
@@ -278,8 +292,8 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
 
     await _runMutation(
       targets.length == 1
-          ? 'Lösche Kreis „${targets.first.name}“…'
-          : 'Lösche ${targets.length} Kreise…',
+          ? AppL10n.tr('Lösche Kreis „${targets.first.name}“…', 'Deleting circle "${targets.first.name}"…')
+          : AppL10n.tr('Lösche ${targets.length} Kreise…', 'Deleting ${targets.length} circles…'),
       () async {
         for (final c in targets) {
           await client.deleteCircle(c.gid.toString());
@@ -301,8 +315,8 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
             SnackBar(
               content: Text(
                 targets.length == 1
-                    ? 'Kreis „${targets.first.name}“ gelöscht.'
-                    : '${targets.length} Kreise gelöscht.',
+                    ? context.tr('Kreis „${targets.first.name}“ gelöscht.', 'Circle "${targets.first.name}" deleted.')
+                    : context.tr('${targets.length} Kreise gelöscht.', '${targets.length} circles deleted.'),
               ),
             ),
           );
@@ -328,23 +342,29 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
           insetPadding: responsiveDialogInsetPadding(ctx),
           title: Text(
             members.length == 1
-                ? 'Kontakt aus „${circle.name}“ entfernen?'
-                : '${members.length} Personen aus „${circle.name}“ entfernen?',
+                ? ctx.tr('Kontakt aus „${circle.name}“ entfernen?', 'Remove contact from "${circle.name}"?')
+                : ctx.tr('${members.length} Personen aus „${circle.name}“ entfernen?', 'Remove ${members.length} people from "${circle.name}"?'),
           ),
           content: ResponsiveDialogContent(
             size: DialogSize.compact,
             child: Text(
               members.length == 1
-                  ? '„${members.first.name}“ wird nur aus dem Kreis „${circle.name}“ entfernt. Du folgst der Person weiterhin.'
-                  : 'Die ${members.length} ausgewählten Personen werden aus „${circle.name}“ entfernt. Deine Freundschaften/Follows bleiben bestehen.',
+                  ? ctx.tr(
+                      '„${members.first.name}“ wird nur aus dem Kreis „${circle.name}“ entfernt. Du folgst der Person weiterhin.',
+                      '"${members.first.name}" will only be removed from the circle "${circle.name}". You will continue following this person.',
+                    )
+                  : ctx.tr(
+                      'Die ${members.length} ausgewählten Personen werden aus „${circle.name}“ entfernt. Deine Freundschaften/Follows bleiben bestehen.',
+                      'The ${members.length} selected people will be removed from "${circle.name}". Your friendships/follows remain intact.',
+                    ),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('Abbrechen', 'Cancel'))),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Entfernen'),
+              child: Text(ctx.tr('Entfernen', 'Remove')),
             ),
           ],
         ),
@@ -355,28 +375,31 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     final ids = members.map((m) => m.cid.toString()).toList();
-    await _runMutation('Entferne ${ids.length} Person(en) aus „${circle.name}“…', () async {
-      await client.removeAccountsFromCircle(circle.gid.toString(), ids);
-      if (mounted) {
-        setState(() {
-          for (final m in members) {
-            _selectedMemberCids.remove(m.cid);
-          }
-        });
-      }
-      _refreshCircles();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              members.length == 1
-                  ? '„${members.first.name}“ aus „${circle.name}“ entfernt.'
-                  : '${members.length} Personen aus „${circle.name}“ entfernt.',
+    await _runMutation(
+      AppL10n.tr('Entferne ${ids.length} Person(en) aus „${circle.name}“…', 'Removing ${ids.length} person(s) from "${circle.name}"…'),
+      () async {
+        await client.removeAccountsFromCircle(circle.gid.toString(), ids);
+        if (mounted) {
+          setState(() {
+            for (final m in members) {
+              _selectedMemberCids.remove(m.cid);
+            }
+          });
+        }
+        _refreshCircles();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                members.length == 1
+                    ? context.tr('„${members.first.name}“ aus „${circle.name}“ entfernt.', '"${members.first.name}" removed from "${circle.name}".')
+                    : context.tr('${members.length} Personen aus „${circle.name}“ entfernt.', '${members.length} people removed from "${circle.name}".'),
+              ),
             ),
-          ),
-        );
-      }
-    });
+          );
+        }
+      },
+    );
   }
 
   Future<void> _copyOrMoveMembers({
@@ -389,7 +412,14 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     final targets = allCircles.where((c) => c.gid != sourceCircle.gid).toList();
     if (targets.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Erstelle zuerst einen weiteren Kreis als Ziel.')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Erstelle zuerst einen weiteren Kreis als Ziel.',
+              'Create another circle as a target first.',
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -402,8 +432,8 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
           insetPadding: responsiveDialogInsetPadding(ctx),
           title: Text(
             move
-                ? '${members.length} Person(en) in anderen Kreis verschieben'
-                : '${members.length} Person(en) in anderen Kreis kopieren',
+                ? ctx.tr('${members.length} Person(en) in anderen Kreis verschieben', 'Move ${members.length} person(s) to another circle')
+                : ctx.tr('${members.length} Person(en) in anderen Kreis kopieren', 'Copy ${members.length} person(s) to another circle'),
           ),
           content: ResponsiveDialogContent(
             size: DialogSize.compact,
@@ -413,17 +443,23 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
               children: [
                 Text(
                   move
-                      ? 'Ausgewählte Personen werden zum Ziel-Kreis hinzugefügt und aus „${sourceCircle.name}“ entfernt.'
-                      : 'Ausgewählte Personen werden zusätzlich zum Ziel-Kreis hinzugefügt (bleiben auch in „${sourceCircle.name}“).',
+                      ? ctx.tr(
+                          'Ausgewählte Personen werden zum Ziel-Kreis hinzugefügt und aus „${sourceCircle.name}“ entfernt.',
+                          'Selected people will be added to the target circle and removed from "${sourceCircle.name}".',
+                        )
+                      : ctx.tr(
+                          'Ausgewählte Personen werden zusätzlich zum Ziel-Kreis hinzugefügt (bleiben auch in „${sourceCircle.name}“).',
+                          'Selected people will also be added to the target circle (and remain in "${sourceCircle.name}").',
+                        ),
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<FriendicaCircle>(
                   initialValue: chosen,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Ziel-Kreis',
-                    prefixIcon: Icon(Icons.donut_large_rounded),
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('Ziel-Kreis', 'Target circle'),
+                    prefixIcon: const Icon(Icons.donut_large_rounded),
                   ),
                   items: targets
                       .map(
@@ -441,10 +477,10 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('Abbrechen', 'Cancel'))),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(move ? 'Verschieben' : 'Kopieren'),
+              child: Text(move ? ctx.tr('Verschieben', 'Move') : ctx.tr('Kopieren', 'Copy')),
             ),
           ],
         ),
@@ -458,8 +494,8 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
 
     await _runMutation(
       move
-          ? 'Verschiebe ${ids.length} Person(en) nach „${chosen.name}“…'
-          : 'Kopiere ${ids.length} Person(en) nach „${chosen.name}“…',
+          ? AppL10n.tr('Verschiebe ${ids.length} Person(en) nach „${chosen.name}“…', 'Moving ${ids.length} person(s) to "${chosen.name}"…')
+          : AppL10n.tr('Kopiere ${ids.length} Person(en) nach „${chosen.name}“…', 'Copying ${ids.length} person(s) to "${chosen.name}"…'),
       () async {
         await client.addAccountsToCircle(chosen.gid.toString(), ids);
         if (move) {
@@ -474,8 +510,14 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
             SnackBar(
               content: Text(
                 move
-                    ? '${members.length} Person(en) von „${sourceCircle.name}“ nach „${chosen.name}“ verschoben.'
-                    : '${members.length} Person(en) zu „${chosen.name}“ hinzugefügt.',
+                    ? context.tr(
+                        '${members.length} Person(en) von „${sourceCircle.name}“ nach „${chosen.name}“ verschoben.',
+                        '${members.length} person(s) moved from "${sourceCircle.name}" to "${chosen.name}".',
+                      )
+                    : context.tr(
+                        '${members.length} Person(en) zu „${chosen.name}“ hinzugefügt.',
+                        '${members.length} person(s) added to "${chosen.name}".',
+                      ),
               ),
             ),
           );
@@ -509,7 +551,10 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
 
     if (selectedIds == null || selectedIds.isEmpty) return;
     await _runMutation(
-      'Füge ${selectedIds.length} Person(en) zu „${circle.name}“ hinzu…',
+      AppL10n.tr(
+        'Füge ${selectedIds.length} Person(en) zu „${circle.name}“ hinzu…',
+        'Adding ${selectedIds.length} person(s) to "${circle.name}"…',
+      ),
       () async {
         await client.addAccountsToCircle(circle.gid.toString(), selectedIds);
         _refreshCircles();
@@ -517,7 +562,10 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                '${selectedIds.length} Person(en) zu „${circle.name}“ hinzugefügt.',
+                context.tr(
+                  '${selectedIds.length} Person(en) zu „${circle.name}“ hinzugefügt.',
+                  '${selectedIds.length} person(s) added to "${circle.name}".',
+                ),
               ),
             ),
           );
@@ -584,7 +632,10 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Kreise, Kontakte & Geplante Posts',
+                    context.tr(
+                      'Kreise, Kontakte & Geplante Posts',
+                      'Circles, Contacts & Scheduled Posts',
+                    ),
                     style: Theme.of(context)
                         .textTheme
                         .titleMedium
@@ -595,11 +646,11 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                 FilledButton.icon(
                   onPressed: _busy ? null : _createCircleDialog,
                   icon: const Icon(Icons.add_rounded, size: 17),
-                  label: const Text('Neuer Kreis'),
+                  label: Text(context.tr('Neuer Kreis', 'New circle')),
                 ),
                 const SizedBox(width: 4),
                 IconButton(
-                  tooltip: 'Aktualisieren',
+                  tooltip: context.tr('Aktualisieren', 'Refresh'),
                   onPressed: _busy
                       ? null
                       : () {
@@ -622,17 +673,26 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
             controller: _tabs,
             tabs: isWideScreen
                 ? [
-                    const Tab(icon: Icon(Icons.donut_large_rounded), text: 'Kreise & Kontakte'),
-                    const Tab(icon: Icon(Icons.explore_outlined), text: 'Entdecken & Verzeichnis'),
+                    Tab(
+                      icon: const Icon(Icons.donut_large_rounded),
+                      text: context.tr('Kreise & Kontakte', 'Circles & Contacts'),
+                    ),
+                    Tab(
+                      icon: const Icon(Icons.explore_outlined),
+                      text: context.tr('Entdecken & Verzeichnis', 'Discover & Directory'),
+                    ),
                     Tab(
                       icon: const Icon(Icons.schedule_send_outlined),
-                      text: 'Geplant (${_scheduled.length})',
+                      text: context.tr('Geplant (${_scheduled.length})', 'Scheduled (${_scheduled.length})'),
                     ),
                   ]
                 : [
-                    const Tab(height: 40, text: 'Kreise'),
-                    const Tab(height: 40, text: 'Entdecken'),
-                    Tab(height: 40, text: 'Geplant (${_scheduled.length})'),
+                    Tab(height: 40, text: context.tr('Kreise', 'Circles')),
+                    Tab(height: 40, text: context.tr('Entdecken', 'Discover')),
+                    Tab(
+                      height: 40,
+                      text: context.tr('Geplant (${_scheduled.length})', 'Scheduled (${_scheduled.length})'),
+                    ),
                   ],
           ),
         ),
@@ -660,7 +720,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
               // Tab 1: Pro Circles & Members Workbench
               circlesAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Center(child: Text('Fehler: $e')),
+                error: (e, _) => Center(child: Text(context.tr('Fehler: $e', 'Error: $e'))),
                 data: (circles) => _buildCirclesWorkbench(context, circles),
               ),
 
@@ -674,17 +734,17 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                           padding: const EdgeInsets.all(16),
                           children: [
                             if (_suggestions.isNotEmpty) ...[
-                              const Text(
-                                'Kontaktvorschläge',
-                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                              Text(
+                                context.tr('Kontaktvorschläge', 'Suggested contacts'),
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                               ),
                               const SizedBox(height: 8),
                               for (final acc in _suggestions) _accountRow(acc),
                               const SizedBox(height: 18),
                             ],
-                            const Text(
-                              'Verzeichnis',
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                            Text(
+                              context.tr('Verzeichnis', 'Directory'),
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                             ),
                             const SizedBox(height: 8),
                             for (final acc in _directory) _accountRow(acc),
@@ -695,7 +755,11 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
 
               // Tab 3: Scheduled Statuses
               _scheduled.isEmpty
-                  ? const Center(child: Text('Keine geplanten Beiträge vorhanden.'))
+                  ? Center(
+                      child: Text(
+                        context.tr('Keine geplanten Beiträge vorhanden.', 'No scheduled posts.'),
+                      ),
+                    )
                   : Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 840),
@@ -712,11 +776,16 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                               margin: const EdgeInsets.only(bottom: 10),
                               child: ListTile(
                                 leading: Icon(Icons.schedule_send_rounded, color: cs.primary),
-                                title: Text(text.isNotEmpty ? text : '(Medienbeitrag)',
-                                    maxLines: 3, overflow: TextOverflow.ellipsis),
-                                subtitle: Text('Geplant für: $at'),
+                                title: Text(
+                                  text.isNotEmpty
+                                      ? text
+                                      : context.tr('(Medienbeitrag)', '(Media post)'),
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(context.tr('Geplant für: $at', 'Scheduled for: $at')),
                                 trailing: IconButton(
-                                  tooltip: 'Geplanten Beitrag abbrechen',
+                                  tooltip: context.tr('Geplanten Beitrag abbrechen', 'Cancel scheduled post'),
                                   icon: const Icon(Icons.delete_outline_rounded),
                                   onPressed: () async {
                                     final client = ref.read(apiClientProvider);
@@ -747,12 +816,12 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
           children: [
             Icon(Icons.donut_large_rounded, size: 52, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
-            const Text('Du hast noch keine Kreise angelegt.'),
+            Text(context.tr('Du hast noch keine Kreise angelegt.', 'You haven\'t created any circles yet.')),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _createCircleDialog,
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Ersten Kreis erstellen'),
+              label: Text(context.tr('Ersten Kreis erstellen', 'Create first circle')),
             ),
           ],
         ),
@@ -821,7 +890,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
             child: Row(
               children: [
                 Text(
-                  'Deine Kreise (${circles.length})',
+                  context.tr('Deine Kreise (${circles.length})', 'Your circles (${circles.length})'),
                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                 ),
                 const Spacer(),
@@ -839,7 +908,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                     size: 16,
                   ),
                   label: Text(
-                    _circleBulkMode ? 'Fertig' : 'Mehrere',
+                    _circleBulkMode ? context.tr('Fertig', 'Done') : context.tr('Mehrere', 'Select'),
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -860,7 +929,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                 children: [
                   Expanded(
                     child: Text(
-                      '${selectedCircles.length} ausgewählt',
+                      context.tr('${selectedCircles.length} ausgewählt', '${selectedCircles.length} selected'),
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -875,7 +944,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                         ? null
                         : () => _deleteCircles(selectedCircles),
                     icon: const Icon(Icons.delete_outline_rounded, size: 15),
-                    label: const Text('Löschen', style: TextStyle(fontSize: 12)),
+                    label: Text(context.tr('Löschen', 'Delete'), style: const TextStyle(fontSize: 12)),
                   ),
                 ],
               ),
@@ -1040,7 +1109,11 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                     _circleBulkMode ? Icons.close_rounded : Icons.checklist_rounded,
                     size: 15,
                   ),
-                  label: Text(_circleBulkMode ? 'Abbrechen' : 'Kreise löschen'),
+                  label: Text(
+                    _circleBulkMode
+                        ? context.tr('Abbrechen', 'Cancel')
+                        : context.tr('Kreise löschen', 'Delete circles'),
+                  ),
                   onPressed: () => setState(() {
                     _circleBulkMode = !_circleBulkMode;
                     if (!_circleBulkMode) _selectedCircleGids.clear();
@@ -1059,7 +1132,12 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
               ),
               onPressed: _busy ? null : () => _deleteCircles(selectedCircles),
               icon: const Icon(Icons.delete_outline_rounded, size: 16),
-              label: Text('${selectedCircles.length} ausgewählte Kreise löschen'),
+              label: Text(
+                context.tr(
+                  '${selectedCircles.length} ausgewählte Kreise löschen',
+                  'Delete ${selectedCircles.length} selected circles',
+                ),
+              ),
             ),
           ],
         ],
@@ -1138,7 +1216,10 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            '${circle.members.length} Mitglieder',
+                            context.tr(
+                              '${circle.members.length} Mitglieder',
+                              '${circle.members.length} members',
+                            ),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -1157,7 +1238,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                           onPressed:
                               _busy ? null : () => _openAddMembersDialog(circle, allCircles),
                           icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                          label: const Text('Personen hinzufügen'),
+                          label: Text(context.tr('Personen hinzufügen', 'Add people')),
                         ),
                         OutlinedButton.icon(
                           onPressed: () => widget.onOpenCircleStream(circle),
@@ -1171,15 +1252,15 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                               isInDeck ? Icons.check_rounded : Icons.view_column_outlined,
                               size: 16,
                             ),
-                            label: Text(isInDeck ? 'Im Deck' : '+ Multi-Deck'),
+                            label: Text(isInDeck ? context.tr('Im Deck', 'In deck') : '+ Multi-Deck'),
                           ),
                         IconButton.outlined(
-                          tooltip: 'Kreis umbenennen',
+                          tooltip: context.tr('Kreis umbenennen', 'Rename circle'),
                           onPressed: _busy ? null : () => _renameCircleDialog(circle),
                           icon: const Icon(Icons.edit_outlined, size: 18),
                         ),
                         IconButton.outlined(
-                          tooltip: 'Kreis löschen',
+                          tooltip: context.tr('Kreis löschen', 'Delete circle'),
                           onPressed: _busy ? null : () => _deleteCircles([circle]),
                           icon: Icon(Icons.delete_outline_rounded, size: 18, color: cs.error),
                         ),
@@ -1206,10 +1287,13 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                       ),
                       onPressed: _busy ? null : () => _openAddMembersDialog(circle, allCircles),
                       icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                      label: const Text('Hinzufügen', style: TextStyle(fontSize: 12)),
+                      label: Text(
+                        context.tr('Hinzufügen', 'Add'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                     PopupMenuButton<String>(
-                      tooltip: 'Kreis-Aktionen',
+                      tooltip: context.tr('Kreis-Aktionen', 'Circle actions'),
                       padding: EdgeInsets.zero,
                       icon: const Icon(Icons.more_vert_rounded, size: 20),
                       onSelected: (v) {
@@ -1227,13 +1311,13 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                             _refreshCircles();
                         }
                       },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'stream', child: Text('Stream öffnen')),
-                        PopupMenuItem(value: 'new', child: Text('Neuen Kreis erstellen')),
-                        PopupMenuItem(value: 'rename', child: Text('Kreis umbenennen')),
-                        PopupMenuItem(value: 'refresh', child: Text('Aktualisieren')),
-                        PopupMenuDivider(),
-                        PopupMenuItem(value: 'delete', child: Text('Kreis löschen')),
+                      itemBuilder: (ctx) => [
+                        PopupMenuItem(value: 'stream', child: Text(ctx.tr('Stream öffnen', 'Open stream'))),
+                        PopupMenuItem(value: 'new', child: Text(ctx.tr('Neuen Kreis erstellen', 'Create new circle'))),
+                        PopupMenuItem(value: 'rename', child: Text(ctx.tr('Kreis umbenennen', 'Rename circle'))),
+                        PopupMenuItem(value: 'refresh', child: Text(ctx.tr('Aktualisieren', 'Refresh'))),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(value: 'delete', child: Text(ctx.tr('Kreis löschen', 'Delete circle'))),
                       ],
                     ),
                   ],
@@ -1267,12 +1351,15 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         hintText: isWide
-                            ? 'Mitglieder in „${circle.name}“ suchen (Name, @Handle)…'
-                            : 'Mitglieder filtern…',
+                            ? context.tr(
+                                'Mitglieder in „${circle.name}“ suchen (Name, @Handle)…',
+                                'Search members in "${circle.name}" (name, @handle)…',
+                              )
+                            : context.tr('Mitglieder filtern…', 'Filter members…'),
                         prefixIcon: const Icon(Icons.search_rounded, size: 18),
                         suffixIcon: q.isNotEmpty
                             ? IconButton(
-                                tooltip: 'Suche leeren',
+                                tooltip: context.tr('Suche leeren', 'Clear search'),
                                 icon: const Icon(Icons.clear_rounded, size: 17),
                                 onPressed: () => setState(() => _memberSearchCtrl.clear()),
                               )
@@ -1285,7 +1372,9 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                   const SizedBox(width: 6),
                   IconButton.filledTonal(
                     visualDensity: VisualDensity.compact,
-                    tooltip: _sortAscending ? 'Sortierung: A–Z' : 'Sortierung: Z–A',
+                    tooltip: _sortAscending
+                        ? context.tr('Sortierung: A–Z', 'Sort: A–Z')
+                        : context.tr('Sortierung: Z–A', 'Sort: Z–A'),
                     onPressed: () => setState(() => _sortAscending = !_sortAscending),
                     icon: Icon(
                       _sortAscending
@@ -1313,7 +1402,10 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        '${selectedMembers.length} ausgewählt',
+                        context.tr(
+                          '${selectedMembers.length} ausgewählt',
+                          '${selectedMembers.length} selected',
+                        ),
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           color: cs.primary,
@@ -1322,7 +1414,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                       ),
                       TextButton(
                         onPressed: () => setState(() => _selectedMemberCids.clear()),
-                        child: const Text('Auswahl aufheben'),
+                        child: Text(context.tr('Auswahl aufheben', 'Clear selection')),
                       ),
                       if (allCircles.length > 1) ...[
                         FilledButton.tonalIcon(
@@ -1335,7 +1427,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                                     move: false,
                                   ),
                           icon: const Icon(Icons.copy_all_rounded, size: 16),
-                          label: const Text('In Kreis kopieren'),
+                          label: Text(context.tr('In Kreis kopieren', 'Copy to circle')),
                         ),
                         FilledButton.tonalIcon(
                           onPressed: _busy
@@ -1347,7 +1439,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                                     move: true,
                                   ),
                           icon: const Icon(Icons.drive_file_move_outlined, size: 16),
-                          label: const Text('Verschieben'),
+                          label: Text(context.tr('Verschieben', 'Move')),
                         ),
                       ],
                       FilledButton.icon(
@@ -1359,7 +1451,12 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                             ? null
                             : () => _removeMembers(circle, selectedMembers, confirm: true),
                         icon: const Icon(Icons.person_remove_rounded, size: 16),
-                        label: Text('Aus Kreis entfernen (${selectedMembers.length})'),
+                        label: Text(
+                          context.tr(
+                            'Aus Kreis entfernen (${selectedMembers.length})',
+                            'Remove from circle (${selectedMembers.length})',
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -1388,8 +1485,14 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                         const SizedBox(height: 10),
                         Text(
                           circle.members.isEmpty
-                              ? 'In „${circle.name}“ sind noch keine Personen.'
-                              : 'Keine Treffer für „${_memberSearchCtrl.text.trim()}“.',
+                              ? context.tr(
+                                  'In „${circle.name}“ sind noch keine Personen.',
+                                  'No people in "${circle.name}" yet.',
+                                )
+                              : context.tr(
+                                  'Keine Treffer für „${_memberSearchCtrl.text.trim()}“.',
+                                  'No matches for "${_memberSearchCtrl.text.trim()}".',
+                                ),
                           style: TextStyle(color: cs.onSurfaceVariant),
                         ),
                         if (circle.members.isEmpty) ...[
@@ -1399,7 +1502,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                                 ? null
                                 : () => _openAddMembersDialog(circle, allCircles),
                             icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                            label: const Text('Personen hinzufügen'),
+                            label: Text(context.tr('Personen hinzufügen', 'Add people')),
                           ),
                         ],
                       ],
@@ -1485,13 +1588,16 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Profil öffnen',
+                                tooltip: ctx.tr('Profil öffnen', 'Open profile'),
                                 visualDensity: VisualDensity.compact,
                                 icon: const Icon(Icons.person_outline_rounded, size: 19),
                                 onPressed: () => _openMemberProfile(m),
                               ),
                               IconButton(
-                                tooltip: 'Aus „${circle.name}“ entfernen',
+                                tooltip: ctx.tr(
+                                  'Aus „${circle.name}“ entfernen',
+                                  'Remove from "${circle.name}"',
+                                ),
                                 visualDensity: VisualDensity.compact,
                                 icon: Icon(
                                   Icons.close_rounded,
@@ -1527,7 +1633,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: 'Auswahl aufheben',
+                    tooltip: context.tr('Auswahl aufheben', 'Clear selection'),
                     visualDensity: VisualDensity.compact,
                     onPressed: () => setState(() => _selectedMemberCids.clear()),
                     icon: const Icon(Icons.close_rounded, size: 19),
@@ -1550,7 +1656,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                   const Spacer(),
                   if (allCircles.length > 1) ...[
                     IconButton.filledTonal(
-                      tooltip: 'In anderen Kreis kopieren',
+                      tooltip: context.tr('In anderen Kreis kopieren', 'Copy to another circle'),
                       visualDensity: VisualDensity.compact,
                       onPressed: _busy
                           ? null
@@ -1564,7 +1670,7 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                     ),
                     const SizedBox(width: 6),
                     IconButton.filledTonal(
-                      tooltip: 'In anderen Kreis verschieben',
+                      tooltip: context.tr('In anderen Kreis verschieben', 'Move to another circle'),
                       visualDensity: VisualDensity.compact,
                       onPressed: _busy
                           ? null
@@ -1589,7 +1695,10 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                         ? null
                         : () => _removeMembers(circle, selectedMembers, confirm: true),
                     icon: const Icon(Icons.person_remove_rounded, size: 16),
-                    label: const Text('Entfernen', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      context.tr('Entfernen', 'Remove'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ],
               ),
@@ -1776,7 +1885,10 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Personen zu „${widget.circle.name}“ hinzufügen',
+              context.tr(
+                'Personen zu „${widget.circle.name}“ hinzufügen',
+                'Add people to "${widget.circle.name}"',
+              ),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -1794,7 +1906,10 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
               autofocus: true,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'Kontakte suchen (Name oder @Handle)…',
+                hintText: context.tr(
+                  'Kontakte suchen (Name oder @Handle)…',
+                  'Search contacts (name or @handle)…',
+                ),
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _searchCtrl.text.isNotEmpty
                     ? IconButton(
@@ -1812,17 +1927,17 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 ChoiceChip(
-                  label: const Text('Noch nicht im Kreis'),
+                  label: Text(context.tr('Noch nicht im Kreis', 'Not in this circle')),
                   selected: _mode == _AddFilterMode.notInThisCircle,
                   onSelected: (_) => setState(() => _mode = _AddFilterMode.notInThisCircle),
                 ),
                 ChoiceChip(
-                  label: const Text('Ohne Kreis'),
+                  label: Text(context.tr('Ohne Kreis', 'No circle')),
                   selected: _mode == _AddFilterMode.uncategorized,
                   onSelected: (_) => setState(() => _mode = _AddFilterMode.uncategorized),
                 ),
                 ChoiceChip(
-                  label: const Text('Alle Kontakte'),
+                  label: Text(context.tr('Alle Kontakte', 'All contacts')),
                   selected: _mode == _AddFilterMode.all,
                   onSelected: (_) => setState(() => _mode = _AddFilterMode.all),
                 ),
@@ -1841,8 +1956,11 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
                     }),
                     child: Text(
                       allSelectableChecked
-                          ? 'Sichtbare abwählen'
-                          : 'Alle sichtbaren (${selectableVisible.length})',
+                          ? context.tr('Sichtbare abwählen', 'Deselect visible')
+                          : context.tr(
+                              'Alle sichtbaren (${selectableVisible.length})',
+                              'Select all visible (${selectableVisible.length})',
+                            ),
                     ),
                   ),
               ],
@@ -1852,7 +1970,10 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
               const LinearProgressIndicator(minHeight: 2),
               const SizedBox(height: 4),
               Text(
-                'Lade alle deine gefolgten Kontakte…',
+                context.tr(
+                  'Lade alle deine gefolgten Kontakte…',
+                  'Loading all your followed contacts…',
+                ),
                 style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
               ),
             ],
@@ -1862,8 +1983,11 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
                   ? Center(
                       child: Text(
                         _loadingFollowing
-                            ? 'Kontakte werden geladen…'
-                            : 'Keine passenden Kontakte gefunden.',
+                            ? context.tr('Kontakte werden geladen…', 'Loading contacts…')
+                            : context.tr(
+                                'Keine passenden Kontakte gefunden.',
+                                'No matching contacts found.',
+                              ),
                         style: TextStyle(color: cs.onSurfaceVariant),
                       ),
                     )
@@ -1947,9 +2071,9 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
                                         color: const Color(0xFF22C55E).withValues(alpha: 0.16),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
-                                      child: const Text(
-                                        'Bereits im Kreis',
-                                        style: TextStyle(
+                                      child: Text(
+                                        ctx.tr('Bereits im Kreis', 'Already in circle'),
+                                        style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                           color: Color(0xFF22C55E),
@@ -1982,7 +2106,7 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Abbrechen'),
+          child: Text(context.tr('Abbrechen', 'Cancel')),
         ),
         FilledButton.icon(
           onPressed: _selectedIds.isEmpty
@@ -1991,8 +2115,11 @@ class _AddMembersToCircleDialogState extends State<_AddMembersToCircleDialog> {
           icon: const Icon(Icons.check_rounded, size: 17),
           label: Text(
             _selectedIds.isEmpty
-                ? 'Hinzufügen'
-                : '${_selectedIds.length} Person(en) hinzufügen',
+                ? context.tr('Hinzufügen', 'Add')
+                : context.tr(
+                    '${_selectedIds.length} Person(en) hinzufügen',
+                    'Add ${_selectedIds.length} person(s)',
+                  ),
           ),
         ),
       ],
