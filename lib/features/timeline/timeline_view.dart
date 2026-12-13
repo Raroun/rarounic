@@ -37,6 +37,7 @@ class TimelineView extends ConsumerStatefulWidget {
     this.onSwitchStream,
     this.isDeckColumn = false,
     this.onRemoveDeckColumn,
+    this.onAddToDeck,
   });
 
   /// Merges freshly fetched top-of-stream [incoming] statuses into [current].
@@ -106,6 +107,7 @@ class TimelineView extends ConsumerStatefulWidget {
   final ValueChanged<TimelineSpec>? onSwitchStream;
   final bool isDeckColumn;
   final VoidCallback? onRemoveDeckColumn;
+  final VoidCallback? onAddToDeck;
 
   @override
   ConsumerState<TimelineView> createState() => _TimelineViewState();
@@ -739,6 +741,33 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       child: Icon(Icons.offline_bolt_outlined, size: 18),
                     ),
                   ),
+                if (!widget.isDeckColumn && widget.onAddToDeck != null) ...[
+                  Builder(
+                    builder: (context) {
+                      final inDeck = ref
+                          .watch(deckColumnsProvider)
+                          .any((c) => c.cacheKey == widget.spec.cacheKey);
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          ),
+                          onPressed: widget.onAddToDeck,
+                          icon: Icon(
+                            inDeck ? Icons.check_rounded : Icons.view_column_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            inDeck ? 'Im Deck' : '+ Multi-Deck',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
                 IconButton(
                   tooltip: 'Aktualisieren',
                   visualDensity: VisualDensity.compact,

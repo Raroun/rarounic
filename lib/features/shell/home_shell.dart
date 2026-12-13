@@ -113,11 +113,38 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   void _openStream(TimelineSpec spec) {
+    // Always leave Deck mode when explicitly opening a single stream (e.g. Circle, Hashtag, Forum).
+    ref.read(deckModeProvider.notifier).set(false);
     setState(() {
       _section = _Section.timeline;
       _activeStream = spec;
     });
     _persistWorkspaceIfChanged();
+  }
+
+  Future<void> _addStreamToDeck(TimelineSpec spec) async {
+    final existing = ref.read(deckColumnsProvider);
+    final alreadyInDeck = existing.any((c) => c.cacheKey == spec.cacheKey);
+    if (!alreadyInDeck) {
+      await ref.read(deckColumnsProvider.notifier).addColumn(spec);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          alreadyInDeck
+              ? '„${spec.title}“ ist bereits im Multi-Deck.'
+              : '„${spec.title}“ zum Multi-Deck hinzugefügt.',
+        ),
+        action: SnackBarAction(
+          label: 'Deck öffnen',
+          onPressed: () {
+            ref.read(deckModeProvider.notifier).set(true);
+            setState(() => _section = _Section.timeline);
+          },
+        ),
+      ),
+    );
   }
 
   void _openHashtag(String tag) {
@@ -661,6 +688,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
           onOpenHashtag: _openHashtag,
           onSwitchStream: _openStream,
+          onAddToDeck: MediaQuery.sizeOf(context).width >= 960
+              ? () => _addStreamToDeck(_activeStream)
+              : null,
         ),
       _Section.notifications => NotificationsView(
           onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
@@ -674,6 +704,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           onOpenCircleStream: (c) => _openStream(
             TimelineSpec(kind: 'list', title: 'Kreis: ${c.name}', param: c.gid.toString()),
           ),
+          onAddCircleToDeck: MediaQuery.sizeOf(context).width >= 960
+              ? (c) => _addStreamToDeck(
+                    TimelineSpec(kind: 'list', title: 'Kreis: ${c.name}', param: c.gid.toString()),
+                  )
+              : null,
           onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
           onOpenHashtag: _openHashtag,
         ),

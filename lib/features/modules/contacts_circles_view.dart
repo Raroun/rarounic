@@ -25,11 +25,13 @@ class ContactsCirclesView extends ConsumerStatefulWidget {
   const ContactsCirclesView({
     super.key,
     required this.onOpenCircleStream,
+    this.onAddCircleToDeck,
     required this.onSelectStatus,
     required this.onOpenHashtag,
   });
 
   final ValueChanged<FriendicaCircle> onOpenCircleStream;
+  final ValueChanged<FriendicaCircle>? onAddCircleToDeck;
   final ValueChanged<FriendicaStatus> onSelectStatus;
   final ValueChanged<String> onOpenHashtag;
 
@@ -1063,6 +1065,9 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     List<FriendicaCircle> allCircles,
   ) {
     final cs = Theme.of(context).colorScheme;
+    final deckCols = ref.watch(deckColumnsProvider);
+    final circleCacheKey = 'list:${circle.gid}';
+    final isInDeck = deckCols.any((col) => col.cacheKey == circleCacheKey);
     final q = _memberSearchCtrl.text.trim().toLowerCase();
 
     final visibleMembers = circle.members.where((m) {
@@ -1149,6 +1154,15 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
                         icon: const Icon(Icons.dynamic_feed_rounded, size: 16),
                         label: const Text('Stream'),
                       ),
+                      if (widget.onAddCircleToDeck != null)
+                        OutlinedButton.icon(
+                          onPressed: () => widget.onAddCircleToDeck!(circle),
+                          icon: Icon(
+                            isInDeck ? Icons.check_rounded : Icons.view_column_outlined,
+                            size: 16,
+                          ),
+                          label: Text(isInDeck ? 'Im Deck' : '+ Multi-Deck'),
+                        ),
                       IconButton.outlined(
                         tooltip: 'Kreis umbenennen',
                         onPressed: _busy ? null : () => _renameCircleDialog(circle),
