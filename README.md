@@ -41,7 +41,6 @@ Auf dem Smartphone ist die Oberfläche bewusst schlank, aufgeräumt und gut mit 
 - **Vollbild-Editoren:** Neue Beiträge und das eigene Profil öffnen als übersichtliche Vollbild-Ansicht, die auch bei geöffneter Bildschirmtastatur genügend Platz zum Schreiben lässt.
 - **Bequeme Mehrfachauswahl ohne Platzverlust:** In der Kreis- und Fotoverwaltung markierst du mehrere Einträge einfach durch Antippen (bei Fotos per langem Druck oder über das Auswahl-Symbol). Die Aktionen erscheinen in einer schmalen Leiste am unteren Rand, sodass die Liste darüber frei scrollbar bleibt.
 - **Menü nach Wunsch sortieren:** Die Reihenfolge von Menügruppen und Einträgen lässt sich direkt im Seitenmenü über Pfeile (`↑`/`↓`) oder Ziehen anpassen.
-- **Unkomplizierte Anmeldung:** Der OAuth2-Login führt Schritt für Schritt durch die Browser-Anmeldung — mit großem Code-Feld und direktem Einfügen-Symbol aus der Zwischenablage.
 - **Kompakte Ansichten:** Einzeilige Tabs, gestapelte Kontaktanfragen und ein ausklappbarer XMPP-Chat sorgen dafür, dass auf kleinen Displays nichts gequetscht wirkt.
 
 ---
