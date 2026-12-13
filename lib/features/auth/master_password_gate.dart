@@ -137,7 +137,7 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
+            constraints: const BoxConstraints(maxWidth: 490),
             child: Card(
               elevation: 4,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -172,18 +172,66 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
                           .headlineSmall
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      isSetup
-                          ? 'Du nutzt Rarounic im Portable-Modus. Ein Master-Kennwort verschlüsselt deine Zugangsdaten und OMEMO-Schlüssel per PBKDF2 + AES-256-GCM – sicher auf dem USB-Stick und nutzbar auf jedem PC.'
-                          : 'Gib dein Master-Kennwort ein, um deine verschlüsselten Zugangsdaten und OMEMO-Schlüssel freizugeben.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: cs.onSurfaceVariant, height: 1.4),
-                    ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 12),
+                    if (isSetup)
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Warum braucht die Portable-Version ein Master-Kennwort?',
+                              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: cs.primary,
+                                  ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Im Portable-Modus speichert Rarounic alle Daten im Ordner „RarounicData“ direkt neben der EXE (z. B. auf einem USB-Stick). '
+                              'Damit niemand bei Verlust oder Weitergabe des Sticks deine Logins auslesen kann – und damit du deine Daten trotzdem nahtlos an verschiedenen PCs nutzen kannst – werden deine Zugangsdaten, XMPP-Passwörter und privaten OMEMO-Schlüssel mit diesem Master-Kennwort (PBKDF2-SHA256 + AES-256-GCM) verschlüsselt.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: cs.onSurfaceVariant, height: 1.45),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.info_outline_rounded, size: 15, color: cs.primary),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Das Kennwort wird niemals gespeichert. Bitte gut merken – ohne das Kennwort lassen sich die verschlüsselten Logins nicht entsperren.',
+                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: cs.onSurface,
+                                          height: 1.35,
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Text(
+                        'Gib dein Master-Kennwort ein, um deine verschlüsselten Zugangsdaten und OMEMO-Schlüssel im Portable-Tresor freizugeben.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant, height: 1.4),
+                      ),
+                    const SizedBox(height: 20),
                     TextField(
                       controller: _passCtrl,
                       autofocus: true,
