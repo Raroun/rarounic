@@ -484,6 +484,125 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     }
   }
 
+  Future<void> _deleteSingleMessage(FriendicaDirectMessage msg) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
+        title: const Text('Private Nachricht löschen?'),
+        content: const ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: Text(
+            'Diese private Nachricht wird dauerhaft aus deinem Friendica-Postfach entfernt.',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Löschen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await client.deleteDirectMessage(msg.id);
+      if (mounted) {
+        setState(() {
+          _messages.removeWhere((m) => m.id == msg.id);
+          _expandedConversationMessages?.removeWhere((m) => m.id == msg.id);
+          if (_expandedConversationMessages != null && _expandedConversationMessages!.isEmpty) {
+            _expandedConversationMessages = null;
+            _selectedGroupKey = null;
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Private Nachricht gelöscht.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Löschen fehlgeschlagen: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteConversation(_DmGroup group, List<FriendicaDirectMessage> msgs) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || msgs.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
+        title: Text(
+          msgs.length == 1
+              ? 'Nachricht löschen?'
+              : 'Gesamte Konversation (${msgs.length} Nachrichten) löschen?',
+        ),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: Text(
+            msgs.length == 1
+                ? 'Die Nachricht in „${group.title}“ wird dauerhaft aus deinem Postfach entfernt.'
+                : 'Alle ${msgs.length} Nachrichten in „${group.title}“ mit ${group.peerName} werden dauerhaft aus deinem Friendica-Postfach entfernt.',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Löschen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _sending = true);
+    int deleted = 0;
+    final deletedIds = <int>{};
+    Object? lastError;
+    try {
+      for (final m in msgs) {
+        try {
+          await client.deleteDirectMessage(m.id);
+          deletedIds.add(m.id);
+          deleted++;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _messages.removeWhere((m) => deletedIds.contains(m.id));
+          _expandedConversationMessages = null;
+          _selectedGroupKey = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              lastError == null
+                  ? '$deleted private Nachricht(en) gelöscht.'
+                  : '$deleted/${msgs.length} gelöscht. Fehler: $lastError',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _sendReply(_DmGroup group, List<FriendicaDirectMessage> msgs) async {
     final text = _replyCtrl.text.trim();
     final client = ref.read(apiClientProvider);
@@ -1124,6 +1243,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                 onPressed: () => _scrollToLatest(animate: true),
                 icon: const Icon(Icons.vertical_align_bottom_rounded, size: 20),
               ),
+              IconButton(
+                tooltip: 'Gesamte Konversation löschen',
+                onPressed: _sending ? null : () => _deleteConversation(group, msgs),
+                icon: Icon(Icons.delete_outline_rounded, size: 20, color: cs.error),
+              ),
             ],
           ),
         ),
@@ -1161,54 +1285,81 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     ),
                   Align(
                     alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                    child: Container(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: isMe
-                            ? cs.primary
-                            : Theme.of(context).cardTheme.color,
-                        borderRadius: BorderRadius.only(
-                          topLeft: const Radius.circular(16),
-                          topRight: const Radius.circular(16),
-                          bottomLeft: Radius.circular(isMe ? 16 : 4),
-                          bottomRight: Radius.circular(isMe ? 4 : 16),
+                    child: GestureDetector(
+                      onLongPress: () => _deleteSingleMessage(m),
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: isMe
+                              ? cs.primary
+                              : Theme.of(context).cardTheme.color,
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(16),
+                            topRight: const Radius.circular(16),
+                            bottomLeft: Radius.circular(isMe ? 16 : 4),
+                            bottomRight: Radius.circular(isMe ? 4 : 16),
+                          ),
+                          border: isMe
+                              ? null
+                              : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
                         ),
-                        border: isMe
-                            ? null
-                            : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_groupMode == _DmGroupMode.contact && m.title.trim().isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text(
-                                m.title,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
-                                  color: isMe ? cs.onPrimary.withValues(alpha: 0.9) : cs.primary,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_groupMode == _DmGroupMode.contact && m.title.trim().isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  m.title,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                    color: isMe ? cs.onPrimary.withValues(alpha: 0.9) : cs.primary,
+                                  ),
                                 ),
                               ),
+                            _buildMessageBody(context, m, isMe: isMe, cs: cs),
+                            const SizedBox(height: 4),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '${m.senderName} • ${DateFormat('HH:mm').format(m.createdAt.toLocal())}',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: isMe
+                                          ? cs.onPrimary.withValues(alpha: 0.75)
+                                          : cs.onSurfaceVariant,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Tooltip(
+                                  message: 'Nachricht löschen',
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: _sending ? null : () => _deleteSingleMessage(m),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 13.5,
+                                        color: isMe
+                                            ? cs.onPrimary.withValues(alpha: 0.72)
+                                            : cs.onSurfaceVariant.withValues(alpha: 0.75),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          _buildMessageBody(context, m, isMe: isMe, cs: cs),
-                          const SizedBox(height: 4),
-                          Align(
-                            alignment: Alignment.bottomRight,
-                            child: Text(
-                              '${m.senderName} • ${DateFormat('HH:mm').format(m.createdAt.toLocal())}',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: isMe
-                                    ? cs.onPrimary.withValues(alpha: 0.75)
-                                    : cs.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

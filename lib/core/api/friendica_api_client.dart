@@ -861,6 +861,13 @@ class FriendicaApiClient {
     await _postJson('/api/friendica/direct_messages_setseen', data: {'id': messageId});
   }
 
+  Future<void> deleteDirectMessage(int messageId) async {
+    await _postJson(
+      '/api/direct_messages/destroy',
+      data: {'id': messageId, 'friendica_verbose': true},
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Events & Calendar
   // ---------------------------------------------------------------------------
