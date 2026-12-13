@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/file_drop_zone.dart';
 import '../composer/bbcode_preview.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 
@@ -294,6 +295,54 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     }
   }
 
+  Future<void> _uploadDroppedImagesInto(
+    List<File> files,
+    TextEditingController ctrl, {
+    void Function(bool uploading)? onUploadingChanged,
+  }) async {
+    if (_uploadingImage || files.isEmpty) return;
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+
+    void setBusy(bool v) {
+      if (mounted) setState(() => _uploadingImage = v);
+      onUploadingChanged?.call(v);
+    }
+
+    setBusy(true);
+    int insertedCount = 0;
+    try {
+      for (final file in files) {
+        final media = await client.uploadMedia(file);
+        if (media.url.isNotEmpty) {
+          final needsNewline =
+              ctrl.text.isNotEmpty && !ctrl.text.endsWith('\n') && !ctrl.text.endsWith(' ');
+          _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}${media.bbcode}\n');
+          insertedCount++;
+        }
+      }
+      if (mounted && insertedCount > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              insertedCount == 1
+                  ? 'Bild per Drag & Drop hochgeladen & eingefügt.'
+                  : '$insertedCount Bilder per Drag & Drop hochgeladen & eingefügt.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Drag & Drop Upload fehlgeschlagen: $e')),
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   void _scrollToLatest({bool animate = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_chatScrollCtrl.hasClients) return;
@@ -503,82 +552,91 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             };
             return AlertDialog(
               title: const Text('Neue private Nachricht'),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (contacts.isNotEmpty)
-                        DropdownButtonFormField<CircleContact>(
-                          initialValue: selected,
-                          isExpanded: true,
+              content: FileDropZone(
+                enabled: !dialogUploading,
+                overlayText: 'Bilder hier ablegen zum Einfügen',
+                onFilesDropped: (files) => _uploadDroppedImagesInto(
+                  files,
+                  bodyCtrl,
+                  onUploadingChanged: (v) => setDialogUploading?.call(v),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (contacts.isNotEmpty)
+                          DropdownButtonFormField<CircleContact>(
+                            initialValue: selected,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Empfänger',
+                              prefixIcon: Icon(Icons.person_outline),
+                            ),
+                            items: contacts
+                                .map(
+                                  (c) => DropdownMenuItem(
+                                    value: c,
+                                    child: Text('${c.name} (@${c.screenName})',
+                                        overflow: TextOverflow.ellipsis),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) => setLocal(() => selected = v),
+                          )
+                        else
+                          const Text('Keine Kontakte in deinen Kreisen gefunden.'),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: titleCtrl,
                           decoration: const InputDecoration(
-                            labelText: 'Empfänger',
-                            prefixIcon: Icon(Icons.person_outline),
+                            labelText: 'Betreff',
+                            prefixIcon: Icon(Icons.subject_rounded),
                           ),
-                          items: contacts
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c,
-                                  child: Text('${c.name} (@${c.screenName})',
-                                      overflow: TextOverflow.ellipsis),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) => setLocal(() => selected = v),
-                        )
-                      else
-                        const Text('Keine Kontakte in deinen Kreisen gefunden.'),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: titleCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Betreff',
-                          prefixIcon: Icon(Icons.subject_rounded),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: bodyCtrl,
-                        focusNode: dialogBodyFocus,
-                        minLines: 4,
-                        maxLines: 8,
-                        decoration: const InputDecoration(
-                          labelText: 'Nachricht (Bilder per Strg+V einfügbar)',
-                          alignLabelWithHint: true,
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: bodyCtrl,
+                          focusNode: dialogBodyFocus,
+                          minLines: 4,
+                          maxLines: 8,
+                          decoration: const InputDecoration(
+                            labelText: 'Nachricht (Bilder per Strg+V oder Drag & Drop)',
+                            alignLabelWithHint: true,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 4,
-                        children: [
-                          TextButton.icon(
-                            onPressed: dialogUploading
-                                ? null
-                                : () => _pickAndInsertImageInto(
-                                      bodyCtrl,
-                                      onUploadingChanged: (v) => setDialogUploading?.call(v),
-                                    ),
-                            icon: const Icon(Icons.image_outlined, size: 17),
-                            label: const Text('Bild anhängen'),
-                          ),
-                          TextButton.icon(
-                            onPressed: dialogUploading
-                                ? null
-                                : () => _pasteImagesFromClipboardInto(
-                                      bodyCtrl,
-                                      showEmptyMessage: true,
-                                      onUploadingChanged: (v) => setDialogUploading?.call(v),
-                                    ),
-                            icon: const Icon(Icons.content_paste_go_rounded, size: 17),
-                            label: const Text('Aus Zwischenablage'),
-                          ),
-                        ],
-                      ),
-                      if (dialogUploading) const LinearProgressIndicator(),
-                    ],
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 4,
+                          children: [
+                            TextButton.icon(
+                              onPressed: dialogUploading
+                                  ? null
+                                  : () => _pickAndInsertImageInto(
+                                        bodyCtrl,
+                                        onUploadingChanged: (v) => setDialogUploading?.call(v),
+                                      ),
+                              icon: const Icon(Icons.image_outlined, size: 17),
+                              label: const Text('Bild anhängen'),
+                            ),
+                            TextButton.icon(
+                              onPressed: dialogUploading
+                                  ? null
+                                  : () => _pasteImagesFromClipboardInto(
+                                        bodyCtrl,
+                                        showEmptyMessage: true,
+                                        onUploadingChanged: (v) => setDialogUploading?.call(v),
+                                      ),
+                              icon: const Icon(Icons.content_paste_go_rounded, size: 17),
+                              label: const Text('Aus Zwischenablage'),
+                            ),
+                          ],
+                        ),
+                        if (dialogUploading) const LinearProgressIndicator(),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1006,8 +1064,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   Widget _buildChatPane(_DmGroup group, List<FriendicaDirectMessage> msgs) {
     final cs = Theme.of(context).colorScheme;
     final myUser = ref.watch(accountsProvider).activeAccount?.username ?? '';
-    return Column(
-      children: [
+    return FileDropZone(
+      enabled: !_uploadingImage && !_sending,
+      overlayText: 'Bilder hier ablegen zum Einfügen in die Antwort',
+      borderRadius: BorderRadius.zero,
+      onFilesDropped: (files) => _uploadDroppedImagesInto(files, _replyCtrl),
+      child: Column(
+        children: [
         // Conversation Header
         Container(
           width: double.infinity,
@@ -1190,7 +1253,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       minLines: 1,
                       maxLines: 5,
                       decoration: const InputDecoration(
-                        hintText: 'Antwort schreiben… (Bilder per Strg+V)',
+                        hintText: 'Antwort schreiben… (Bilder per Strg+V oder Drag & Drop)',
                         contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       ),
                     ),
@@ -1215,6 +1278,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           ),
         ),
       ],
+    ),
     );
   }
 

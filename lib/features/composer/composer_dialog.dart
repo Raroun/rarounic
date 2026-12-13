@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/file_drop_zone.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import 'bbcode_preview.dart';
 
@@ -347,6 +348,68 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     return true;
   }
 
+  /// Handles files dragged & dropped onto the Composer (works for both public & private posts):
+  /// - Images are uploaded to Friendica and inserted as clickable Lightbox BBCode at the cursor.
+  /// - Video/audio files are uploaded and attached to the post.
+  Future<void> _handleDroppedFiles(List<File> files) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || _uploading || files.isEmpty) return;
+
+    setState(() {
+      _uploading = true;
+      _uploadStatusText = files.length == 1
+          ? 'Datei wird per Drag & Drop hochgeladen…'
+          : '${files.length} Dateien werden per Drag & Drop hochgeladen…';
+    });
+
+    int inlineImages = 0;
+    int attachments = 0;
+    try {
+      for (final file in files) {
+        final ext = p.extension(file.path).toLowerCase();
+        final isImage = FileDropZone.imageExtensions.contains(ext);
+        final media = await client.uploadMedia(file);
+        if (isImage && media.url.isNotEmpty) {
+          final needsLeadingSpace = _bodyCtrl.text.isNotEmpty &&
+              !_bodyCtrl.text.endsWith('\n') &&
+              !_bodyCtrl.text.endsWith(' ');
+          _insertTextAtCursor('${needsLeadingSpace ? '\n' : ''}${media.bbcode}\n');
+          inlineImages++;
+        } else if (mounted) {
+          setState(() => _uploadedMedia.add(media));
+          attachments++;
+        }
+      }
+      if (mounted && (inlineImages > 0 || attachments > 0)) {
+        final total = inlineImages + attachments;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              inlineImages > 0 && attachments == 0
+                  ? (inlineImages == 1
+                      ? 'Bild per Drag & Drop hochgeladen und klickbar eingefügt.'
+                      : '$inlineImages Bilder per Drag & Drop hochgeladen und eingefügt.')
+                  : '$total Medium/Medien per Drag & Drop hochgeladen.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Drag & Drop Upload fehlgeschlagen: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _uploading = false;
+          _uploadStatusText = null;
+        });
+      }
+    }
+  }
+
   void _wrapSelection(String prefix, String suffix, {String placeholder = 'Text'}) {
     final text = _bodyCtrl.text;
     final sel = _bodyCtrl.selection;
@@ -566,8 +629,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     final presets = ref.watch(privacyPresetsProvider);
     final maxChars = ref.watch(accountsProvider).activeAccount?.maxCharacters ?? 200000;
 
-    return Column(
-      children: [
+    return FileDropZone(
+      enabled: !_uploading && !_posting,
+      allowedExtensions: FileDropZone.mediaExtensions,
+      overlayText: 'Bilder oder Medien hier ablegen zum Hochladen',
+      onFilesDropped: _handleDroppedFiles,
+      child: Column(
+        children: [
         // Header
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
@@ -989,6 +1057,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           ),
         ),
       ],
+    ),
     );
   }
 
@@ -1055,7 +1124,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         hintText: 'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
         border: const OutlineInputBorder(),
         helperText:
-            '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder direkt per Strg+V einfügen',
+            '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
       ),
     );
 

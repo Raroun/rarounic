@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/file_drop_zone.dart';
 import '../composer/composer_dialog.dart';
 
 enum _PhotoFilter { all, used, unused, restricted }
@@ -494,7 +495,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   // Multi-File Upload with Description & Circle Visibility
   // ---------------------------------------------------------------------------
 
-  Future<void> _uploadPhotos({String? targetAlbum}) async {
+  Future<void> _uploadPhotos({String? targetAlbum, List<File>? preselectedFiles}) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     final album = targetAlbum ?? _selectedAlbum;
@@ -503,11 +504,16 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       return;
     }
 
-    final picked = await FilePicker.pickFiles(
-      type: FileType.image,
-      dialogTitle: 'Fotos für „$album“ auswählen (Mehrfachauswahl möglich)',
-    );
-    final files = picked.where((f) => f.path != null).map((f) => File(f.path!)).toList();
+    final List<File> files;
+    if (preselectedFiles != null) {
+      files = preselectedFiles;
+    } else {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.image,
+        dialogTitle: 'Fotos für „$album“ auswählen (Mehrfachauswahl möglich)',
+      );
+      files = picked.where((f) => f.path != null).map((f) => File(f.path!)).toList();
+    }
     if (files.isEmpty || !mounted) return;
 
     // Show quick upload options dialog (description + optional circle restriction)
@@ -1801,31 +1807,39 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
 
           // Main Split-View: Photo Grid (Left) + Inspector Panel (Right on Desktop)
           Expanded(
-            child: _loadingPhotos
-                ? const Center(child: CircularProgressIndicator())
-                : _photos.isEmpty
-                    ? _buildEmptyAlbumPlaceholder(cs)
-                    : Row(
-                        children: [
-                          Expanded(
-                            child: visible.isEmpty
-                                ? Center(
-                                    child: Text(
-                                      'Keine Fotos entsprechen diesem Filter.',
-                                      style: TextStyle(color: cs.onSurfaceVariant),
-                                    ),
-                                  )
-                                : _buildPhotoGrid(visible, headers, cs, isPhone: isPhone),
-                          ),
-                          if (isWide && !widget.embedded && _selectedPhoto != null) ...[
-                            const VerticalDivider(width: 1),
-                            SizedBox(
-                              width: 376,
-                              child: _buildInspectorPane(context),
+            child: FileDropZone(
+              enabled: _uploadProgress == null && _selectedAlbum != null,
+              borderRadius: BorderRadius.zero,
+              overlayText: _selectedAlbum != null
+                  ? 'Fotos hier ablegen für „$_selectedAlbum“'
+                  : 'Fotos hier ablegen zum Hochladen',
+              onFilesDropped: (files) => _uploadPhotos(preselectedFiles: files),
+              child: _loadingPhotos
+                  ? const Center(child: CircularProgressIndicator())
+                  : _photos.isEmpty
+                      ? _buildEmptyAlbumPlaceholder(cs)
+                      : Row(
+                          children: [
+                            Expanded(
+                              child: visible.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'Keine Fotos entsprechen diesem Filter.',
+                                        style: TextStyle(color: cs.onSurfaceVariant),
+                                      ),
+                                    )
+                                  : _buildPhotoGrid(visible, headers, cs, isPhone: isPhone),
                             ),
+                            if (isWide && !widget.embedded && _selectedPhoto != null) ...[
+                              const VerticalDivider(width: 1),
+                              SizedBox(
+                                width: 376,
+                                child: _buildInspectorPane(context),
+                              ),
+                            ],
                           ],
-                        ],
-                      ),
+                        ),
+            ),
           ),
         ],
       ],
