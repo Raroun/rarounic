@@ -142,11 +142,11 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
 
   Future<void> _load() async {
     final raw = await ref.read(localDatabaseProvider).getPref('theme_mode');
-    if (raw == null) return;
+    if (raw == null || raw.isEmpty) return;
     state = switch (raw) {
       'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.dark,
     };
   }
 
