@@ -99,8 +99,8 @@ class _EventsViewState extends ConsumerState<EventsView> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: const Text('Neues Friendica-Event'),
-          content: SizedBox(
-            width: 460,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -198,75 +198,125 @@ class _EventsViewState extends ConsumerState<EventsView> {
 
     return Column(
       children: [
-        // Modern Elevated Header
+        // Modern Elevated Header (compact single row on phones, full header on desktop)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: isWide ? 18 : 10,
+            vertical: isWide ? 12 : 6,
+          ),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
           ),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: cs.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
+          child: isWide
+              ? Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(Icons.calendar_month_rounded, color: cs.primary, size: 20),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          'Kalender & Events',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ],
                     ),
-                    child: Icon(Icons.calendar_month_rounded, color: cs.primary, size: 20),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Kalender & Events',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                ],
-              ),
-              SegmentedButton<_CalendarMode>(
-                style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                segments: const [
-                  ButtonSegment(
-                    value: _CalendarMode.month,
-                    icon: Icon(Icons.calendar_view_month_rounded, size: 16),
-                    label: Text('Monat'),
-                  ),
-                  ButtonSegment(
-                    value: _CalendarMode.agenda,
-                    icon: Icon(Icons.view_agenda_outlined, size: 16),
-                    label: Text('Liste'),
-                  ),
-                ],
-                selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
-              ),
-              FilterChip(
-                avatar: const Icon(Icons.cake_outlined, size: 15),
-                label: const Text('Geburtstage', style: TextStyle(fontSize: 12)),
-                selected: _showBirthdays,
-                visualDensity: VisualDensity.compact,
-                onSelected: (v) => setState(() => _showBirthdays = v),
-              ),
-              FilledButton.icon(
-                onPressed: () => _createEventDialog(initialDate: _selectedDay),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Event erstellen'),
-              ),
-              IconButton(
-                tooltip: 'Aktualisieren',
-                onPressed: _load,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
-          ),
+                    SegmentedButton<_CalendarMode>(
+                      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                      segments: const [
+                        ButtonSegment(
+                          value: _CalendarMode.month,
+                          icon: Icon(Icons.calendar_view_month_rounded, size: 16),
+                          label: Text('Monat'),
+                        ),
+                        ButtonSegment(
+                          value: _CalendarMode.agenda,
+                          icon: Icon(Icons.view_agenda_outlined, size: 16),
+                          label: Text('Liste'),
+                        ),
+                      ],
+                      selected: {_mode},
+                      onSelectionChanged: (s) => setState(() => _mode = s.first),
+                    ),
+                    FilterChip(
+                      avatar: const Icon(Icons.cake_outlined, size: 15),
+                      label: const Text('Geburtstage', style: TextStyle(fontSize: 12)),
+                      selected: _showBirthdays,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (v) => setState(() => _showBirthdays = v),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _createEventDialog(initialDate: _selectedDay),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Event erstellen'),
+                    ),
+                    IconButton(
+                      tooltip: 'Aktualisieren',
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    SegmentedButton<_CalendarMode>(
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                      segments: const [
+                        ButtonSegment(
+                          value: _CalendarMode.month,
+                          label: Text('Monat', style: TextStyle(fontSize: 12)),
+                        ),
+                        ButtonSegment(
+                          value: _CalendarMode.agenda,
+                          label: Text('Liste', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                      selected: {_mode},
+                      onSelectionChanged: (s) => setState(() => _mode = s.first),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: _showBirthdays ? 'Geburtstage ausblenden' : 'Geburtstage anzeigen',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _showBirthdays = !_showBirthdays),
+                      icon: Icon(
+                        Icons.cake_outlined,
+                        size: 20,
+                        color: _showBirthdays ? cs.primary : cs.onSurfaceVariant,
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      ),
+                      onPressed: () => _createEventDialog(initialDate: _selectedDay),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Event', style: TextStyle(fontSize: 12.5)),
+                    ),
+                    IconButton(
+                      tooltip: 'Aktualisieren',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                    ),
+                  ],
+                ),
         ),
         if (_error != null)
           Padding(

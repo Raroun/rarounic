@@ -78,6 +78,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   // Inspector editing state
   final _descCtrl = TextEditingController();
   bool _savingMeta = false;
+  bool _mobileFiltersExpanded = false;
 
   static const _pageSize = 60;
 
@@ -1105,15 +1106,147 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final headers = _authHeaders();
-    final isWide = MediaQuery.sizeOf(context).width >= 960;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isWide = screenWidth >= 960;
+    final isPhone = screenWidth < 600;
     final visible = _visiblePhotos();
     final usedTotal = _photos.where((p) => _postsUsingPhoto(p).isNotEmpty).length;
     final unusedTotal = _photos.length - usedTotal;
+    final hasActivePhotoFilter = _filter != _PhotoFilter.all ||
+        _searchCtrl.text.trim().isNotEmpty ||
+        _sort != _PhotoSort.newest;
 
     return Column(
       children: [
-        // Studio Header Toolbar
-        if (!widget.embedded)
+        // Studio Header Toolbar: sleek single-row action bar on mobile, full studio header on desktop
+        if (!widget.embedded && !isWide)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.55))),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _selectedAlbum != null
+                        ? '$_selectedAlbum (${_photos.length})'
+                        : '${_albums.length} Alben',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (_selectedAlbum != null)
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    onPressed: _uploadProgress != null ? null : _uploadPhotos,
+                    icon: const Icon(Icons.upload_rounded, size: 16),
+                    label: const Text('Upload', style: TextStyle(fontSize: 12.5)),
+                  ),
+                IconButton(
+                  tooltip: 'Neues Album',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _createEmptyAlbum,
+                  icon: const Icon(Icons.create_new_folder_outlined, size: 20),
+                ),
+                if (_photos.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Filter & Suche',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () =>
+                        setState(() => _mobileFiltersExpanded = !_mobileFiltersExpanded),
+                    icon: Badge(
+                      isLabelVisible: hasActivePhotoFilter,
+                      child: Icon(
+                        _mobileFiltersExpanded
+                            ? Icons.filter_alt_rounded
+                            : Icons.filter_alt_outlined,
+                        size: 20,
+                        color: (_mobileFiltersExpanded || hasActivePhotoFilter)
+                            ? cs.primary
+                            : null,
+                      ),
+                    ),
+                  ),
+                if (_photos.isNotEmpty)
+                  IconButton(
+                    tooltip: _selectionMode ? 'Auswahl beenden' : 'Mehrfachauswahl',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() {
+                      _selectionMode = !_selectionMode;
+                      if (!_selectionMode) _selectedIds.clear();
+                    }),
+                    icon: Icon(
+                      _selectionMode ? Icons.check_box_rounded : Icons.checklist_rounded,
+                      size: 20,
+                      color: _selectionMode ? cs.primary : null,
+                    ),
+                  ),
+                if (_selectedAlbum != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'Album-Optionen',
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.more_vert_rounded, size: 20),
+                    onSelected: (val) {
+                      if (val == 'rename') _renameSelectedAlbum();
+                      if (val == 'delete') _deleteSelectedAlbum();
+                      if (val == 'rescan') _scanPostUsages();
+                      if (val == 'refresh') {
+                        _loadAlbums(selectAlbumName: _selectedAlbum);
+                        _scanPostUsages();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'refresh',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.refresh_rounded, size: 18),
+                          title: Text('Aktualisieren'),
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'rename',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.drive_file_rename_outline_rounded, size: 18),
+                          title: Text('Album umbenennen'),
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'rescan',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.manage_search_rounded, size: 18),
+                          title: Text('Beitrags-Verwendung scannen'),
+                        ),
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.delete_forever_rounded, size: 18, color: cs.error),
+                          title: Text('Album löschen', style: TextStyle(color: cs.error)),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          )
+        else if (!widget.embedded)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
@@ -1330,17 +1463,35 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
           )
         else ...[
-          // Album Strip
+          // Album Strip (compact single-line pills on mobile, rich cards on desktop)
           SizedBox(
-            height: 76,
+            height: isWide ? 76 : 46,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: EdgeInsets.symmetric(
+                horizontal: isWide ? 16 : 10,
+                vertical: isWide ? 10 : 6,
+              ),
               itemCount: _albums.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              separatorBuilder: (_, _) => SizedBox(width: isWide ? 10 : 6),
               itemBuilder: (context, i) {
                 final a = _albums[i];
                 final selected = _selectedAlbum == a.name;
+                if (!isWide) {
+                  return ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: Icon(
+                      a.isLocalDraft ? Icons.folder_open_rounded : Icons.photo_album_rounded,
+                      size: 15,
+                    ),
+                    label: Text(
+                      '${a.name} (${a.count})',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    selected: selected,
+                    onSelected: (_) => _selectAlbum(a.name),
+                  );
+                }
                 return Material(
                   color: selected
                       ? cs.primary.withValues(alpha: 0.16)
@@ -1420,76 +1571,160 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
           ),
 
-          // Filter, Search & Sort Bar
-          if (_photos.isNotEmpty)
+          // Filter, Search & Sort Bar (always visible on desktop; collapsible on mobile so the gallery gets ~85% height!)
+          if (_photos.isNotEmpty && (isWide || _mobileFiltersExpanded))
             Container(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 230,
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        hintText: 'Foto suchen…',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 17),
-                        suffixIcon: _searchCtrl.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.close_rounded, size: 15),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() {});
-                                },
-                              )
-                            : null,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      ),
+              padding: EdgeInsets.fromLTRB(isWide ? 16 : 10, 4, isWide ? 16 : 10, 8),
+              child: isWide
+                  ? Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 230,
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                              hintText: 'Foto suchen…',
+                              prefixIcon: const Icon(Icons.search_rounded, size: 17),
+                              suffixIcon: _searchCtrl.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.close_rounded, size: 15),
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                              isDense: true,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            ),
+                          ),
+                        ),
+                        ChoiceChip(
+                          label: Text('Alle (${_photos.length})'),
+                          selected: _filter == _PhotoFilter.all,
+                          onSelected: (_) => setState(() => _filter = _PhotoFilter.all),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.article_outlined, size: 15),
+                          label: Text('In Beiträgen ($usedTotal)'),
+                          selected: _filter == _PhotoFilter.used,
+                          onSelected: (_) => setState(() => _filter = _PhotoFilter.used),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.cleaning_services_outlined, size: 15),
+                          label: Text('Unverwendet ($unusedTotal)'),
+                          selected: _filter == _PhotoFilter.unused,
+                          onSelected: (_) => setState(() => _filter = _PhotoFilter.unused),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.lock_outline_rounded, size: 15),
+                          label: const Text('Privat/Kreise'),
+                          selected: _filter == _PhotoFilter.restricted,
+                          onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
+                        ),
+                        DropdownButton<_PhotoSort>(
+                          value: _sort,
+                          underline: const SizedBox.shrink(),
+                          borderRadius: BorderRadius.circular(10),
+                          items: const [
+                            DropdownMenuItem(value: _PhotoSort.newest, child: Text('Neueste')),
+                            DropdownMenuItem(value: _PhotoSort.oldest, child: Text('Älteste')),
+                            DropdownMenuItem(value: _PhotoSort.largest, child: Text('Dateigröße')),
+                            DropdownMenuItem(value: _PhotoSort.name, child: Text('Name A–Z')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _sort = v);
+                          },
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _searchCtrl,
+                                onChanged: (_) => setState(() {}),
+                                decoration: InputDecoration(
+                                  hintText: 'Foto suchen…',
+                                  prefixIcon: const Icon(Icons.search_rounded, size: 17),
+                                  suffixIcon: _searchCtrl.text.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(Icons.close_rounded, size: 15),
+                                          onPressed: () {
+                                            _searchCtrl.clear();
+                                            setState(() {});
+                                          },
+                                        )
+                                      : null,
+                                  isDense: true,
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            DropdownButton<_PhotoSort>(
+                              value: _sort,
+                              isDense: true,
+                              underline: const SizedBox.shrink(),
+                              borderRadius: BorderRadius.circular(10),
+                              items: const [
+                                DropdownMenuItem(value: _PhotoSort.newest, child: Text('Neueste')),
+                                DropdownMenuItem(value: _PhotoSort.oldest, child: Text('Älteste')),
+                                DropdownMenuItem(value: _PhotoSort.largest, child: Text('Größe')),
+                                DropdownMenuItem(value: _PhotoSort.name, child: Text('Name')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) setState(() => _sort = v);
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text('Alle (${_photos.length})', style: const TextStyle(fontSize: 12)),
+                                selected: _filter == _PhotoFilter.all,
+                                onSelected: (_) => setState(() => _filter = _PhotoFilter.all),
+                              ),
+                              const SizedBox(width: 6),
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text('In Beiträgen ($usedTotal)', style: const TextStyle(fontSize: 12)),
+                                selected: _filter == _PhotoFilter.used,
+                                onSelected: (_) => setState(() => _filter = _PhotoFilter.used),
+                              ),
+                              const SizedBox(width: 6),
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text('Unverwendet ($unusedTotal)', style: const TextStyle(fontSize: 12)),
+                                selected: _filter == _PhotoFilter.unused,
+                                onSelected: (_) => setState(() => _filter = _PhotoFilter.unused),
+                              ),
+                              const SizedBox(width: 6),
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: const Text('Privat/Kreise', style: TextStyle(fontSize: 12)),
+                                selected: _filter == _PhotoFilter.restricted,
+                                onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  ChoiceChip(
-                    label: Text('Alle (${_photos.length})'),
-                    selected: _filter == _PhotoFilter.all,
-                    onSelected: (_) => setState(() => _filter = _PhotoFilter.all),
-                  ),
-                  ChoiceChip(
-                    avatar: const Icon(Icons.article_outlined, size: 15),
-                    label: Text('In Beiträgen ($usedTotal)'),
-                    selected: _filter == _PhotoFilter.used,
-                    onSelected: (_) => setState(() => _filter = _PhotoFilter.used),
-                  ),
-                  ChoiceChip(
-                    avatar: const Icon(Icons.cleaning_services_outlined, size: 15),
-                    label: Text('Unverwendet ($unusedTotal)'),
-                    selected: _filter == _PhotoFilter.unused,
-                    onSelected: (_) => setState(() => _filter = _PhotoFilter.unused),
-                  ),
-                  ChoiceChip(
-                    avatar: const Icon(Icons.lock_outline_rounded, size: 15),
-                    label: const Text('Privat/Kreise'),
-                    selected: _filter == _PhotoFilter.restricted,
-                    onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
-                  ),
-                  DropdownButton<_PhotoSort>(
-                    value: _sort,
-                    underline: const SizedBox.shrink(),
-                    borderRadius: BorderRadius.circular(10),
-                    items: const [
-                      DropdownMenuItem(value: _PhotoSort.newest, child: Text('Neueste')),
-                      DropdownMenuItem(value: _PhotoSort.oldest, child: Text('Älteste')),
-                      DropdownMenuItem(value: _PhotoSort.largest, child: Text('Dateigröße')),
-                      DropdownMenuItem(value: _PhotoSort.name, child: Text('Name A–Z')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _sort = v);
-                    },
-                  ),
-                ],
-              ),
             ),
 
           const Divider(height: 1),
@@ -1510,7 +1745,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                       style: TextStyle(color: cs.onSurfaceVariant),
                                     ),
                                   )
-                                : _buildPhotoGrid(visible, headers, cs),
+                                : _buildPhotoGrid(visible, headers, cs, isPhone: isPhone),
                           ),
                           if (isWide && !widget.embedded && _selectedPhoto != null) ...[
                             const VerticalDivider(width: 1),
@@ -1562,19 +1797,27 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   Widget _buildPhotoGrid(
     List<FriendicaPhoto> visible,
     Map<String, String>? headers,
-    ColorScheme cs,
-  ) {
+    ColorScheme cs, {
+    bool isPhone = false,
+  }) {
     return Column(
       children: [
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.all(14),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 205,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.92,
-            ),
+            padding: EdgeInsets.all(isPhone ? 6 : 14),
+            gridDelegate: isPhone
+                ? const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    crossAxisSpacing: 4,
+                    mainAxisSpacing: 4,
+                    childAspectRatio: 1.0,
+                  )
+                : const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 205,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: 0.92,
+                  ),
             itemCount: visible.length,
             itemBuilder: (context, i) {
               final photo = visible[i];
@@ -1584,7 +1827,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
 
               return Material(
                 color: Theme.of(context).cardTheme.color,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(isPhone ? 8 : 14),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () {
@@ -1609,7 +1852,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   },
                   child: Container(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(isPhone ? 8 : 14),
                       border: Border.all(
                         color: (isSelected || isBulkChecked)
                             ? cs.primary
@@ -1738,29 +1981,30 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                             ],
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  photo.desc.isNotEmpty ? photo.desc : photo.filename,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
+                        if (!isPhone)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    photo.desc.isNotEmpty ? photo.desc : photo.filename,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              if (photo.effectiveSizeBytes > 0)
-                                Text(
-                                  photo.formattedSize,
-                                  style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
-                                ),
-                            ],
+                                if (photo.effectiveSizeBytes > 0)
+                                  Text(
+                                    photo.formattedSize,
+                                    style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),

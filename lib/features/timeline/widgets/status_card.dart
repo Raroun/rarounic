@@ -72,13 +72,17 @@ class _StatusCardState extends State<StatusCard> {
     final commentedAfterCreated = ext?.commentedAt != null &&
         ext!.commentedAt!.difference(s.createdAt).inMinutes.abs() >= 2;
     final platformColor = RarounicTheme.platformColor(ext?.platform ?? ext?.network);
+    final compact = widget.isCompact || MediaQuery.sizeOf(context).width < 600;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        margin: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 12,
+          vertical: compact ? 4 : 6,
+        ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
           color: widget.isSelected
@@ -114,7 +118,7 @@ class _StatusCardState extends State<StatusCard> {
                       border: Border(left: BorderSide(color: cs.primary, width: 3.5)),
                     )
                   : null,
-              padding: EdgeInsets.all(widget.isCompact ? 12 : 16),
+              padding: EdgeInsets.all(compact ? 12 : 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -152,7 +156,7 @@ class _StatusCardState extends State<StatusCard> {
                           clipBehavior: Clip.none,
                           children: [
                             CircleAvatar(
-                              radius: widget.isCompact ? 18 : 21,
+                              radius: compact ? 18 : 21,
                               backgroundImage: s.account.avatar.isNotEmpty
                                   ? CachedNetworkImageProvider(s.account.avatar)
                                   : null,

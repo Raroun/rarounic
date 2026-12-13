@@ -597,12 +597,19 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
-              TextButton.icon(
-                onPressed: _saveDraft,
-                icon: const Icon(Icons.save_outlined, size: 18),
-                label: const Text('Entwurf'),
-              ),
-              const SizedBox(width: 6),
+              if (MediaQuery.sizeOf(context).width >= 600)
+                TextButton.icon(
+                  onPressed: _saveDraft,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Entwurf'),
+                )
+              else
+                IconButton(
+                  tooltip: 'Als Entwurf speichern',
+                  onPressed: _saveDraft,
+                  icon: const Icon(Icons.save_outlined, size: 20),
+                ),
+              const SizedBox(width: 4),
               FilledButton.icon(
                 onPressed: _posting ? null : _publish,
                 icon: _posting
@@ -615,10 +622,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                         size: 18),
                 label: Text(
                   widget.editStatus != null
-                      ? 'Änderungen speichern'
+                      ? 'Speichern'
                       : _scheduledAt != null
                           ? 'Planen'
-                          : 'Veröffentlichen',
+                          : (MediaQuery.sizeOf(context).width < 420 ? 'Posten' : 'Veröffentlichen'),
                 ),
               ),
               IconButton(
@@ -824,8 +831,11 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 ],
 
                 const SizedBox(height: 14),
-                // Visibility & Friendica 4-Way ACL Selector
-                Row(
+                // Visibility & Friendica 4-Way ACL Selector (Wrap prevents horizontal overflow on phones)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     DropdownButton<String>(
                       value: _visibility,
@@ -839,14 +849,12 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                         if (v != null) setState(() => _visibility = v);
                       },
                     ),
-                    const SizedBox(width: 12),
                     FilterChip(
                       avatar: const Icon(Icons.security_rounded, size: 16),
                       label: const Text('4-Wege-ACL (Kreise/Kontakte)'),
                       selected: _showAcl,
                       onSelected: (v) => setState(() => _showAcl = v),
                     ),
-                    const SizedBox(width: 8),
                     FilterChip(
                       label: const Text('Sensible Medien'),
                       selected: _sensitive,

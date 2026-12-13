@@ -111,8 +111,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('XMPP-Kontakt hinzufügen'),
-        content: SizedBox(
-          width: 380,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -154,8 +154,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('XMPP-Gruppenraum (MUC) beitreten'),
-        content: SizedBox(
-          width: 380,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

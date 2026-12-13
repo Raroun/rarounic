@@ -476,105 +476,135 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final isTagView = widget.spec.kind == 'tag' && (widget.spec.param?.isNotEmpty ?? false);
     final isFollowingTag = isTagView &&
         followedTags.any((t) => t.toLowerCase() == widget.spec.param!.toLowerCase());
+    final isCompactMobile = !widget.isDeckColumn && MediaQuery.sizeOf(context).width < 960;
+    final showTopBar = !isCompactMobile ||
+        isHomeFamily ||
+        supportsSort ||
+        isTagView ||
+        _showingCacheOnly;
 
     return Column(
       children: [
         // Modern Frio-inspired Top Stream Bar with 1-Click Tabs!
-        Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.isDeckColumn ? 12 : 18,
-            vertical: widget.isDeckColumn ? 8 : 11,
-          ),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: cs.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(
-                      isTagView
-                          ? Icons.tag_rounded
-                          : isGroupList
-                              ? Icons.forum_outlined
-                              : Icons.dynamic_feed_rounded,
-                      color: cs.primary,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.spec.title,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (isTagView)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: FilledButton.tonalIcon(
-                        onPressed: () async {
-                          final client = ref.read(apiClientProvider);
-                          if (client == null) return;
-                          if (isFollowingTag) {
-                            await client.unfollowTag(widget.spec.param!);
-                          } else {
-                            await client.followTag(widget.spec.param!);
-                          }
-                          ref.invalidate(followedTagsProvider);
-                        },
-                        icon: Icon(
-                          isFollowingTag ? Icons.check_rounded : Icons.add_rounded,
-                          size: 16,
+        // On mobile phones, the AppBar already renders the stream title, so we
+        // avoid a duplicate header row and reclaim ~52 dp of vertical screen height.
+        if (showTopBar)
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.isDeckColumn
+                  ? 12
+                  : isCompactMobile
+                      ? 10
+                      : 18,
+              vertical: widget.isDeckColumn
+                  ? 8
+                  : isCompactMobile
+                      ? 6
+                      : 11,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!isCompactMobile || isTagView)
+                  Row(
+                    children: [
+                      if (!isCompactMobile) ...[
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(
+                            isTagView
+                                ? Icons.tag_rounded
+                                : isGroupList
+                                    ? Icons.forum_outlined
+                                    : Icons.dynamic_feed_rounded,
+                            color: cs.primary,
+                            size: 18,
+                          ),
                         ),
-                        label: Text(isFollowingTag ? 'Gefolgt' : 'Hashtag folgen'),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            widget.spec.title,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ] else
+                        Expanded(
+                          child: Text(
+                            '#${widget.spec.param}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      if (isTagView)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilledButton.tonalIcon(
+                            onPressed: () async {
+                              final client = ref.read(apiClientProvider);
+                              if (client == null) return;
+                              if (isFollowingTag) {
+                                await client.unfollowTag(widget.spec.param!);
+                              } else {
+                                await client.followTag(widget.spec.param!);
+                              }
+                              ref.invalidate(followedTagsProvider);
+                            },
+                            icon: Icon(
+                              isFollowingTag ? Icons.check_rounded : Icons.add_rounded,
+                              size: 16,
+                            ),
+                            label: Text(isFollowingTag ? 'Gefolgt' : 'Folgen'),
+                          ),
+                        ),
+                      if (_showingCacheOnly)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 6),
+                          child: Tooltip(
+                            message: 'Offline-Cache wird angezeigt',
+                            child: Icon(Icons.offline_bolt_outlined, size: 18),
+                          ),
+                        ),
+                      IconButton(
+                        tooltip: 'Aktualisieren',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _loading ? null : _refreshFromServer,
+                        icon: _loading
+                            ? const SizedBox(
+                                width: 17,
+                                height: 17,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 20),
                       ),
-                    ),
-                  if (_showingCacheOnly)
-                    const Padding(
-                      padding: EdgeInsets.only(right: 6),
-                      child: Tooltip(
-                        message: 'Offline-Cache wird angezeigt',
-                        child: Icon(Icons.offline_bolt_outlined, size: 18),
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: 'Aktualisieren',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _loading ? null : _refreshFromServer,
-                    icon: _loading
-                        ? const SizedBox(
-                            width: 17,
-                            height: 17,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh_rounded, size: 20),
+                      if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
+                        IconButton(
+                          tooltip: 'Spalte entfernen',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onRemoveDeckColumn,
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                    ],
                   ),
-                  if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
-                    IconButton(
-                      tooltip: 'Spalte entfernen',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: widget.onRemoveDeckColumn,
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                    ),
-                ],
-              ),
 
-              // Frio-style 1-Click Stream & Sort Tabs!
-              if (!widget.isDeckColumn && (isHomeFamily || supportsSort)) ...[
-                const SizedBox(height: 8),
+                // Frio-style 1-Click Stream & Sort Tabs!
+                if (!widget.isDeckColumn && (isHomeFamily || supportsSort)) ...[
+                  if (!isCompactMobile || isTagView) const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(

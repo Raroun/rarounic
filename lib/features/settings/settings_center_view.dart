@@ -382,12 +382,13 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
     final cs = Theme.of(context).colorScheme;
     final active = ref.watch(accountsProvider).activeAccount;
     final baseUrl = (active?.instanceUrl ?? '').replaceAll(RegExp(r'/+$'), '');
+    final isDesktop = MediaQuery.sizeOf(context).width >= 960;
 
     return Column(
       children: [
-        // Header + Tabs
+        // Header + Tabs (skip duplicate title row on mobile where AppBar already displays it)
         Container(
-          padding: const EdgeInsets.fromLTRB(20, 14, 16, 0),
+          padding: EdgeInsets.fromLTRB(isDesktop ? 20 : 4, isDesktop ? 14 : 0, isDesktop ? 16 : 4, 0),
           decoration: BoxDecoration(
             color: cs.surfaceContainerLow,
             border: Border(
@@ -397,71 +398,77 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.tune_rounded, color: cs.primary, size: 22),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Einstellungen',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(width: 12),
-                  if (active != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: cs.primaryContainer.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        active.fullHandle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: cs.onPrimaryContainer,
+              if (isDesktop) ...[
+                Row(
+                  children: [
+                    Icon(Icons.tune_rounded, color: cs.primary, size: 22),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Einstellungen',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(width: 12),
+                    if (active != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          active.fullHandle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onPrimaryContainer,
+                          ),
                         ),
                       ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Neu laden',
+                      onPressed: () {
+                        _loadNativeAccountData();
+                        _loadModerationLists();
+                        _loadCacheStats();
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 20),
                     ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Neu laden',
-                    onPressed: () {
-                      _loadNativeAccountData();
-                      _loadModerationLists();
-                      _loadCacheStats();
-                    },
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
+                  ],
+                ),
+                const SizedBox(height: 6),
+              ],
               TabBar(
                 controller: _tabController,
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
                 tabs: [
-                  const Tab(
-                    icon: Icon(Icons.public_rounded, size: 18),
-                    text: 'Friendica-Server & Addons',
+                  Tab(
+                    icon: isDesktop ? const Icon(Icons.public_rounded, size: 18) : null,
+                    text: isDesktop ? 'Friendica-Server & Addons' : 'Server & Addons',
                   ),
                   Tab(
-                    icon: Badge(
-                      isLabelVisible: _followRequests.isNotEmpty,
-                      label: Text('${_followRequests.length}'),
-                      child: const Icon(Icons.shield_outlined, size: 18),
-                    ),
-                    text: 'Konto & Privatsphäre',
+                    icon: isDesktop
+                        ? Badge(
+                            isLabelVisible: _followRequests.isNotEmpty,
+                            label: Text('${_followRequests.length}'),
+                            child: const Icon(Icons.shield_outlined, size: 18),
+                          )
+                        : null,
+                    text: _followRequests.isNotEmpty && !isDesktop
+                        ? 'Privatsphäre (${_followRequests.length})'
+                        : 'Konto & Privatsphäre',
                   ),
                   Tab(
-                    icon: const Icon(Icons.block_rounded, size: 18),
+                    icon: isDesktop ? const Icon(Icons.block_rounded, size: 18) : null,
                     text: 'Blockiert & Stumm (${_blocked.length + _muted.length})',
                   ),
-                  const Tab(
-                    icon: Icon(Icons.palette_outlined, size: 18),
-                    text: 'App, Design & Cache',
+                  Tab(
+                    icon: isDesktop ? const Icon(Icons.palette_outlined, size: 18) : null,
+                    text: 'App & Design',
                   ),
                 ],
               ),

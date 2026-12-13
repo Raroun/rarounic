@@ -318,9 +318,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
-          builder: (ctx) => SizedBox(
-            height: MediaQuery.of(ctx).size.height * 0.85,
-            child: XmppChatPanel(onClose: () => Navigator.of(ctx).pop()),
+          builder: (ctx) => Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+            child: SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * 0.90,
+              child: XmppChatPanel(onClose: () => Navigator.of(ctx).pop()),
+            ),
           ),
         );
       }
@@ -363,6 +366,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           appBar: isDesktop
               ? null
               : AppBar(
+                  toolbarHeight: 52,
+                  titleSpacing: 4,
                   title: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -370,15 +375,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         borderRadius: BorderRadius.circular(7),
                         child: Image.asset(
                           'assets/icon/rarounic_logo.png',
-                          width: 24,
-                          height: 24,
+                          width: 22,
+                          height: 22,
                         ),
                       ),
-                      const SizedBox(width: 9),
+                      const SizedBox(width: 8),
                       Flexible(
                         child: Text(
                           _mobileTitle(),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -404,11 +409,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       icon: const Icon(Icons.search_rounded),
                       onPressed: () => _openCommandPalette(isDesktop, hasSplitPane),
                     ),
-                    IconButton(
-                      tooltip: 'Neuer Beitrag',
-                      icon: const Icon(Icons.edit_note_rounded),
-                      onPressed: _openComposer,
-                    ),
+                    if (_section != _Section.timeline)
+                      IconButton(
+                        tooltip: 'Neuer Beitrag',
+                        icon: const Icon(Icons.edit_note_rounded),
+                        onPressed: _openComposer,
+                      ),
                   ],
                 ),
           drawer: isDesktop
@@ -425,16 +431,17 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     ),
                   ),
                 ),
-          floatingActionButton: isDesktop
-              ? null
-              : FloatingActionButton(
+          floatingActionButton: (!isDesktop && _section == _Section.timeline)
+              ? FloatingActionButton(
                   onPressed: _openComposer,
                   tooltip: 'Neuer Beitrag',
                   child: const Icon(Icons.edit_rounded),
-                ),
+                )
+              : null,
           bottomNavigationBar: isDesktop
               ? null
               : NavigationBar(
+                  height: 64,
                   selectedIndex: _mobileNavIndex(),
                   onDestinationSelected: (idx) {
                     setState(() {
@@ -460,7 +467,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   destinations: [
                     const NavigationDestination(
                       icon: Icon(Icons.dynamic_feed_outlined),
-                      selectedIcon: Icon(Icons.dynamic_feed),
+                      selectedIcon: Icon(Icons.dynamic_feed_rounded),
                       label: 'Stream',
                     ),
                     NavigationDestination(
@@ -469,18 +476,26 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         label: Text('$unreadCount'),
                         child: const Icon(Icons.notifications_outlined),
                       ),
+                      selectedIcon: Badge(
+                        isLabelVisible: unreadCount > 0,
+                        label: Text('$unreadCount'),
+                        child: const Icon(Icons.notifications_rounded),
+                      ),
                       label: 'Hinweise',
                     ),
                     const NavigationDestination(
-                      icon: Icon(Icons.mail_outline),
+                      icon: Icon(Icons.mail_outline_rounded),
+                      selectedIcon: Icon(Icons.mail_rounded),
                       label: 'DMs',
                     ),
                     const NavigationDestination(
                       icon: Icon(Icons.calendar_month_outlined),
+                      selectedIcon: Icon(Icons.calendar_month_rounded),
                       label: 'Events',
                     ),
                     const NavigationDestination(
                       icon: Icon(Icons.photo_library_outlined),
+                      selectedIcon: Icon(Icons.photo_library_rounded),
                       label: 'Fotos',
                     ),
                   ],

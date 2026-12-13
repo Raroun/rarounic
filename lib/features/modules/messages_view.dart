@@ -259,9 +259,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: const Text('Neue private Nachricht'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (contacts.isNotEmpty)
@@ -304,6 +305,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                   ),
                 ),
               ],
+            ),
             ),
           ),
           actions: [
@@ -351,106 +353,176 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
     return Column(
       children: [
-        // Modern Elevated Header
+        // Modern Elevated Header (compact on phones, full header on desktop)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: isWide ? 18 : 10,
+            vertical: isWide ? 12 : 8,
+          ),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
           ),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: cs.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
+          child: isWide
+              ? Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(Icons.forum_rounded, color: cs.primary, size: 20),
+                        ),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Private Nachrichten',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            Text(
+                              '${groups.length} gruppierte ${_groupMode == _DmGroupMode.conversation ? "Konversationen" : "Kontakte"}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    child: Icon(Icons.forum_rounded, color: cs.primary, size: 20),
-                  ),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Private Nachrichten',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                    SegmentedButton<_DmGroupMode>(
+                      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                      segments: const [
+                        ButtonSegment(
+                          value: _DmGroupMode.conversation,
+                          icon: Icon(Icons.topic_outlined, size: 16),
+                          label: Text('Konversationen'),
+                        ),
+                        ButtonSegment(
+                          value: _DmGroupMode.contact,
+                          icon: Icon(Icons.people_outline_rounded, size: 16),
+                          label: Text('Kontakte'),
+                        ),
+                      ],
+                      selected: {_groupMode},
+                      onSelectionChanged: (s) => setState(() {
+                        _groupMode = s.first;
+                        _selectedGroupKey = null;
+                        _expandedConversationMessages = null;
+                      }),
+                    ),
+                    SizedBox(
+                      width: 240,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        decoration: InputDecoration(
+                          hintText: 'Nachrichten durchsuchen…',
+                          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                          suffixIcon: _searchCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 16),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    _load();
+                                  },
+                                )
+                              : null,
+                        ),
+                        onSubmitted: (_) => _search(),
                       ),
-                      Text(
-                        '${groups.length} gruppierte ${_groupMode == _DmGroupMode.conversation ? "Konversationen" : "Kontakte"}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelSmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _newMessageDialog,
+                      icon: const Icon(Icons.add_comment_outlined, size: 17),
+                      label: const Text('Neu'),
+                    ),
+                    IconButton(
+                      tooltip: 'Aktualisieren',
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ],
+                )
+              : Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SegmentedButton<_DmGroupMode>(
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                            segments: const [
+                              ButtonSegment(
+                                value: _DmGroupMode.conversation,
+                                label: Text('Threads', style: TextStyle(fontSize: 12.5)),
+                              ),
+                              ButtonSegment(
+                                value: _DmGroupMode.contact,
+                                label: Text('Kontakte', style: TextStyle(fontSize: 12.5)),
+                              ),
+                            ],
+                            selected: {_groupMode},
+                            onSelectionChanged: (s) => setState(() {
+                              _groupMode = s.first;
+                              _selectedGroupKey = null;
+                              _expandedConversationMessages = null;
+                            }),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          ),
+                          onPressed: _newMessageDialog,
+                          icon: const Icon(Icons.add_comment_outlined, size: 16),
+                          label: const Text('Neu', style: TextStyle(fontSize: 12.5)),
+                        ),
+                        IconButton(
+                          tooltip: 'Aktualisieren',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _load,
+                          icon: const Icon(Icons.refresh_rounded, size: 20),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Nachrichten durchsuchen…',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                        suffixIcon: _searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  _load();
+                                },
+                              )
+                            : null,
                       ),
-                    ],
-                  ),
-                ],
-              ),
-              SegmentedButton<_DmGroupMode>(
-                style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                segments: const [
-                  ButtonSegment(
-                    value: _DmGroupMode.conversation,
-                    icon: Icon(Icons.topic_outlined, size: 16),
-                    label: Text('Konversationen'),
-                  ),
-                  ButtonSegment(
-                    value: _DmGroupMode.contact,
-                    icon: Icon(Icons.people_outline_rounded, size: 16),
-                    label: Text('Kontakte'),
-                  ),
-                ],
-                selected: {_groupMode},
-                onSelectionChanged: (s) => setState(() {
-                  _groupMode = s.first;
-                  _selectedGroupKey = null;
-                  _expandedConversationMessages = null;
-                }),
-              ),
-              SizedBox(
-                width: 240,
-                child: TextField(
-                  controller: _searchCtrl,
-                  decoration: InputDecoration(
-                    hintText: 'Nachrichten durchsuchen…',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 16),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              _load();
-                            },
-                          )
-                        : null,
-                  ),
-                  onSubmitted: (_) => _search(),
+                      onSubmitted: (_) => _search(),
+                    ),
+                  ],
                 ),
-              ),
-              FilledButton.icon(
-                onPressed: _newMessageDialog,
-                icon: const Icon(Icons.add_comment_outlined, size: 17),
-                label: const Text('Neu'),
-              ),
-              IconButton(
-                tooltip: 'Aktualisieren',
-                onPressed: _load,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
-          ),
         ),
         if (_error != null)
           Padding(
@@ -510,9 +582,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                   MaterialPageRoute(
                     builder: (_) => Scaffold(
                       appBar: AppBar(title: Text(g.title)),
-                      body: _buildChatPane(
-                        g,
-                        _expandedConversationMessages ?? g.messages,
+                      body: SafeArea(
+                        child: _buildChatPane(
+                          g,
+                          _expandedConversationMessages ?? g.messages,
+                        ),
                       ),
                     ),
                   ),
