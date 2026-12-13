@@ -753,11 +753,49 @@ class FriendicaApiClient {
   }
 
   Future<void> addAccountsToCircle(String circleId, List<String> accountIds) async {
+    if (accountIds.isEmpty) return;
     await _postJson('/api/v1/lists/$circleId/accounts', data: {'account_ids': accountIds});
   }
 
   Future<void> removeAccountsFromCircle(String circleId, List<String> accountIds) async {
+    if (accountIds.isEmpty) return;
     await _deleteJson('/api/v1/lists/$circleId/accounts', data: {'account_ids': accountIds});
+  }
+
+  /// Fetches all followed accounts for [accountId], paginating via Link headers.
+  Future<List<FriendicaAccount>> getAllFollowing(
+    String accountId, {
+    int maxPages = 15,
+  }) async {
+    if (accountId.isEmpty) return const [];
+    final result = <FriendicaAccount>[];
+    final seen = <String>{};
+    String? maxId;
+    for (int page = 0; page < maxPages; page++) {
+      final resp = await _getRaw(
+        '/api/v1/accounts/$accountId/following',
+        query: {
+          'limit': 80,
+          'max_id': ?maxId,
+        },
+      );
+      final raw = resp.data;
+      if (raw is! List || raw.isEmpty) break;
+      int added = 0;
+      for (final item in raw.whereType<Map<String, dynamic>>()) {
+        final acc = FriendicaAccount.fromJson(item);
+        if (acc.id.isNotEmpty && seen.add(acc.id)) {
+          result.add(acc);
+          added++;
+        }
+      }
+      final paging = LinkHeaderPagination.parse(resp.headers.value('link'));
+      if (paging.nextMaxId == null || paging.nextMaxId == maxId || added == 0) {
+        break;
+      }
+      maxId = paging.nextMaxId;
+    }
+    return result;
   }
 
   // ---------------------------------------------------------------------------
