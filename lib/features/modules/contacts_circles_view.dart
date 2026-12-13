@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/responsive_dialog.dart';
 import '../profile/account_profile_dialog.dart';
 
 /// Native Friendica Circles, Contacts, Directory & Scheduled Posts Manager.
@@ -77,11 +78,16 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
         title: const Text('Neuen Kreis erstellen'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Kreisname', hintText: 'z. B. Familie'),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Kreisname', hintText: 'z. B. Familie'),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
@@ -102,8 +108,17 @@ class _ContactsCirclesViewState extends ConsumerState<ContactsCirclesView>
     final next = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
         title: const Text('Kreis umbenennen'),
-        content: TextField(controller: ctrl, autofocus: true),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Neuer Kreisname'),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
           FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),

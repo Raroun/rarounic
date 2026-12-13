@@ -10,6 +10,7 @@ import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_provider.dart';
+import '../../shared/responsive_dialog.dart';
 import '../profile/account_profile_dialog.dart';
 import 'embedded_settings_webview.dart';
 
@@ -1390,37 +1391,42 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
           title: Text(isActive ? 'Master-Kennwort ändern' : 'Master-Kennwort aktivieren'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (isActive) ...[
+          content: ResponsiveDialogContent(
+            size: DialogSize.compact,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isActive) ...[
+                    TextField(
+                      controller: currentCtrl,
+                      autofocus: true,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Aktuelles Master-Kennwort'),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   TextField(
-                    controller: currentCtrl,
+                    controller: newCtrl,
+                    autofocus: !isActive,
                     obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Aktuelles Master-Kennwort'),
+                    decoration: const InputDecoration(labelText: 'Neues Master-Kennwort (min. 6 Zeichen)'),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: confirmCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Neues Master-Kennwort wiederholen'),
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 10),
+                    Text(err!, style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12)),
+                  ],
                 ],
-                TextField(
-                  controller: newCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Neues Master-Kennwort (min. 6 Zeichen)'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: confirmCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Neues Master-Kennwort wiederholen'),
-                ),
-                if (err != null) ...[
-                  const SizedBox(height: 10),
-                  Text(err!, style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12)),
-                ],
-              ],
+              ),
             ),
           ),
           actions: [

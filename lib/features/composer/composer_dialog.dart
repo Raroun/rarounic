@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
+import '../../shared/responsive_dialog.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import 'bbcode_preview.dart';
 
@@ -472,21 +473,31 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     final ctrl = TextEditingController();
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Alt-Text für $filename'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            hintText: 'Bildbeschreibung für Barrierefreiheit (optional)',
-            border: OutlineInputBorder(),
+      builder: (ctx) {
+        final isDesktop = isDesktopDialogViewport(ctx);
+        return AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
+          title: Text('Alt-Text für $filename'),
+          content: ResponsiveDialogContent(
+            size: DialogSize.compact,
+            child: TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Bildbeschreibung für Barrierefreiheit (optional)',
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+              minLines: isDesktop ? 3 : 2,
+              maxLines: isDesktop ? 6 : 4,
+            ),
           ),
-          maxLines: 2,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Überspringen')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
-        ],
-      ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Überspringen')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Speichern')),
+          ],
+        );
+      },
     );
   }
 
@@ -521,13 +532,19 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
         title: const Text('Datenschutz-Vorlage speichern'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Name der Vorlage',
-            hintText: 'z. B. Familie ohne Onkel Bob',
-            border: OutlineInputBorder(),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Name der Vorlage',
+              hintText: 'z. B. Familie ohne Onkel Bob',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
           ),
         ),
         actions: [

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/responsive_dialog.dart';
 import '../composer/composer_dialog.dart';
 import '../timeline/widgets/status_card.dart';
 
@@ -109,50 +110,57 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
           title: const Text('Neue lokale Filterregel'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Bezeichnung',
-                    hintText: 'z. B. Keine RSS-Feeds / Politik ausblenden',
-                    border: OutlineInputBorder(),
+          content: ResponsiveDialogContent(
+            size: DialogSize.medium,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Bezeichnung',
+                      hintText: 'z. B. Keine RSS-Feeds / Politik ausblenden',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: patternCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Suchwort / Regex',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: patternCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Suchwort / Regex',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: target,
-                  decoration: const InputDecoration(
-                    labelText: 'Anwenden auf',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: target,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Anwenden auf',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'content', child: Text('Beitragstext & Titel')),
+                      DropdownMenuItem(value: 'author', child: Text('Autor / Handle')),
+                      DropdownMenuItem(
+                          value: 'network', child: Text('Netzwerk / Plattform (z. B. RSS, Bluesky)')),
+                    ],
+                    onChanged: (v) => setLocal(() => target = v ?? 'content'),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'content', child: Text('Beitragstext & Titel')),
-                    DropdownMenuItem(value: 'author', child: Text('Autor / Handle')),
-                    DropdownMenuItem(
-                        value: 'network', child: Text('Netzwerk / Plattform (z. B. RSS, Bluesky)')),
-                  ],
-                  onChanged: (v) => setLocal(() => target = v ?? 'content'),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: isRegex,
-                  title: const Text('Als Regulären Ausdruck (Regex) auswerten'),
-                  onChanged: (v) => setLocal(() => isRegex = v ?? false),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: isRegex,
+                    title: const Text('Als Regulären Ausdruck (Regex) auswerten'),
+                    onChanged: (v) => setLocal(() => isRegex = v ?? false),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [

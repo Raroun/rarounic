@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/responsive_dialog.dart';
 import '../composer/composer_dialog.dart';
 import '../profile/account_profile_dialog.dart';
 import 'widgets/status_card.dart';
@@ -483,10 +484,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         ]),
         builder: (ctx, snap) {
           return AlertDialog(
+            insetPadding: responsiveDialogInsetPadding(ctx),
             title: const Text('Reaktionen auf diesen Beitrag'),
-            content: SizedBox(
-              width: 420,
-              height: 360,
+            content: ResponsiveDialogContent(
+              size: DialogSize.medium,
+              desktopHeight: 440,
+              mobileHeight: 340,
               child: !snap.hasData
                   ? const Center(child: CircularProgressIndicator())
                   : DefaultTabController(

@@ -12,6 +12,7 @@ import '../../app/theme.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_omemo.dart';
 import '../../core/xmpp/xmpp_provider.dart';
+import '../../shared/responsive_dialog.dart';
 
 /// Toggleable XMPP Chat Panel that docks beside the Friendica timeline on Desktop
 /// (or opens as a sheet on Mobile). Supports STARTTLS/TLS, SCRAM-SHA-256/1/PLAIN,
@@ -113,11 +114,13 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
         title: const Text('XMPP-Kontakt hinzufügen'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
                 controller: jidCtrl,
@@ -127,7 +130,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   hintText: 'freund@jabber.de',
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: nameCtrl,
                 decoration: const InputDecoration(
@@ -156,11 +159,13 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
         title: const Text('XMPP-Gruppenraum (MUC) beitreten'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
                 controller: roomCtrl,
@@ -170,7 +175,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   hintText: 'friendica@conference.jabber.de',
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: nickCtrl,
                 decoration: const InputDecoration(labelText: 'Nickname im Raum'),
@@ -199,6 +204,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
         builder: (ctx, setDialogState) {
           final cs = Theme.of(ctx).colorScheme;
           return AlertDialog(
+            insetPadding: responsiveDialogInsetPadding(ctx),
             title: Row(
               children: [
                 Icon(Icons.verified_user_rounded, color: cs.primary, size: 22),
@@ -206,9 +212,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 const Expanded(child: Text('OMEMO-Schlüssel & Fingerabdrücke')),
               ],
             ),
-            content: SizedBox(
-              width: 480,
-              height: 380,
+            content: ResponsiveDialogContent(
+              size: DialogSize.large,
+              desktopHeight: 480,
+              mobileHeight: 360,
               child: FutureBuilder<List<OmemoDeviceFingerprint>>(
                 future: ref.read(xmppProvider.notifier).getFingerprintsForChat(activeChatJid),
                 builder: (ctx, snap) {
@@ -340,15 +347,19 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
         builder: (ctx, ref, _) {
           final logs = ref.watch(xmppProvider).diagnosticLogs;
           return AlertDialog(
+            insetPadding: responsiveDialogInsetPadding(ctx),
             title: const Text('XMPP-Diagnose (Bookmarks & PEP)'),
-            content: SizedBox(
-              width: 520,
-              height: 320,
+            content: ResponsiveDialogContent(
+              size: DialogSize.large,
+              desktopHeight: 460,
+              mobileHeight: 320,
               child: logs.isEmpty
                   ? const Center(child: Text('Warte auf Server-Antworten…'))
-                  : SelectableText(
-                      logs.join('\n\n'),
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                  : SingleChildScrollView(
+                      child: SelectableText(
+                        logs.join('\n\n'),
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                      ),
                     ),
             ),
             actions: [

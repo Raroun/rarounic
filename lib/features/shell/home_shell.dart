@@ -13,6 +13,7 @@ import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_provider.dart';
 import '../../shared/platform_logo.dart';
+import '../../shared/responsive_dialog.dart';
 import '../auth/login_screen.dart';
 import '../composer/composer_dialog.dart';
 import '../modules/contacts_circles_view.dart';
@@ -275,10 +276,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final picked = await showDialog<TimelineSpec>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
         title: const Text('Deck-Spalte hinzufügen'),
-        content: SizedBox(
-          width: 380,
-          height: 420,
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          desktopHeight: 460,
+          mobileHeight: 380,
           child: ListView.builder(
             itemCount: choices.length,
             itemBuilder: (_, i) {

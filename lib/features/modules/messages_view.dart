@@ -16,6 +16,7 @@ import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
+import '../../shared/responsive_dialog.dart';
 import '../composer/bbcode_preview.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 
@@ -550,18 +551,20 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             setDialogUploading = (v) {
               if (ctx.mounted) setLocal(() => dialogUploading = v);
             };
+            final isDesktop = isDesktopDialogViewport(ctx);
             return AlertDialog(
+              insetPadding: responsiveDialogInsetPadding(ctx),
               title: const Text('Neue private Nachricht'),
-              content: FileDropZone(
-                enabled: !dialogUploading,
-                overlayText: 'Bilder hier ablegen zum Einfügen',
-                onFilesDropped: (files) => _uploadDroppedImagesInto(
-                  files,
-                  bodyCtrl,
-                  onUploadingChanged: (v) => setDialogUploading?.call(v),
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
+              content: ResponsiveDialogContent(
+                size: DialogSize.large,
+                child: FileDropZone(
+                  enabled: !dialogUploading,
+                  overlayText: 'Bilder hier ablegen zum Einfügen',
+                  onFilesDropped: (files) => _uploadDroppedImagesInto(
+                    files,
+                    bodyCtrl,
+                    onUploadingChanged: (v) => setDialogUploading?.call(v),
+                  ),
                   child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -600,8 +603,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         TextField(
                           controller: bodyCtrl,
                           focusNode: dialogBodyFocus,
-                          minLines: 4,
-                          maxLines: 8,
+                          minLines: isDesktop ? 8 : 4,
+                          maxLines: isDesktop ? 16 : 8,
                           decoration: const InputDecoration(
                             labelText: 'Nachricht (Bilder per Strg+V oder Drag & Drop)',
                             alignLabelWithHint: true,

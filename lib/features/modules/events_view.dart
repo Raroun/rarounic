@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/responsive_dialog.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 
 enum _CalendarMode { month, agenda }
@@ -93,100 +94,232 @@ class _EventsViewState extends ConsumerState<EventsView> {
     final descCtrl = TextEditingController();
     final base = initialDate ?? _selectedDay;
     DateTime start = DateTime(base.year, base.month, base.day, 18, 0);
+    DateTime? end;
     bool publish = true;
+    bool saving = false;
 
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Neues Friendica-Event'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Titel *',
-                      prefixIcon: Icon(Icons.title_rounded),
+    Future<DateTime?> pickDateTime(BuildContext ctx, DateTime initial) async {
+      final d = await showDatePicker(
+        context: ctx,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(2035),
+        initialDate: initial,
+      );
+      if (d == null || !ctx.mounted) return null;
+      final t = await showTimePicker(
+        context: ctx,
+        initialTime: TimeOfDay.fromDateTime(initial),
+      );
+      if (t == null) return null;
+      return DateTime(d.year, d.month, d.day, t.hour, t.minute);
+    }
+
+    bool? created;
+    try {
+      created = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            final isDesktop = isDesktopDialogViewport(ctx);
+            final cs = Theme.of(ctx).colorScheme;
+
+            Widget buildDateTile({
+              required IconData icon,
+              required String label,
+              required String value,
+              required VoidCallback onPick,
+              VoidCallback? onClear,
+            }) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 18, color: cs.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label,
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                          Text(
+                            value,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.event),
-                    title: Text('Start: ${DateFormat('dd.MM.yyyy HH:mm').format(start)}'),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        final d = await showDatePicker(
-                          context: ctx,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2035),
-                          initialDate: start,
-                        );
-                        if (d == null || !ctx.mounted) return;
-                        final t = await showTimePicker(
-                          context: ctx,
-                          initialTime: TimeOfDay.fromDateTime(start),
-                        );
-                        if (t == null) return;
-                        setLocal(() {
-                          start = DateTime(d.year, d.month, d.day, t.hour, t.minute);
-                        });
-                      },
+                    TextButton(
+                      onPressed: saving ? null : onPick,
                       child: const Text('Ändern'),
                     ),
-                  ),
-                  TextField(
-                    controller: placeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Ort (optional)',
-                      prefixIcon: Icon(Icons.place_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Beschreibung (optional)',
-                      alignLabelWithHint: true,
-                    ),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: publish,
-                    title: const Text('Als Beitrag im Stream veröffentlichen'),
-                    onChanged: (v) => setLocal(() => publish = v ?? true),
-                  ),
+                    if (onClear != null)
+                      IconButton(
+                        tooltip: 'Endzeit entfernen',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: saving ? null : onClear,
+                        icon: const Icon(Icons.close_rounded, size: 17),
+                      ),
+                  ],
+                ),
+              );
+            }
+
+            final startTile = buildDateTile(
+              icon: Icons.event_rounded,
+              label: 'Start *',
+              value: DateFormat('dd.MM.yyyy • HH:mm').format(start),
+              onPick: () async {
+                final picked = await pickDateTime(ctx, start);
+                if (picked == null) return;
+                setLocal(() {
+                  start = picked;
+                  if (end != null && end!.isBefore(start)) {
+                    end = start.add(const Duration(hours: 2));
+                  }
+                });
+              },
+            );
+
+            final endTile = buildDateTile(
+              icon: Icons.event_available_rounded,
+              label: 'Ende (optional)',
+              value: end != null
+                  ? DateFormat('dd.MM.yyyy • HH:mm').format(end!)
+                  : 'Kein Ende gesetzt',
+              onPick: () async {
+                final picked = await pickDateTime(
+                  ctx,
+                  end ?? start.add(const Duration(hours: 2)),
+                );
+                if (picked == null) return;
+                setLocal(() => end = picked.isBefore(start) ? start : picked);
+              },
+              onClear: end != null ? () => setLocal(() => end = null) : null,
+            );
+
+            return AlertDialog(
+              insetPadding: responsiveDialogInsetPadding(ctx),
+              title: Row(
+                children: [
+                  Icon(Icons.calendar_month_rounded, color: cs.primary, size: 22),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('Neues Friendica-Event')),
                 ],
               ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                final client = ref.read(apiClientProvider);
-                if (client == null) return;
-                await client.createEvent(
-                  name: nameCtrl.text.trim(),
-                  startTime: start,
-                  place: placeCtrl.text.trim(),
-                  desc: descCtrl.text.trim(),
-                  publish: publish,
-                );
-                if (ctx.mounted) Navigator.pop(ctx, true);
-              },
-              child: const Text('Erstellen'),
-            ),
-          ],
+              content: ResponsiveDialogContent(
+                size: DialogSize.large,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: nameCtrl,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Titel *',
+                          hintText: 'z. B. Community-Treffen, Stammtisch, Release-Party…',
+                          prefixIcon: Icon(Icons.title_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      if (isDesktop)
+                        Row(
+                          children: [
+                            Expanded(child: startTile),
+                            const SizedBox(width: 12),
+                            Expanded(child: endTile),
+                          ],
+                        )
+                      else ...[
+                        startTile,
+                        const SizedBox(height: 8),
+                        endTile,
+                      ],
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: placeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Ort (optional)',
+                          hintText: 'Adresse, Stadt oder Online-Link',
+                          prefixIcon: Icon(Icons.place_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: descCtrl,
+                        minLines: isDesktop ? 7 : 3,
+                        maxLines: isDesktop ? 14 : 6,
+                        decoration: const InputDecoration(
+                          labelText: 'Beschreibung (optional)',
+                          hintText: 'Details, Ablauf, Links oder BBCode-Formatierung…',
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: publish,
+                        title: const Text('Als Beitrag im Stream veröffentlichen'),
+                        onChanged: saving ? null : (v) => setLocal(() => publish = v ?? true),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(ctx, false),
+                  child: const Text('Abbrechen'),
+                ),
+                FilledButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          if (nameCtrl.text.trim().isEmpty) return;
+                          final client = ref.read(apiClientProvider);
+                          if (client == null) return;
+                          setLocal(() => saving = true);
+                          try {
+                            await client.createEvent(
+                              name: nameCtrl.text.trim(),
+                              startTime: start,
+                              endTime: end,
+                              place: placeCtrl.text.trim(),
+                              desc: descCtrl.text.trim(),
+                              publish: publish,
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx, true);
+                          } finally {
+                            if (ctx.mounted) setLocal(() => saving = false);
+                          }
+                        },
+                  icon: const Icon(Icons.check_rounded, size: 18),
+                  label: const Text('Erstellen'),
+                ),
+              ],
+            );
+          },
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+      placeCtrl.dispose();
+      descCtrl.dispose();
+    }
     if (created == true) _load();
   }
 

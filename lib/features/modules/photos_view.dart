@@ -16,6 +16,7 @@ import '../../app/theme.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
+import '../../shared/responsive_dialog.dart';
 import '../composer/composer_dialog.dart';
 
 enum _PhotoFilter { all, used, unused, restricted }
@@ -456,37 +457,41 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
           title: const Text('Neues Fotoalbum anlegen'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Albumname',
-                  hintText: 'z. B. Urlaub 2026, Wallpapers, Blog-Grafiken…',
+          content: ResponsiveDialogContent(
+            size: DialogSize.medium,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Albumname',
+                    hintText: 'z. B. Urlaub 2026, Wallpapers, Blog-Grafiken…',
+                  ),
+                  onSubmitted: (_) => Navigator.pop(ctx, true),
                 ),
-                onSubmitted: (_) => Navigator.pop(ctx, true),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Du kannst das Album leer anlegen und später Fotos hochladen oder aus anderen Alben hierher verschieben.',
-                style: Theme.of(ctx)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 8),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Direkt im Anschluss Fotos auswählen'),
-                value: uploadRightAway,
-                onChanged: (v) => setDialogState(() => uploadRightAway = v ?? false),
-              ),
-            ],
+                const SizedBox(height: 10),
+                Text(
+                  'Du kannst das Album leer anlegen und später Fotos hochladen oder aus anderen Alben hierher verschieben.',
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Direkt im Anschluss Fotos auswählen'),
+                  value: uploadRightAway,
+                  onChanged: (v) => setDialogState(() => uploadRightAway = v ?? false),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
@@ -569,75 +574,81 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     final proceed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(
-            files.length == 1
-                ? '1 Foto nach „$album“ hochladen'
-                : '${files.length} Fotos nach „$album“ hochladen',
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    files.map((f) => p.basename(f.path)).take(5).join(', ') +
-                        (files.length > 5 ? ' (+${files.length - 5} weitere)' : ''),
-                    style: Theme.of(ctx).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Beschreibung / Alt-Text (optional)',
-                      hintText: 'Wird für die hochgeladenen Bilder gesetzt',
-                    ),
-                    maxLines: 2,
-                  ),
-                  if (circles.isNotEmpty) ...[
-                    const SizedBox(height: 14),
+        builder: (ctx, setDialogState) {
+          final isDesktop = isDesktopDialogViewport(ctx);
+          return AlertDialog(
+            insetPadding: responsiveDialogInsetPadding(ctx),
+            title: Text(
+              files.length == 1
+                  ? '1 Foto nach „$album“ hochladen'
+                  : '${files.length} Fotos nach „$album“ hochladen',
+            ),
+            content: ResponsiveDialogContent(
+              size: DialogSize.medium,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      'Sichtbarkeit (leer = öffentlich):',
-                      style: Theme.of(ctx)
-                          .textTheme
-                          .labelMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                      files.map((f) => p.basename(f.path)).take(5).join(', ') +
+                          (files.length > 5 ? ' (+${files.length - 5} weitere)' : ''),
+                      style: Theme.of(ctx).textTheme.bodySmall,
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: circles.map((c) {
-                        final active = selectedGids.contains(c.gid);
-                        return FilterChip(
-                          label: Text(c.name),
-                          selected: active,
-                          onSelected: (v) => setDialogState(() {
-                            if (v) {
-                              selectedGids.add(c.gid);
-                            } else {
-                              selectedGids.remove(c.gid);
-                            }
-                          }),
-                        );
-                      }).toList(),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: descCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Beschreibung / Alt-Text (optional)',
+                        hintText: 'Wird für die hochgeladenen Bilder gesetzt',
+                        alignLabelWithHint: true,
+                      ),
+                      minLines: isDesktop ? 4 : 2,
+                      maxLines: isDesktop ? 8 : 4,
                     ),
+                    if (circles.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        'Sichtbarkeit (leer = öffentlich):',
+                        style: Theme.of(ctx)
+                            .textTheme
+                            .labelMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: circles.map((c) {
+                          final active = selectedGids.contains(c.gid);
+                          return FilterChip(
+                            label: Text('${c.name} (${c.members.length})'),
+                            selected: active,
+                            onSelected: (v) => setDialogState(() {
+                              if (v) {
+                                selectedGids.add(c.gid);
+                              } else {
+                                selectedGids.remove(c.gid);
+                              }
+                            }),
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-            FilledButton.icon(
-              onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.cloud_upload_rounded, size: 17),
-              label: const Text('Hochladen'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.cloud_upload_rounded, size: 17),
+                label: const Text('Hochladen'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -691,12 +702,16 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     final next = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
         title: const Text('Album umbenennen'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Neuer Albumname'),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Neuer Albumname'),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
@@ -848,36 +863,41 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
           title: Text(
             photosToMove.length == 1
                 ? 'Foto in anderes Album verschieben'
                 : '${photosToMove.length} Fotos verschieben',
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (choices.isNotEmpty) ...[
-                const Text('Ziel-Album wählen:'),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: chosen,
-                  items: choices
-                      .map((n) => DropdownMenuItem(value: n, child: Text(n)))
-                      .toList(),
-                  onChanged: (v) => setDialogState(() => chosen = v),
+          content: ResponsiveDialogContent(
+            size: DialogSize.compact,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (choices.isNotEmpty) ...[
+                  const Text('Ziel-Album wählen:'),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: chosen,
+                    isExpanded: true,
+                    items: choices
+                        .map((n) => DropdownMenuItem(value: n, child: Text(n)))
+                        .toList(),
+                    onChanged: (v) => setDialogState(() => chosen = v),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Oder neuen Albumnamen eingeben:'),
+                  const SizedBox(height: 6),
+                ],
+                TextField(
+                  controller: newAlbumCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Neuer Albumname (optional)',
+                  ),
                 ),
-                const SizedBox(height: 12),
-                const Text('Oder neuen Albumnamen eingeben:'),
-                const SizedBox(height: 6),
               ],
-              TextField(
-                controller: newAlbumCtrl,
-                decoration: const InputDecoration(
-                  hintText: 'Neuer Albumname (optional)',
-                ),
-              ),
-            ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
@@ -907,9 +927,10 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
           title: const Text('Sichtbarkeit / Kreise ändern'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
+          content: ResponsiveDialogContent(
+            size: DialogSize.medium,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -930,7 +951,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     children: circles.map((c) {
                       final active = selectedGids.contains(c.gid);
                       return FilterChip(
-                        label: Text(c.name),
+                        label: Text('${c.name} (${c.members.length})'),
                         selected: active,
                         onSelected: (v) => setDialogState(() {
                           if (v) {
