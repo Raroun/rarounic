@@ -1243,6 +1243,54 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   Future<void> _setAsProfileAvatar(FriendicaPhoto photo) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
+        title: const Text('Als Profilbild verwenden?'),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: 160,
+                  child: CachedNetworkImage(
+                    imageUrl: photo.thumbUrl,
+                    httpHeaders: _authHeaders(),
+                    fit: BoxFit.contain,
+                    errorWidget: (_, _, _) =>
+                        const Center(child: Icon(Icons.photo_outlined, size: 36)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '„${photo.filename}“ ersetzt dein aktuelles Profilbild. '
+                'Das neue Bild ist sofort für alle sichtbar, die dein Profil sehen.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.account_circle_outlined, size: 17),
+            label: const Text('Profilbild ändern'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     try {
       final bytes = await client.downloadBytes(photo.fullUrl);
       final tmpDir = await getTemporaryDirectory();
@@ -2500,51 +2548,80 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           const SizedBox(height: 12),
 
           // 1-Click Quick Actions
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              FilledButton.icon(
-                onPressed: () {
-                  final prefill = photo.desc.isNotEmpty
-                      ? '${photo.desc}\n\n${photo.bbcode}'
-                      : photo.bbcode;
-                  showComposerDialog(context, initialText: prefill);
-                },
-                icon: const Icon(Icons.send_rounded, size: 15),
-                label: const Text('Posten'),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: photo.bbcode));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('BBCode [img] kopiert.')),
-                  );
-                },
-                icon: const Icon(Icons.code_rounded, size: 15),
-                label: const Text('BBCode'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: photo.fullUrl));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Bild-URL kopiert.')),
-                  );
-                },
-                icon: const Icon(Icons.link_rounded, size: 15),
-                label: const Text('URL'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _downloadPhoto(photo),
-                icon: const Icon(Icons.download_rounded, size: 15),
-                label: const Text('Speichern'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _setAsProfileAvatar(photo),
-                icon: const Icon(Icons.account_circle_outlined, size: 15),
-                label: const Text('Profilbild'),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 8.0;
+              final cols = constraints.maxWidth >= 460 ? 3 : 2;
+              final btnWidth = (constraints.maxWidth - gap * (cols - 1)) / cols;
+              const btnStyle = ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+              );
+
+              Widget cell(Widget child) => SizedBox(width: btnWidth, height: 40, child: child);
+
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  cell(
+                    FilledButton.icon(
+                      style: btnStyle,
+                      onPressed: () {
+                        final prefill = photo.desc.isNotEmpty
+                            ? '${photo.desc}\n\n${photo.bbcode}'
+                            : photo.bbcode;
+                        showComposerDialog(context, initialText: prefill);
+                      },
+                      icon: const Icon(Icons.send_rounded, size: 15),
+                      label: const Text('Posten', overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  cell(
+                    OutlinedButton.icon(
+                      style: btnStyle,
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: photo.bbcode));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('BBCode [img] kopiert.')),
+                        );
+                      },
+                      icon: const Icon(Icons.code_rounded, size: 15),
+                      label: const Text('BBCode', overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  cell(
+                    OutlinedButton.icon(
+                      style: btnStyle,
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: photo.fullUrl));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Bild-URL kopiert.')),
+                        );
+                      },
+                      icon: const Icon(Icons.link_rounded, size: 15),
+                      label: const Text('URL', overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  cell(
+                    OutlinedButton.icon(
+                      style: btnStyle,
+                      onPressed: () => _downloadPhoto(photo),
+                      icon: const Icon(Icons.download_rounded, size: 15),
+                      label: const Text('Speichern', overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  cell(
+                    OutlinedButton.icon(
+                      style: btnStyle,
+                      onPressed: () => _setAsProfileAvatar(photo),
+                      icon: const Icon(Icons.account_circle_outlined, size: 15),
+                      label: const Text('Profilbild', overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
 
           const SizedBox(height: 16),

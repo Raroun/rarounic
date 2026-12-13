@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
+import '../../shared/responsive_dialog.dart';
 import '../composer/bbcode_preview.dart';
 import '../modules/photos_view.dart';
 import '../timeline/widgets/friendica_html_body.dart';
@@ -92,11 +93,54 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
     if (client == null) return;
     final picked = await FilePicker.pickFiles(type: FileType.image);
     if (picked.isEmpty || picked.first.path == null) return;
+    if (!mounted) return;
+
+    final file = File(picked.first.path!);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
+        title: const Text('Profilbild ändern?'),
+        content: ResponsiveDialogContent(
+          size: DialogSize.compact,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: 180,
+                  child: Image.file(file, fit: BoxFit.contain),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '„${p.basename(file.path)}“ ersetzt dein aktuelles Profilbild. '
+                'Das neue Bild ist sofort für alle sichtbar, die dein Profil sehen.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.account_circle_outlined, size: 17),
+            label: const Text('Profilbild ändern'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
 
     setState(() => _saving = true);
     try {
       final oldUrl = _account?.avatar;
-      final updated = await client.updateProfileImage(File(picked.first.path!));
+      final updated = await client.updateProfileImage(file);
       if (oldUrl != null && oldUrl.isNotEmpty) {
         await CachedNetworkImage.evictFromCache(oldUrl);
       }
