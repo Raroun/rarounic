@@ -1,10 +1,16 @@
 name: Build Rarounic (Windows, macOS, Linux, Android, iOS)
 
+# Run full 5-platform builds only on demand (Actions -> "Run workflow")
+# or when pushing a version tag (e.g. `git tag v1.0.1 && git push --tags`).
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   analyze_and_test:
