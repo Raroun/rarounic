@@ -17,6 +17,7 @@ import 'xmpp_scram.dart';
 /// - Resource Binding, Roster fetch/push, Presence, 1:1 Chat
 /// - XEP-0045 MUC (Groupchat), XEP-0085 Chat States, XEP-0184 Delivery Receipts
 /// - XEP-0199 Ping keepalive, XEP-0280 Message Carbons
+/// - XEP-0308 Last Message Correction, XEP-0313 Message Archive Management (MAM v2)
 class XmppClient {
   XmppClient({
     required this.onStatusChanged,
@@ -28,6 +29,7 @@ class XmppClient {
     required this.onSubscriptionRequest,
     this.onBookmarksReceived,
     this.onBookmarkRetracted,
+    this.onMamFinished,
     this.onDiagnosticLog,
   });
 
@@ -40,6 +42,12 @@ class XmppClient {
   final void Function(String fromBareJid) onSubscriptionRequest;
   final void Function(List<XmppBookmark> bookmarks)? onBookmarksReceived;
   final void Function(String roomBareJid)? onBookmarkRetracted;
+  final void Function(
+    String chatJid, {
+    String? firstId,
+    required bool complete,
+    bool failed,
+  })? onMamFinished;
   final void Function(String line)? onDiagnosticLog;
 
   Socket? _socket;
@@ -53,6 +61,7 @@ class XmppClient {
   int _iqSeq = 1;
   XmppScramAuthenticator? _scram;
   final _framer = XmlStanzaFramer();
+  final Map<String, ({String chatJid, bool isMuc})> _pendingMamQueries = {};
 
   String? get boundJid => _config?.bareJid;
   bool get isConnected => _bound && _socket != null;
@@ -441,6 +450,36 @@ class XmppClient {
       return;
     }
 
+    // XEP-0313 MAM query completion (<fin xmlns="urn:xmpp:mam:2" complete="true|false">)
+    if (_pendingMamQueries.containsKey(id)) {
+      final meta = _pendingMamQueries.remove(id)!;
+      if (type == 'result') {
+        final fin = iq.childElements
+            .where((e) => e.name.local == 'fin' && (e.getAttribute('xmlns')?.startsWith('urn:xmpp:mam:') ?? false))
+            .firstOrNull;
+        final complete = fin?.getAttribute('complete') == 'true' || fin?.getAttribute('complete') == '1';
+        final rsmSet = fin?.childElements
+            .where((e) => e.name.local == 'set' && e.getAttribute('xmlns') == 'http://jabber.org/protocol/rsm')
+            .firstOrNull;
+        final firstId = rsmSet?.childElements
+            .where((e) => e.name.local == 'first')
+            .map((e) => e.innerText.trim())
+            .firstOrNull;
+        onDiagnosticLog?.call(
+          'MAM (${meta.chatJid}): fertig (complete=$complete, first=${firstId ?? "-"})',
+        );
+        onMamFinished?.call(
+          meta.chatJid,
+          firstId: (firstId != null && firstId.isNotEmpty) ? firstId : null,
+          complete: complete,
+        );
+      } else {
+        onDiagnosticLog?.call('MAM Fehler (${meta.chatJid}): ${iq.toXmlString()}');
+        onMamFinished?.call(meta.chatJid, complete: true, failed: true);
+      }
+      return;
+    }
+
     // Roster result or push
     final query = iq.childElements.where(
       (e) => e.name.local == 'query' && e.getAttribute('xmlns') == 'jabber:iq:roster',
@@ -532,6 +571,44 @@ class XmppClient {
       return;
     }
 
+    // Handle XEP-0313 Message Archive Management (<result xmlns="urn:xmpp:mam:2"><forwarded><delay/><message/></forwarded></result>)
+    final mamResult = msg.childElements
+        .where(
+          (e) =>
+              e.name.local == 'result' &&
+              (e.getAttribute('xmlns')?.startsWith('urn:xmpp:mam:') ?? false),
+        )
+        .firstOrNull;
+    if (mamResult != null) {
+      final queryId = mamResult.getAttribute('queryid') ?? '';
+      final mamId = mamResult.getAttribute('id') ?? '';
+      final queryMeta = _pendingMamQueries[queryId];
+      final forwarded = mamResult.childElements
+          .where((e) => e.name.local == 'forwarded')
+          .firstOrNull;
+      if (forwarded != null) {
+        DateTime? archiveTs;
+        final delayEl = forwarded.childElements.where((e) => e.name.local == 'delay').firstOrNull;
+        final stamp = delayEl?.getAttribute('stamp');
+        if (stamp != null) {
+          archiveTs = DateTime.tryParse(stamp)?.toLocal();
+        }
+        final innerMsg =
+            forwarded.childElements.where((e) => e.name.local == 'message').firstOrNull;
+        if (innerMsg != null) {
+          _processMessageElement(
+            innerMsg,
+            isArchive: true,
+            overrideTimestamp: archiveTs,
+            fallbackId: mamId.isNotEmpty ? 'mam_$mamId' : null,
+            archiveChatJid: queryMeta?.chatJid,
+            archiveIsMuc: queryMeta?.isMuc,
+          );
+        }
+      }
+      return;
+    }
+
     // Handle XEP-0280 Message Carbons (<sent>/<received><forwarded><message>)
     final carbonWrapper = msg.childElements.where(
       (e) =>
@@ -553,56 +630,73 @@ class XmppClient {
     _processMessageElement(msg);
   }
 
-  void _processMessageElement(XmlElement msg, {bool forceOutgoing = false}) {
+  /// Parses an XMPP `<message>` stanza (live, carbon, or XEP-0313 MAM forwarded)
+  /// into an [XmppChatMessage], including XEP-0308 `<replace>` correction metadata.
+  static XmppChatMessage? parseChatMessageElement(
+    XmlElement msg, {
+    required String ownBareJid,
+    bool forceOutgoing = false,
+    bool isArchive = false,
+    DateTime? overrideTimestamp,
+    String? fallbackId,
+    String? archiveChatJid,
+    bool? archiveIsMuc,
+  }) {
     final from = msg.getAttribute('from') ?? '';
     final to = msg.getAttribute('to') ?? '';
-    final type = msg.getAttribute('type') ?? 'chat';
-    final msgId = msg.getAttribute('id') ?? 'xmpp_${DateTime.now().microsecondsSinceEpoch}';
+    final type = msg.getAttribute('type') ?? (archiveIsMuc == true ? 'groupchat' : 'chat');
 
-    final fromBare = _bareJid(from);
-    final toBare = _bareJid(to);
-
-    // XEP-0184 Delivery Receipt
-    final receivedReceipt = msg.childElements
-        .where((e) => e.name.local == 'received' && e.getAttribute('xmlns') == 'urn:xmpp:receipts')
-        .firstOrNull;
-    if (receivedReceipt != null) {
-      final ackId = receivedReceipt.getAttribute('id');
-      if (ackId != null && ackId.isNotEmpty) {
-        onReceiptReceived(ackId);
-      }
+    // Prefer stanza `id`, then XEP-0359 `<origin-id>` / `<stanza-id>`, then MAM fallbackId.
+    String msgId = (msg.getAttribute('id') ?? '').trim();
+    if (msgId.isEmpty) {
+      final originId = msg.childElements
+          .where((e) => e.name.local == 'origin-id' && e.getAttribute('xmlns') == 'urn:xmpp:sid:0')
+          .map((e) => e.getAttribute('id') ?? '')
+          .firstOrNull;
+      if (originId != null && originId.isNotEmpty) msgId = originId;
     }
-
-    // XEP-0085 Chat State Notifications (composing / active / paused)
-    if (fromBare.isNotEmpty && type != 'groupchat') {
-      final states = msg.childElements
-          .where((e) => e.getAttribute('xmlns') == 'http://jabber.org/protocol/chatstates')
-          .map((e) => e.name.local)
-          .toList();
-      if (states.contains('composing')) {
-        onChatStateReceived(fromBare, true);
-      } else if (states.any((s) => s == 'active' || s == 'paused' || s == 'inactive' || s == 'gone')) {
-        onChatStateReceived(fromBare, false);
-      }
+    if (msgId.isEmpty) {
+      final stanzaId = msg.childElements
+          .where((e) => e.name.local == 'stanza-id' && e.getAttribute('xmlns') == 'urn:xmpp:sid:0')
+          .map((e) => e.getAttribute('id') ?? '')
+          .firstOrNull;
+      if (stanzaId != null && stanzaId.isNotEmpty) msgId = stanzaId;
+    }
+    if (msgId.isEmpty) {
+      msgId = fallbackId ?? 'xmpp_${DateTime.now().microsecondsSinceEpoch}';
     }
 
     final body = msg.childElements
         .where((e) => e.name.local == 'body')
         .map((e) => e.innerText)
         .firstOrNull;
-    if (body == null || body.isEmpty) return;
+    if (body == null || body.isEmpty) return null;
 
-    // Optional XEP-0203 Delayed Delivery timestamp
-    DateTime timestamp = DateTime.now();
-    final delay = msg.childElements.where((e) => e.name.local == 'delay').firstOrNull;
-    final stamp = delay?.getAttribute('stamp');
-    if (stamp != null) {
-      timestamp = DateTime.tryParse(stamp)?.toLocal() ?? timestamp;
+    // XEP-0308 Last Message Correction (<replace xmlns="urn:xmpp:message-correct:0" id="..."/>)
+    final replaceEl = msg.childElements
+        .where(
+          (e) =>
+              e.name.local == 'replace' &&
+              e.getAttribute('xmlns') == 'urn:xmpp:message-correct:0',
+        )
+        .firstOrNull;
+    final replacesId = replaceEl?.getAttribute('id')?.trim();
+
+    DateTime timestamp = overrideTimestamp ?? DateTime.now();
+    if (overrideTimestamp == null) {
+      final delay = msg.childElements.where((e) => e.name.local == 'delay').firstOrNull;
+      final stamp = delay?.getAttribute('stamp');
+      if (stamp != null) {
+        timestamp = DateTime.tryParse(stamp)?.toLocal() ?? timestamp;
+      }
     }
 
-    final isGroupchat = type == 'groupchat';
-    final isOutgoing = forceOutgoing || (!isGroupchat && fromBare == _config?.bareJid);
-    final chatJid = isGroupchat ? fromBare : (isOutgoing ? toBare : fromBare);
+    final fromBare = _bareJid(from);
+    final toBare = _bareJid(to);
+    final isGroupchat = archiveIsMuc ?? (type == 'groupchat');
+    final isOutgoing = forceOutgoing || (!isGroupchat && ownBareJid.isNotEmpty && fromBare == ownBareJid);
+    final chatJid = archiveChatJid ?? (isGroupchat ? fromBare : (isOutgoing ? toBare : fromBare));
+    if (chatJid.isEmpty) return null;
 
     String senderName;
     if (isGroupchat) {
@@ -613,33 +707,143 @@ class XmppClient {
       senderName = at > 0 ? fromBare.substring(0, at) : fromBare;
     }
 
-    if (fromBare.isNotEmpty && !isGroupchat) {
-      onChatStateReceived(fromBare, false);
+    return XmppChatMessage(
+      id: msgId,
+      chatJid: chatJid,
+      senderJid: from,
+      senderName: senderName,
+      body: body,
+      timestamp: timestamp,
+      isOutgoing: isOutgoing,
+      isGroupchat: isGroupchat,
+      isArchive: isArchive,
+      replacesId: (replacesId != null && replacesId.isNotEmpty) ? replacesId : null,
+    );
+  }
+
+  void _processMessageElement(
+    XmlElement msg, {
+    bool forceOutgoing = false,
+    bool isArchive = false,
+    DateTime? overrideTimestamp,
+    String? fallbackId,
+    String? archiveChatJid,
+    bool? archiveIsMuc,
+  }) {
+    final from = msg.getAttribute('from') ?? '';
+    final type = msg.getAttribute('type') ?? 'chat';
+    final fromBare = _bareJid(from);
+
+    if (!isArchive) {
+      // XEP-0184 Delivery Receipt
+      final receivedReceipt = msg.childElements
+          .where((e) => e.name.local == 'received' && e.getAttribute('xmlns') == 'urn:xmpp:receipts')
+          .firstOrNull;
+      if (receivedReceipt != null) {
+        final ackId = receivedReceipt.getAttribute('id');
+        if (ackId != null && ackId.isNotEmpty) {
+          onReceiptReceived(ackId);
+        }
+      }
+
+      // XEP-0085 Chat State Notifications (composing / active / paused)
+      if (fromBare.isNotEmpty && type != 'groupchat') {
+        final states = msg.childElements
+            .where((e) => e.getAttribute('xmlns') == 'http://jabber.org/protocol/chatstates')
+            .map((e) => e.name.local)
+            .toList();
+        if (states.contains('composing')) {
+          onChatStateReceived(fromBare, true);
+        } else if (states.any((s) => s == 'active' || s == 'paused' || s == 'inactive' || s == 'gone')) {
+          onChatStateReceived(fromBare, false);
+        }
+      }
     }
 
-    // Send XEP-0184 receipt if requested
-    final wantsReceipt = msg.childElements.any(
-      (e) => e.name.local == 'request' && e.getAttribute('xmlns') == 'urn:xmpp:receipts',
+    final parsed = parseChatMessageElement(
+      msg,
+      ownBareJid: _config?.bareJid ?? '',
+      forceOutgoing: forceOutgoing,
+      isArchive: isArchive,
+      overrideTimestamp: overrideTimestamp,
+      fallbackId: fallbackId,
+      archiveChatJid: archiveChatJid,
+      archiveIsMuc: archiveIsMuc,
     );
-    if (wantsReceipt && !isOutgoing && from.isNotEmpty) {
+    if (parsed == null) return;
+
+    if (!isArchive) {
+      if (fromBare.isNotEmpty && !parsed.isGroupchat) {
+        onChatStateReceived(fromBare, false);
+      }
+
+      // Send XEP-0184 receipt if requested (never for archive replay!)
+      final wantsReceipt = msg.childElements.any(
+        (e) => e.name.local == 'request' && e.getAttribute('xmlns') == 'urn:xmpp:receipts',
+      );
+      if (wantsReceipt && !parsed.isOutgoing && from.isNotEmpty) {
+        _sendRaw(
+          '<message to="${_xmlEscape(from)}" id="rcpt_${_iqSeq++}">'
+          '<received xmlns="urn:xmpp:receipts" id="${_xmlEscape(parsed.id)}"/>'
+          '</message>',
+        );
+      }
+    }
+
+    onMessageReceived(parsed);
+  }
+
+  /// Requests archived chat history from the XMPP server via **XEP-0313 (MAM v2)**.
+  /// - For 1:1 chats: queries the user's own server archive filtered by `with = chatJid`.
+  /// - For MUC rooms: queries the room directly (`to = chatJid`).
+  /// Pass [beforeId] (RSM `<first>` cursor from previous `<fin>`) to page backwards
+  /// into older history; omit [beforeId] to fetch the latest [max] messages.
+  void requestMamHistory({
+    required String chatJid,
+    required bool isMuc,
+    String? beforeId,
+    int max = 50,
+  }) {
+    if (!isConnected) return;
+    final clean = chatJid.trim().toLowerCase();
+    if (clean.isEmpty) return;
+
+    final qid = 'mam_${_iqSeq++}';
+    _pendingMamQueries[qid] = (chatJid: clean, isMuc: isMuc);
+
+    final beforeTag = (beforeId != null && beforeId.isNotEmpty)
+        ? '<before>${_xmlEscape(beforeId)}</before>'
+        : '<before/>';
+
+    if (isMuc) {
       _sendRaw(
-        '<message to="${_xmlEscape(from)}" id="rcpt_${_iqSeq++}">'
-        '<received xmlns="urn:xmpp:receipts" id="${_xmlEscape(msgId)}"/>'
-        '</message>',
+        '<iq type="set" to="${_xmlEscape(clean)}" id="$qid">'
+        '<query xmlns="urn:xmpp:mam:2" queryid="$qid">'
+        '<set xmlns="http://jabber.org/protocol/rsm">'
+        '<max>$max</max>'
+        '$beforeTag'
+        '</set>'
+        '</query>'
+        '</iq>',
+      );
+    } else {
+      _sendRaw(
+        '<iq type="set" id="$qid">'
+        '<query xmlns="urn:xmpp:mam:2" queryid="$qid">'
+        '<x xmlns="jabber:x:data" type="submit">'
+        '<field var="FORM_TYPE" type="hidden"><value>urn:xmpp:mam:2</value></field>'
+        '<field var="with"><value>${_xmlEscape(clean)}</value></field>'
+        '</x>'
+        '<set xmlns="http://jabber.org/protocol/rsm">'
+        '<max>$max</max>'
+        '$beforeTag'
+        '</set>'
+        '</query>'
+        '</iq>',
       );
     }
-
-    onMessageReceived(
-      XmppChatMessage(
-        id: msgId,
-        chatJid: chatJid,
-        senderJid: from,
-        senderName: senderName,
-        body: body,
-        timestamp: timestamp,
-        isOutgoing: isOutgoing,
-        isGroupchat: isGroupchat,
-      ),
+    onDiagnosticLog?.call(
+      'MAM Anfrage ($qid) -> $clean (${isMuc ? "MUC" : "1:1"}, before=${beforeId ?? "neueste"})',
     );
   }
 

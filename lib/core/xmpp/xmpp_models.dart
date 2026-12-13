@@ -161,6 +161,9 @@ class XmppChatMessage {
     required this.isOutgoing,
     this.isGroupchat = false,
     this.delivered = false,
+    this.isArchive = false,
+    this.replacesId,
+    this.edited = false,
   });
 
   final String id;
@@ -172,17 +175,31 @@ class XmppChatMessage {
   final bool isOutgoing;
   final bool isGroupchat;
   final bool delivered;
+  final bool isArchive;
+  final String? replacesId;
+  final bool edited;
 
-  XmppChatMessage copyWith({bool? delivered, bool? isOutgoing}) => XmppChatMessage(
+  XmppChatMessage copyWith({
+    String? body,
+    bool? delivered,
+    bool? isOutgoing,
+    bool? isArchive,
+    String? replacesId,
+    bool? edited,
+  }) =>
+      XmppChatMessage(
         id: id,
         chatJid: chatJid,
         senderJid: senderJid,
         senderName: senderName,
-        body: body,
+        body: body ?? this.body,
         timestamp: timestamp,
         isOutgoing: isOutgoing ?? this.isOutgoing,
         isGroupchat: isGroupchat,
         delivered: delivered ?? this.delivered,
+        isArchive: isArchive ?? this.isArchive,
+        replacesId: replacesId ?? this.replacesId,
+        edited: edited ?? this.edited,
       );
 
   Map<String, Object?> toDbMap(String accountJid) => {

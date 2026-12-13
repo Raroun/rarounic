@@ -21,6 +21,10 @@ class XmppState {
     this.activeChatJid,
     this.isPanelOpen = false,
     this.diagnosticLogs = const [],
+    this.loadingMamChats = const {},
+    this.mamFirstIdByChat = const {},
+    this.mamCompleteChats = const {},
+    this.mamSyncedChats = const {},
   });
 
   final XmppConnectionStatus status;
@@ -33,6 +37,10 @@ class XmppState {
   final String? activeChatJid;
   final bool isPanelOpen;
   final List<String> diagnosticLogs;
+  final Set<String> loadingMamChats;
+  final Map<String, String?> mamFirstIdByChat;
+  final Set<String> mamCompleteChats;
+  final Set<String> mamSyncedChats;
 
   int get totalUnread =>
       contacts.values.fold<int>(0, (sum, c) => sum + c.unreadCount) + pendingSubscriptions.length;
@@ -68,6 +76,10 @@ class XmppState {
     bool clearActiveChat = false,
     bool? isPanelOpen,
     List<String>? diagnosticLogs,
+    Set<String>? loadingMamChats,
+    Map<String, String?>? mamFirstIdByChat,
+    Set<String>? mamCompleteChats,
+    Set<String>? mamSyncedChats,
   }) =>
       XmppState(
         status: status ?? this.status,
@@ -80,6 +92,10 @@ class XmppState {
         activeChatJid: clearActiveChat ? null : (activeChatJid ?? this.activeChatJid),
         isPanelOpen: isPanelOpen ?? this.isPanelOpen,
         diagnosticLogs: diagnosticLogs ?? this.diagnosticLogs,
+        loadingMamChats: loadingMamChats ?? this.loadingMamChats,
+        mamFirstIdByChat: mamFirstIdByChat ?? this.mamFirstIdByChat,
+        mamCompleteChats: mamCompleteChats ?? this.mamCompleteChats,
+        mamSyncedChats: mamSyncedChats ?? this.mamSyncedChats,
       );
 }
 
@@ -178,6 +194,7 @@ class XmppNotifier extends Notifier<XmppState> {
       onSubscriptionRequest: _onSubscriptionRequest,
       onBookmarksReceived: _onBookmarksReceived,
       onBookmarkRetracted: _onBookmarkRetracted,
+      onMamFinished: _onMamFinished,
       onDiagnosticLog: _onDiagnosticLog,
     );
 
@@ -238,6 +255,59 @@ class XmppNotifier extends Notifier<XmppState> {
       map[clean] = history;
       state = state.copyWith(messagesByChat: map);
     }
+
+    // Auto-sync recent XEP-0313 MAM server history the first time a chat is opened
+    if (_client?.isConnected == true && !state.mamSyncedChats.contains(clean)) {
+      loadOlderHistory(clean);
+    }
+  }
+
+  /// Fetches archived messages for [bareJid] via XEP-0313 MAM v2.
+  /// The first call loads the latest 50 archived messages; subsequent calls page
+  /// backwards using the RSM `<first>` cursor from the previous `<fin>` response.
+  void loadOlderHistory(String bareJid, {int max = 50}) {
+    final clean = bareJid.trim().toLowerCase();
+    if (clean.isEmpty || _client == null || !_client!.isConnected) return;
+    if (state.loadingMamChats.contains(clean) || state.mamCompleteChats.contains(clean)) return;
+
+    final contact = state.contacts[clean];
+    final isMuc = contact?.isMuc ?? clean.contains('@conference.');
+    final beforeId = state.mamFirstIdByChat[clean];
+
+    state = state.copyWith(
+      loadingMamChats: {...state.loadingMamChats, clean},
+    );
+    _client!.requestMamHistory(
+      chatJid: clean,
+      isMuc: isMuc,
+      beforeId: beforeId,
+      max: max,
+    );
+  }
+
+  void _onMamFinished(
+    String chatJid, {
+    String? firstId,
+    required bool complete,
+    bool failed = false,
+  }) {
+    final clean = chatJid.toLowerCase();
+    final loading = Set<String>.from(state.loadingMamChats)..remove(clean);
+    final synced = {...state.mamSyncedChats, clean};
+    final completeSet = Set<String>.from(state.mamCompleteChats);
+    if (complete || failed || firstId == null || firstId.isEmpty) {
+      completeSet.add(clean);
+    }
+    final cursors = Map<String, String?>.from(state.mamFirstIdByChat);
+    if (firstId != null && firstId.isNotEmpty) {
+      cursors[clean] = firstId;
+    }
+    state = state.copyWith(
+      loadingMamChats: loading,
+      mamSyncedChats: synced,
+      mamCompleteChats: completeSet,
+      mamFirstIdByChat: cursors,
+    );
   }
 
   Future<void> sendMessage(String toBareJid, String body) async {
@@ -403,6 +473,11 @@ class XmppNotifier extends Notifier<XmppState> {
       error: error,
       clearError: error == null,
     );
+    if (status == XmppConnectionStatus.connected &&
+        state.activeChatJid != null &&
+        !state.mamSyncedChats.contains(state.activeChatJid)) {
+      loadOlderHistory(state.activeChatJid!);
+    }
   }
 
   void _onRosterUpdated(List<XmppContact> incoming, {bool isPush = false}) {
@@ -499,13 +574,49 @@ class XmppNotifier extends Notifier<XmppState> {
   Future<void> _appendMessage(XmppChatMessage msg) async {
     final chatJid = msg.chatJid.toLowerCase();
     final accJid = state.config?.bareJid;
-    if (accJid != null) {
-      await ref.read(localDatabaseProvider).saveXmppMessage(accJid, msg);
-    }
-
     final map = Map<String, List<XmppChatMessage>>.from(state.messagesByChat);
     final list = List<XmppChatMessage>.from(map[chatJid] ?? const []);
-    if (!list.any((m) => m.id == msg.id)) {
+
+    // XEP-0308 Last Message Correction: replace original message in-place when sender matches
+    if (msg.replacesId != null && msg.replacesId!.isNotEmpty) {
+      final origIdx = list.indexWhere(
+        (m) =>
+            m.id == msg.replacesId &&
+            (m.senderName.toLowerCase() == msg.senderName.toLowerCase() ||
+                m.senderJid.toLowerCase() == msg.senderJid.toLowerCase()),
+      );
+      if (origIdx >= 0) {
+        final corrected = list[origIdx].copyWith(body: msg.body, edited: true);
+        list[origIdx] = corrected;
+        map[chatJid] = list;
+        if (accJid != null) {
+          await ref.read(localDatabaseProvider).saveXmppMessage(accJid, corrected);
+        }
+        final updatedContacts = Map<String, XmppContact>.from(state.contacts);
+        final prev = updatedContacts[chatJid];
+        if (prev != null && origIdx == list.length - 1) {
+          updatedContacts[chatJid] = prev.copyWith(lastMessage: corrected.body);
+        }
+        state = state.copyWith(messagesByChat: map, contacts: updatedContacts);
+        return;
+      }
+    }
+
+    // Deduplicate by exact stanza ID or near-identical MUC/MAM replay
+    final isDuplicate = list.any((m) {
+      if (m.id == msg.id) return true;
+      if (m.senderName.toLowerCase() == msg.senderName.toLowerCase() &&
+          m.body == msg.body &&
+          m.timestamp.difference(msg.timestamp).inSeconds.abs() <= 5) {
+        return true;
+      }
+      return false;
+    });
+
+    if (!isDuplicate) {
+      if (accJid != null) {
+        await ref.read(localDatabaseProvider).saveXmppMessage(accJid, msg);
+      }
       list.add(msg);
       list.sort((a, b) => a.timestamp.compareTo(b.timestamp));
     }
@@ -515,10 +626,14 @@ class XmppNotifier extends Notifier<XmppState> {
     final prev = updatedContacts[chatJid] ??
         XmppContact(bareJid: chatJid, isMuc: msg.isGroupchat);
     final isViewing = state.isPanelOpen && state.activeChatJid == chatJid;
+    final isNewerThanLast =
+        prev.lastMessageAt == null || !msg.timestamp.isBefore(prev.lastMessageAt!);
     updatedContacts[chatJid] = prev.copyWith(
-      lastMessage: msg.body,
-      lastMessageAt: msg.timestamp,
-      unreadCount: (!msg.isOutgoing && !isViewing) ? prev.unreadCount + 1 : prev.unreadCount,
+      lastMessage: isNewerThanLast ? msg.body : prev.lastMessage,
+      lastMessageAt: isNewerThanLast ? msg.timestamp : prev.lastMessageAt,
+      unreadCount: (!msg.isArchive && !msg.isOutgoing && !isViewing && !isDuplicate)
+          ? prev.unreadCount + 1
+          : prev.unreadCount,
       isMuc: prev.isMuc || msg.isGroupchat,
     );
 

@@ -861,6 +861,10 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   Widget _buildChatView(BuildContext context, XmppState xmpp, String chatJid) {
     final cs = Theme.of(context).colorScheme;
     final msgs = xmpp.messagesByChat[chatJid] ?? const <XmppChatMessage>[];
+    final isLoadingMam = xmpp.loadingMamChats.contains(chatJid);
+    final mamComplete = xmpp.mamCompleteChats.contains(chatJid);
+    final showTopLoaderRow = xmpp.status == XmppConnectionStatus.connected &&
+        (isLoadingMam || !mamComplete);
 
     Future<void> sendNow() async {
       final text = _msgCtrl.text.trim();
@@ -870,91 +874,222 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       _scrollToBottom();
     }
 
+    String dayLabel(DateTime dt) {
+      final local = dt.toLocal();
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final msgDay = DateTime(local.year, local.month, local.day);
+      final diff = today.difference(msgDay).inDays;
+      if (diff == 0) return 'Heute';
+      if (diff == 1) return 'Gestern';
+      return DateFormat('dd.MM.yyyy').format(local);
+    }
+
     return Column(
       children: [
         Expanded(
           child: msgs.isEmpty
               ? Center(
-                  child: Text(
-                    'Noch keine Nachrichten mit $chatJid.',
-                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isLoadingMam) ...[
+                        const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Lade Verlauf vom XMPP-Server (MAM)…',
+                          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+                        ),
+                      ] else ...[
+                        Text(
+                          'Noch keine Nachrichten mit $chatJid.',
+                          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
+                          textAlign: TextAlign.center,
+                        ),
+                        if (xmpp.status == XmppConnectionStatus.connected && !mamComplete) ...[
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                ref.read(xmppProvider.notifier).loadOlderHistory(chatJid),
+                            icon: const Icon(Icons.history_rounded, size: 16),
+                            label: const Text('Verlauf vom Server laden'),
+                          ),
+                        ],
+                      ],
+                    ],
                   ),
                 )
               : ListView.builder(
                   controller: _chatScrollCtrl,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  itemCount: msgs.length,
-                  itemBuilder: (context, idx) {
-                    final m = msgs[idx];
-                    return Align(
-                      alignment: m.isOutgoing ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 290),
-                        margin: const EdgeInsets.symmetric(vertical: 3),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: m.isOutgoing ? cs.primary : Theme.of(context).cardTheme.color,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(14),
-                            topRight: const Radius.circular(14),
-                            bottomLeft: Radius.circular(m.isOutgoing ? 14 : 4),
-                            bottomRight: Radius.circular(m.isOutgoing ? 4 : 14),
-                          ),
-                          border: m.isOutgoing
-                              ? null
-                              : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (m.isGroupchat && !m.isOutgoing)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(
-                                  m.senderName,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: cs.primary,
+                  itemCount: msgs.length + (showTopLoaderRow ? 1 : 0),
+                  itemBuilder: (context, rawIdx) {
+                    if (showTopLoaderRow && rawIdx == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Center(
+                          child: isLoadingMam
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'Lade ältere Nachrichten…',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () =>
+                                      ref.read(xmppProvider.notifier).loadOlderHistory(chatJid),
+                                  icon: const Icon(Icons.history_rounded, size: 15),
+                                  label: const Text(
+                                    'Ältere Nachrichten laden',
+                                    style: TextStyle(fontSize: 12),
                                   ),
                                 ),
+                        ),
+                      );
+                    }
+
+                    final idx = showTopLoaderRow ? rawIdx - 1 : rawIdx;
+                    final m = msgs[idx];
+                    final prevDay = idx > 0
+                        ? DateFormat('yyyy-MM-dd').format(msgs[idx - 1].timestamp.toLocal())
+                        : null;
+                    final curDay = DateFormat('yyyy-MM-dd').format(m.timestamp.toLocal());
+                    final showDayDivider = prevDay != curDay;
+
+                    return Column(
+                      children: [
+                        if (showDayDivider)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest.withValues(alpha: 0.75),
+                                borderRadius: BorderRadius.circular(10),
                               ),
-                            SelectableText(
-                              m.body,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: m.isOutgoing ? cs.onPrimary : cs.onSurface,
-                                height: 1.35,
+                              child: Text(
+                                dayLabel(m.timestamp),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurfaceVariant,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 3),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                          ),
+                        Align(
+                          alignment: m.isOutgoing ? Alignment.centerRight : Alignment.centerLeft,
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 290),
+                            margin: const EdgeInsets.symmetric(vertical: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: m.isOutgoing ? cs.primary : Theme.of(context).cardTheme.color,
+                              borderRadius: BorderRadius.only(
+                                topLeft: const Radius.circular(14),
+                                topRight: const Radius.circular(14),
+                                bottomLeft: Radius.circular(m.isOutgoing ? 14 : 4),
+                                bottomRight: Radius.circular(m.isOutgoing ? 4 : 14),
+                              ),
+                              border: m.isOutgoing
+                                  ? null
+                                  : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  DateFormat('HH:mm').format(m.timestamp.toLocal()),
+                                if (m.isGroupchat && !m.isOutgoing)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 2),
+                                    child: Text(
+                                      m.senderName,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: cs.primary,
+                                      ),
+                                    ),
+                                  ),
+                                SelectableText(
+                                  m.body,
                                   style: TextStyle(
-                                    fontSize: 10,
-                                    color: m.isOutgoing
-                                        ? cs.onPrimary.withValues(alpha: 0.75)
-                                        : cs.onSurfaceVariant,
+                                    fontSize: 13,
+                                    color: m.isOutgoing ? cs.onPrimary : cs.onSurface,
+                                    height: 1.35,
                                   ),
                                 ),
-                                if (m.isOutgoing && !m.isGroupchat) ...[
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    m.delivered ? Icons.done_all_rounded : Icons.done_rounded,
-                                    size: 13,
-                                    color: m.isOutgoing
-                                        ? cs.onPrimary.withValues(alpha: 0.85)
-                                        : cs.onSurfaceVariant,
-                                  ),
-                                ],
+                                const SizedBox(height: 3),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      DateFormat('HH:mm').format(m.timestamp.toLocal()),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: m.isOutgoing
+                                            ? cs.onPrimary.withValues(alpha: 0.75)
+                                            : cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    if (m.edited) ...[
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '• bearbeitet',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontStyle: FontStyle.italic,
+                                          color: m.isOutgoing
+                                              ? cs.onPrimary.withValues(alpha: 0.75)
+                                              : cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                    if (m.isOutgoing && !m.isGroupchat) ...[
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        m.delivered ? Icons.done_all_rounded : Icons.done_rounded,
+                                        size: 13,
+                                        color: m.isOutgoing
+                                            ? cs.onPrimary.withValues(alpha: 0.85)
+                                            : cs.onSurfaceVariant,
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               ],
                             ),
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     );
                   },
                 ),

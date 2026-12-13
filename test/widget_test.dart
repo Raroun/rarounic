@@ -377,4 +377,27 @@ void main() {
     expect(remaining, hasLength(1));
     expect(remaining.first.id, '98766');
   });
+
+  test('XmppClient.parseChatMessageElement parses XEP-0313 MAM message & XEP-0308 <replace>', () {
+    final doc = XmlDocument.parse('''
+      <message from="helup@conference.trashserver.net/thofied" type="groupchat" id="corr_2">
+        <body>Korrigierter Text</body>
+        <replace xmlns="urn:xmpp:message-correct:0" id="orig_1"/>
+      </message>
+    ''');
+    final parsed = XmppClient.parseChatMessageElement(
+      doc.rootElement,
+      ownBareJid: 'raroun@trashserver.net',
+      isArchive: true,
+      overrideTimestamp: DateTime.utc(2026, 12, 12, 15, 32),
+      archiveChatJid: 'helup@conference.trashserver.net',
+      archiveIsMuc: true,
+    );
+    expect(parsed, isNotNull);
+    expect(parsed!.chatJid, 'helup@conference.trashserver.net');
+    expect(parsed.senderName, 'thofied');
+    expect(parsed.body, 'Korrigierter Text');
+    expect(parsed.isArchive, isTrue);
+    expect(parsed.replacesId, 'orig_1');
+  });
 }
