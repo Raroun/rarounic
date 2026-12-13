@@ -12,7 +12,8 @@ class FriendicaBbcodePreview {
     var text = input.replaceAllMapped(
       RegExp(r'\[code(?:=[^\]]*)?\]([\s\S]*?)\[/code\]', caseSensitive: false),
       (m) {
-        final escaped = _escapeHtml(m.group(1) ?? '');
+        final raw = (m.group(1) ?? '').replaceFirst(RegExp(r'^\r?\n'), '').replaceFirst(RegExp(r'\r?\n$'), '');
+        final escaped = _escapeHtml(raw);
         final idx = codePlaceholders.length;
         codePlaceholders.add('<pre><code>$escaped</code></pre>');
         return '\u0000CODEBLOCK_$idx\u0000';

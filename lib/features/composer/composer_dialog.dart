@@ -413,14 +413,34 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   void _wrapSelection(String prefix, String suffix, {String placeholder = 'Text'}) {
     final text = _bodyCtrl.text;
     final sel = _bodyCtrl.selection;
-    final start = sel.isValid ? sel.start : text.length;
-    final end = sel.isValid ? sel.end : text.length;
-    final selected = start == end ? placeholder : text.substring(start, end);
-    final updated = text.replaceRange(start, end, '$prefix$selected$suffix');
-    _bodyCtrl.value = TextEditingValue(
-      text: updated,
-      selection: TextSelection.collapsed(offset: start + prefix.length + selected.length),
-    );
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= 0 ? sel.end : text.length;
+    if (start == end) {
+      final updated = text.replaceRange(start, end, '$prefix$placeholder$suffix');
+      _bodyCtrl.value = TextEditingValue(
+        text: updated,
+        selection: TextSelection(
+          baseOffset: start + prefix.length,
+          extentOffset: start + prefix.length + placeholder.length,
+        ),
+      );
+    } else {
+      // Preserve leading/trailing whitespace outside the BBCode tags so double-clicked
+      // words never swallow spaces or newlines into the tag.
+      final rawSelected = text.substring(start, end);
+      final leadingLen = rawSelected.length - rawSelected.trimLeft().length;
+      final trailingLen = rawSelected.length - rawSelected.trimRight().length;
+      final innerStart = start + leadingLen;
+      final innerEnd = (end - trailingLen).clamp(innerStart, end);
+      final inner = text.substring(innerStart, innerEnd);
+      final core = inner.isEmpty ? placeholder : inner;
+      final updated = text.replaceRange(innerStart, innerEnd, '$prefix$core$suffix');
+      _bodyCtrl.value = TextEditingValue(
+        text: updated,
+        selection: TextSelection.collapsed(offset: innerStart + prefix.length + core.length + suffix.length),
+      );
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _pickAndUploadMedia() async {
@@ -793,8 +813,8 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                     ),
                     _FmtBtn(
                       icon: Icons.code,
-                      tip: 'Codeblock ([code])',
-                      onTap: () => _wrapSelection('[code]\n', '\n[/code]'),
+                      tip: 'Code ([code])',
+                      onTap: () => _wrapSelection('[code]', '[/code]'),
                     ),
                     _FmtBtn(
                       icon: Icons.visibility_off_outlined,
@@ -834,7 +854,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                     ),
                     _FmtBtn(
                       icon: Icons.schedule_rounded,
-                      tip: 'Beitrag zeitplanen',
+                      tip: 'Veröffentlichung planen',
                       active: _scheduledAt != null,
                       onTap: _pickSchedule,
                     ),
@@ -1110,41 +1130,58 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   }
 
   Widget _buildEditorOrPreview(BuildContext context, int maxChars) {
-    final canSplit = MediaQuery.sizeOf(context).width >= 860;
+    final cs = Theme.of(context).colorScheme;
+    final size = MediaQuery.sizeOf(context);
+    final canSplit = size.width >= 860;
     final effectiveMode =
         (!canSplit && _viewMode == _ComposerViewMode.split) ? _ComposerViewMode.preview : _viewMode;
+    final paneHeight = size.width >= 760
+        ? (size.height * 0.46).clamp(320.0, 560.0)
+        : (size.height * 0.34).clamp(210.0, 340.0);
 
     final editor = TextField(
       controller: _bodyCtrl,
       focusNode: _bodyFocusNode,
-      minLines: effectiveMode == _ComposerViewMode.split ? 10 : 6,
-      maxLines: 16,
+      expands: true,
+      maxLines: null,
+      minLines: null,
+      textAlignVertical: TextAlignVertical.top,
       onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
+      decoration: const InputDecoration(
         hintText: 'Schreibe deinen Beitrag (BBCode & Markdown werden unterstützt)…',
-        border: const OutlineInputBorder(),
-        helperText:
-            '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
+        border: OutlineInputBorder(),
+        contentPadding: EdgeInsets.all(14),
       ),
     );
 
-    if (effectiveMode == _ComposerViewMode.write) {
-      return editor;
-    }
-
     final previewCard = _buildLivePreviewCard(context);
 
-    if (effectiveMode == _ComposerViewMode.preview) {
-      return previewCard;
-    }
+    final Widget mainArea = switch (effectiveMode) {
+      _ComposerViewMode.write => editor,
+      _ComposerViewMode.preview => previewCard,
+      // Live Split View: Editor (Left) + Real Card Preview (Right) with identical height
+      _ComposerViewMode.split => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: editor),
+            const SizedBox(width: 14),
+            Expanded(child: previewCard),
+          ],
+        ),
+    };
 
-    // Live Split View: Editor (Left) + Real Card Preview (Right)
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: editor),
-        const SizedBox(width: 14),
-        Expanded(child: previewCard),
+        SizedBox(
+          height: paneHeight,
+          child: mainArea,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
       ],
     );
   }
@@ -1180,16 +1217,17 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           };
 
     return Container(
-      constraints: const BoxConstraints(minHeight: 220),
+      width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Theme.of(context).cardTheme.color ?? cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: cs.primary.withValues(alpha: 0.45)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           // Live Preview Header (matches real StatusCard look)
           Row(
             children: [
@@ -1332,6 +1370,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
             ],
           ],
         ],
+        ),
       ),
     );
   }
