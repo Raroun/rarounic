@@ -53,6 +53,65 @@ class AccountsNotifier extends Notifier<AccountsState> {
       activeAuthHeader: header,
       initialized: true,
     );
+    if (active != null && header != null) {
+      Future.microtask(() => _refreshActiveInstanceMetadata(active, header!));
+    }
+  }
+
+  /// Silently refreshes Friendica server version, codename, title & character limit
+  /// on app startup / account switch so server upgrades appear immediately.
+  Future<void> _refreshActiveInstanceMetadata(AccountSession session, String authHeader) async {
+    try {
+      final client = FriendicaApiClient(
+        instanceUrl: session.instanceUrl,
+        authorizationHeader: authHeader,
+      );
+      final inst = await client.getInstanceV2();
+      final current = state.activeAccount;
+      if (current == null || current.id != session.id) return;
+
+      final nextVersion =
+          inst.friendicaVersion.isNotEmpty ? inst.friendicaVersion : current.friendicaVersion;
+      final nextCodename =
+          inst.friendicaCodename.isNotEmpty ? inst.friendicaCodename : current.friendicaCodename;
+      final nextTitle = inst.title.isNotEmpty ? inst.title : current.instanceTitle;
+      final nextMaxChars = inst.maxCharacters > 0 ? inst.maxCharacters : current.maxCharacters;
+
+      if (nextVersion == current.friendicaVersion &&
+          nextCodename == current.friendicaCodename &&
+          nextTitle == current.instanceTitle &&
+          nextMaxChars == current.maxCharacters) {
+        return;
+      }
+
+      final updated = AccountSession(
+        id: current.id,
+        instanceUrl: current.instanceUrl,
+        authType: current.authType,
+        username: current.username,
+        displayName: current.displayName,
+        acct: current.acct,
+        accountId: current.accountId,
+        avatarUrl: current.avatarUrl,
+        instanceTitle: nextTitle,
+        friendicaVersion: nextVersion,
+        friendicaCodename: nextCodename,
+        maxCharacters: nextMaxChars,
+      );
+      final db = ref.read(localDatabaseProvider);
+      await db.upsertAccount(updated, setActive: true);
+      final accounts = await db.getAccounts();
+      if (state.activeAccount?.id == current.id) {
+        state = AccountsState(
+          accounts: accounts,
+          activeAccount: updated,
+          activeAuthHeader: state.activeAuthHeader,
+          initialized: true,
+        );
+      }
+    } catch (_) {
+      // Offline / unreachable instance: keep cached server version silently
+    }
   }
 
   Future<void> addSession(AuthResult result) async {
@@ -80,6 +139,9 @@ class AccountsNotifier extends Notifier<AccountsState> {
       activeAuthHeader: header,
       initialized: true,
     );
+    if (header != null) {
+      Future.microtask(() => _refreshActiveInstanceMetadata(active, header));
+    }
   }
 
   Future<void> refreshActiveAccount(FriendicaAccount fresh) async {

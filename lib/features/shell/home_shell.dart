@@ -740,19 +740,23 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ),
               const Spacer(),
               if (active != null && active.friendicaVersion.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: RarounicTheme.sidebarSurface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: RarounicTheme.sidebarBorder),
-                  ),
-                  child: Text(
-                    active.friendicaVersion,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: RarounicTheme.sidebarMuted,
+                Tooltip(
+                  message:
+                      'Friendica-Server: ${active.friendicaVersion}${active.friendicaCodename.isNotEmpty ? ' (${active.friendicaCodename})' : ''}',
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: RarounicTheme.sidebarSurface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: RarounicTheme.sidebarBorder),
+                    ),
+                    child: Text(
+                      active.friendicaVersion,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: RarounicTheme.sidebarMuted,
+                      ),
                     ),
                   ),
                 ),
