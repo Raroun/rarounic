@@ -149,3 +149,34 @@ jobs:
         with:
           name: rarounic-ios-unsigned
           path: Rarounic-iOS-unsigned.zip
+
+  publish_release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build_windows, build_macos, build_linux, build_android, build_ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Prepare release archives
+        run: |
+          mkdir -p release-assets
+          (cd artifacts/rarounic-windows-portable && zip -9 "${{ github.workspace }}/release-assets/Rarounic-Windows-Portable.zip" Rarounic-Portable.exe)
+          (cd artifacts/rarounic-windows-x64 && zip -r -9 "${{ github.workspace }}/release-assets/Rarounic-Windows-x64.zip" .)
+          cp artifacts/rarounic-macos/Rarounic-macOS.zip release-assets/Rarounic-macOS.zip
+          (cd artifacts/rarounic-linux-x64 && tar -czf "${{ github.workspace }}/release-assets/Rarounic-Linux-x64.tar.gz" .)
+          cp artifacts/rarounic-android-apk/app-release.apk release-assets/Rarounic-Android.apk
+          cp artifacts/rarounic-android-playstore-aab/app-release.aab release-assets/Rarounic-Android-PlayStore.aab
+          cp artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip release-assets/Rarounic-iOS-unsigned.zip
+          ls -lh release-assets/
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" --prerelease --title "Rarounic $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" release-assets/* --repo "${{ github.repository }}" --clobber
