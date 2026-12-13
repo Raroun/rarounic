@@ -1154,35 +1154,40 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       ),
     );
 
-    final previewCard = _buildLivePreviewCard(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([_bodyCtrl, _titleCtrl, _cwCtrl]),
+      builder: (context, _) {
+        final previewCard = _buildLivePreviewCard(context);
 
-    final Widget mainArea = switch (effectiveMode) {
-      _ComposerViewMode.write => editor,
-      _ComposerViewMode.preview => previewCard,
-      // Live Split View: Editor (Left) + Real Card Preview (Right) with identical height
-      _ComposerViewMode.split => Row(
+        final Widget mainArea = switch (effectiveMode) {
+          _ComposerViewMode.write => editor,
+          _ComposerViewMode.preview => previewCard,
+          // Live Split View: Editor (Left) + Real Card Preview (Right) with identical height
+          _ComposerViewMode.split => Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: editor),
+                const SizedBox(width: 14),
+                Expanded(child: previewCard),
+              ],
+            ),
+        };
+
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: editor),
-            const SizedBox(width: 14),
-            Expanded(child: previewCard),
+            SizedBox(
+              height: paneHeight,
+              child: mainArea,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
           ],
-        ),
-    };
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          height: paneHeight,
-          child: mainArea,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -1343,6 +1348,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               FriendicaHtmlBody(
                 html: previewHtml,
                 imageHeaders: headers,
+                livePreview: true,
               ),
 
             // Attached media thumbnails (when uploaded via paperclip)

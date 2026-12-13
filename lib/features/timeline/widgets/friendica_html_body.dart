@@ -16,6 +16,7 @@ class FriendicaHtmlBody extends StatelessWidget {
     this.textStyle,
     this.imageHeaders,
     this.linkColor,
+    this.livePreview = false,
   });
 
   final String html;
@@ -23,6 +24,7 @@ class FriendicaHtmlBody extends StatelessWidget {
   final TextStyle? textStyle;
   final Map<String, String>? imageHeaders;
   final Color? linkColor;
+  final bool livePreview;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +36,8 @@ class FriendicaHtmlBody extends StatelessWidget {
 
     return HtmlWidget(
       cleaned,
+      buildAsync: livePreview ? false : null,
+      enableCaching: livePreview ? false : null,
       textStyle: baseStyle.copyWith(height: 1.45),
       onTapUrl: (url) async {
         // Detect Friendica hashtag links like `/search?tag=Friendica`

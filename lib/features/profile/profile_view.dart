@@ -681,27 +681,31 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
       ),
     );
 
-    final preview = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardTheme.color,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+    final preview = ListenableBuilder(
+      listenable: _bioCtrl,
+      builder: (context, _) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardTheme.color,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+        ),
+        child: _bioCtrl.text.trim().isEmpty
+            ? Center(
+                child: Text(
+                  'Live-Vorschau deines Profiltextes',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+                ),
+              )
+            : SingleChildScrollView(
+                child: FriendicaHtmlBody(
+                  html: FriendicaBbcodePreview.toHtml(_bioCtrl.text),
+                  imageHeaders: imageHeaders,
+                  livePreview: true,
+                ),
+              ),
       ),
-      child: _bioCtrl.text.trim().isEmpty
-          ? Center(
-              child: Text(
-                'Live-Vorschau deines Profiltextes',
-                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
-              ),
-            )
-          : SingleChildScrollView(
-              child: FriendicaHtmlBody(
-                html: FriendicaBbcodePreview.toHtml(_bioCtrl.text),
-                imageHeaders: imageHeaders,
-              ),
-            ),
     );
 
     return Dialog(
