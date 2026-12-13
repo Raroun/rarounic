@@ -6,10 +6,13 @@
 
 <p align="center">
   Ein freier, unabhängiger Client für <b>Friendica</b> — für Windows, macOS, Linux, Android und iOS.<br>
-  Ohne Werbung, ohne Tracking, unter der <b>AGPL-3.0</b>.
+  Ohne Werbung, ohne Tracking, unter der <b>AGPL-3.0</b>.<br>
+  <a href="#deutsch"><b>Deutsch</b></a> · <a href="#english"><b>English</b></a>
 </p>
 
 ---
+
+<a id="deutsch"></a>
 
 ## Über das Projekt
 
@@ -58,6 +61,7 @@ Einige Dinge machen den Alltag mit Friendica überall spürbar ruhiger:
 - **Sichtbarkeit immer im Blick:** Im Beitrags-Editor bleibt die Berechtigungsleiste fest am unteren Rand sichtbar. Häufig genutzte Kreis-Kombinationen lassen sich lokal als Vorlage speichern, angefangene Texte als Offline-Entwurf.
 - **Offline-Cache, lokale Suche & eigene Filter:** Bereits geladene Beiträge bleiben lokal zwischengespeichert und lassen sich auch ohne Verbindung durchsuchen. Eigene Filterregeln (nach Stichwort, Regex, Autor oder Netzwerk) ergänzen deine Friendica-Einstellungen.
 - **Dein eigener Arbeitsbereich:** Dark Mode (und helles Design), wählbare Akzentfarben, Multi-Account-Wechsel sowie ein gemerkter Zustand — beim nächsten Start sind deine Menü-Reihenfolge, dein Design und dein letzter Bereich (am Desktop auch deine Deck-Spalten und der Chat-Zustand) wieder genau so da.
+- **Deutsch & Englisch:** Die App erkennt beim Start automatisch die Sprache deines Betriebssystems (Deutsch oder Englisch) und lässt sich in den Einstellungen jederzeit direkt umschalten.
 
 ---
 
@@ -111,3 +115,109 @@ Für die portable Windows-Version liegt das Build-Skript unter `tool/build_porta
 ## Lizenz
 
 Rarounic ist freie Software unter der **GNU Affero General Public License v3.0 oder neuer** — siehe [LICENSE](LICENSE).
+
+---
+
+<a id="english"></a>
+
+## About the Project
+
+**Friendica** is a wonderful platform in the Fediverse: independent, versatile, and full of thoughtful ideas — from fine-grained access control, circles, forums, and photo albums to connecting with Mastodon, Bluesky, Diaspora, and RSS feeds.
+
+**Rarounic** aims to make that everyday experience even more pleasant. Built from the ground up specifically for Friendica (not as an adapted Mastodon client), it adapts naturally to whatever device you are reading and writing on — relaxed on a large desktop screen or on the go on your phone.
+
+---
+
+## On Desktop (Windows, macOS & Linux)
+
+On your computer, Rarounic makes good use of the space a larger screen provides:
+
+- **Multi-Deck (Multi-Column View):** View several streams side by side at the same time — for example *Network*, *Local Community*, individual *Circles*, *Forums*, or *#Hashtags*. Any stream can be pinned as a column with a single click.
+- **Threads right next to your timeline:** Open conversations in a dedicated pane on the right without losing your place in the timeline.
+- **Writing with live split preview:** In the post and profile editors, write BBCode or Markdown on the left and see the rendered result live on the right.
+- **Quickly insert images:** Paste screenshots or images directly from your clipboard with `Ctrl+V` (or `Cmd+V`), or drag and drop files into posts, comments, direct messages, your profile, or straight into a photo album.
+- **Everyday keyboard shortcuts:** Quick launch & search (`Ctrl+K`), new post (`Ctrl+N`), toggle XMPP chat (`Ctrl+M`), Deck mode (`Ctrl+D`), and settings (`Ctrl+,`).
+- **Docked XMPP chat:** Show or hide your chat panel right beside your streams.
+- **Spacious input dialogs:** Dialogs for events, direct messages, alt text (with a zoom preview next to the text field), and circles make full use of the window width.
+- **Portable Windows edition:** A single `.exe` requiring no installation, ideal for a USB drive. All data stays in a `RarounicData` folder next to it and can be protected with a master password in case the drive is ever lost.
+
+---
+
+## On Mobile (Android & iOS)
+
+On smartphones, the interface is intentionally lean, tidy, and comfortable to use with one hand:
+
+- **Full-screen editors:** New posts and your own profile open in clean full-screen views that leave plenty of room for writing even when the on-screen keyboard is open.
+- **Comfortable multi-selection without losing screen space:** In Circles and Photos, select multiple items with a tap (long-press or the selection button in Photos). Actions appear in a slim bar at the bottom so the list above stays easy to scroll.
+- **Reorder the menu your way:** Adjust the order of menu groups and items right inside the sidebar using arrows (`↑`/`↓`) or dragging.
+- **Compact layouts:** Single-row tabs, stacked follow requests, and a slide-up XMPP chat keep everything uncluttered on smaller displays.
+
+---
+
+## Helpful Across All Devices
+
+A few thoughtful details make daily life on Friendica noticeably calmer everywhere:
+
+- **No jumping while reading:** When a timeline refreshes in the background, your current reading position stays put. New posts appear as a subtle pill at the top (*"↑ N new posts"*), and you decide when to jump up.
+- **Live sync across views:** Likes, dislikes, bookmarks, or comments made inside a thread immediately reflect in your timeline (and across all open Deck columns on desktop).
+- **Manage circles in one go:** Select multiple contacts at once to add, remove, copy, or move them between circles. A dedicated filter shows all followed contacts who aren't in any circle yet.
+- **Photo management with clarity:** Create empty albums too, see at a glance which posts use a photo (or which images are unused), search photos by filename, description, and linked post text, and edit or move multiple photos together.
+- **Built-in XMPP chat with OMEMO:** Have one-on-one and group chats (MUC) right inside the app — including server-side history (MAM) and OMEMO end-to-end encryption (compatible with clients like *Conversations*).
+- **Manage direct messages:** Grouped by conversation or contact, with search, image uploads, and the ability to delete single messages or entire conversations.
+- **Visibility always in view:** In the post composer, the permissions bar stays pinned at the bottom. Frequently used circle combinations can be saved locally as presets, and unfinished posts as offline drafts.
+- **Offline cache, local search & custom filters:** Previously loaded posts remain cached locally and can be searched offline. Custom filter rules (by keyword, regex, author, or network) complement your Friendica settings.
+- **Your own workspace:** Dark mode (and light mode), selectable accent colors, multi-account switching, and remembered state — next time you open the app, your menu order, theme, and last view (plus Deck columns and chat state on desktop) are right where you left them.
+- **English & German:** Rarounic automatically detects your operating system language on startup (German or English) and lets you switch languages anytime in Settings.
+
+---
+
+## Built for Friendica
+
+Rarounic embraces Friendica's native strengths instead of hiding them behind a simplified interface:
+
+- Post titles stay cleanly separated from content warnings (CW).
+- Native timeline sorting (e.g. by latest comments), dislikes, quote posts, and scheduled posts.
+- Granular 4-way access control (allow or deny circles and individual contacts).
+- Dedicated sections for circles, groups/forums, channels, calendar & events, plus filters by protocol and account type.
+- Direct access to your Friendica server settings right from inside the app.
+
+Tested with **Friendica 2026.08-rc**.
+
+---
+
+## Privacy & Security
+
+- **Only your servers:** Rarounic talks exclusively to your Friendica instance (and optionally your XMPP server). There is no telemetry, no ads, and no third-party services.
+- **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (AES-256-GCM) in Windows Portable mode.
+
+---
+
+## Getting Started
+
+1. Launch Rarounic and enter your Friendica instance address (e.g. `friendica.example.org`).
+2. Sign in via **OAuth2** — this also works with email login and two-factor authentication.
+3. Your streams, circles, forums, and photo albums are loaded automatically.
+
+---
+
+## Building & Contributing
+
+Rarounic is written with [Flutter](https://flutter.dev). Feedback, ideas, and pull requests are always warmly welcome.
+
+```bash
+flutter pub get
+flutter analyze
+flutter test
+
+# Example: run or build for Windows desktop
+flutter run -d windows
+flutter build windows --release
+```
+
+The build script for the portable Windows edition is located at `tool/build_portable_windows.ps1`. Multi-platform builds for Windows, macOS, Linux, Android, and iOS run via `.github/workflows/build.yml`.
+
+---
+
+## License
+
+Rarounic is free software licensed under the **GNU Affero General Public License v3.0 or later** — see [LICENSE](LICENSE).
