@@ -853,8 +853,30 @@ class _StatusCardState extends State<StatusCard> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    onPressed: () =>
+                        launchUrl(Uri.parse(img.url), mode: LaunchMode.externalApplication),
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: Text(ctx.tr('Original', 'Original')),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                    label: Text(ctx.tr('Schließen', 'Close')),
+                  ),
+                ],
+              ),
+            ),
             Flexible(
               child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 5.0,
                 child: CachedNetworkImage(imageUrl: img.url, fit: BoxFit.contain),
               ),
             ),
@@ -863,21 +885,6 @@ class _StatusCardState extends State<StatusCard> {
                 padding: const EdgeInsets.all(12),
                 child: Text(img.description!, style: Theme.of(ctx).textTheme.bodySmall),
               ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  onPressed: () =>
-                      launchUrl(Uri.parse(img.url), mode: LaunchMode.externalApplication),
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('Original'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: Text(ctx.tr('Schließen', 'Close')),
-                ),
-              ],
-            ),
           ],
         ),
       ),

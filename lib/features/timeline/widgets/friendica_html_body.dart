@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/l10n/app_l10n.dart';
+
 /// Native Flutter widget renderer for Friendica's rich HTML (`status.friendica.content`
 /// produced by `BBCode::EXTERNAL`), supporting tables, code blocks, blockquotes,
 /// headings, inline images, and interactive collapsible `[spoiler]` blocks.
@@ -289,6 +291,29 @@ class FriendicaHtmlBody extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: () {
+                    final uri = Uri.tryParse(imageUrl);
+                    if (uri != null) {
+                      launchUrl(uri, mode: LaunchMode.externalApplication);
+                    }
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: Text(ctx.tr('Original öffnen', 'Open original')),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                  label: Text(ctx.tr('Schließen', 'Close')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Flexible(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
@@ -325,28 +350,6 @@ class FriendicaHtmlBody extends StatelessWidget {
                   ),
                 ),
               ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  onPressed: () {
-                    final uri = Uri.tryParse(imageUrl);
-                    if (uri != null) {
-                      launchUrl(uri, mode: LaunchMode.externalApplication);
-                    }
-                  },
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('Original öffnen'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Schließen'),
-                ),
-              ],
-            ),
           ],
         ),
       ),
