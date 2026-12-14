@@ -28,6 +28,36 @@ enum TimelineOrder {
 
 enum AuthType { oauth, basic }
 
+/// Feature capabilities detected automatically from the connected Fediverse server.
+///
+/// Friendica remains Rarounic's primary focus; non-Friendica Mastodon-API servers
+/// (such as Mastodon) are supported cleanly as secondary accounts by hiding
+/// Friendica-exclusive modules and controls.
+class ServerCapabilities {
+  const ServerCapabilities({required this.isFriendica});
+
+  final bool isFriendica;
+
+  bool get isMastodon => !isFriendica;
+  bool get supportsPhotoAlbums => isFriendica;
+  bool get supportsEvents => isFriendica;
+  bool get supportsDirectMessages => isFriendica;
+  bool get supportsCirclesAndAcl => isFriendica;
+  bool get supportsDislikes => isFriendica;
+  bool get supportsPostTitles => isFriendica;
+  bool get supportsNativeTimelineOrder => isFriendica;
+  bool get supportsProtocolFilter => isFriendica;
+  bool get supportsFriendicaSettings => isFriendica;
+
+  static const friendica = ServerCapabilities(isFriendica: true);
+  static const mastodon = ServerCapabilities(isFriendica: false);
+
+  factory ServerCapabilities.forSession(AccountSession? session) {
+    if (session == null) return friendica;
+    return session.isFriendica ? friendica : mastodon;
+  }
+}
+
 class AccountSession {
   const AccountSession({
     required this.id,
@@ -58,6 +88,25 @@ class AccountSession {
   final int maxCharacters;
 
   String get fullHandle => acct.contains('@') ? '@$acct' : '@$username@${Uri.tryParse(instanceUrl)?.host ?? instanceUrl}';
+
+  /// Whether this account runs on a Mastodon (or non-Friendica Mastodon-API) server.
+  bool get isMastodon => friendicaVersion.toLowerCase().startsWith('mastodon');
+
+  /// Whether this account runs on a Friendica server (primary focus).
+  bool get isFriendica => !isMastodon;
+
+  ServerCapabilities get capabilities => ServerCapabilities.forSession(this);
+
+  /// Returns `{'Authorization': authHeader}` ONLY when [url] points to this
+  /// account's own instance host (so authenticated Friendica 2026.10-dev
+  /// avatars/headers load cleanly without ever leaking tokens to third parties).
+  Map<String, String>? authHeadersForUrl(String url, String? authHeader) {
+    if (authHeader == null || authHeader.isEmpty || url.isEmpty) return null;
+    final targetHost = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    final ownHost = Uri.tryParse(instanceUrl)?.host.toLowerCase() ?? '';
+    if (targetHost.isEmpty || ownHost.isEmpty || targetHost != ownHost) return null;
+    return {'Authorization': authHeader};
+  }
 
   Map<String, Object?> toDbMap() => {
         'id': id,
@@ -129,6 +178,23 @@ class FriendicaInstance {
   final String? thumbnailUrl;
   final int activeMonthlyUsers;
 
+  /// True when the instance identifies itself as Friendica (either via the
+  /// native `friendica` block or `compatible; Friendica` in `version`).
+  bool get isFriendica =>
+      friendicaVersion.isNotEmpty || version.toLowerCase().contains('friendica');
+
+  /// Persisted version label stored in `AccountSession.friendicaVersion`:
+  /// e.g. `2026.08-rc` for Friendica or `Mastodon 4.3.2` for Mastodon.
+  String get effectiveServerVersion {
+    if (isFriendica) {
+      return friendicaVersion.isNotEmpty ? friendicaVersion : version;
+    }
+    final clean = version.trim();
+    if (clean.isEmpty) return 'Mastodon';
+    if (clean.toLowerCase().startsWith('mastodon')) return clean;
+    return 'Mastodon $clean';
+  }
+
   factory FriendicaInstance.fromJson(Map<String, dynamic> json) {
     final friendica = json['friendica'] as Map<String, dynamic>? ?? const {};
     final config = json['configuration'] as Map<String, dynamic>? ?? const {};
@@ -136,16 +202,26 @@ class FriendicaInstance {
     final usage = json['usage'] as Map<String, dynamic>? ?? const {};
     final users = usage['users'] as Map<String, dynamic>? ?? const {};
     final thumbnail = json['thumbnail'] as Map<String, dynamic>?;
+    final rawVersion = json['version']?.toString() ?? '';
+    final rawFriendicaVersion = friendica['version']?.toString() ?? '';
+    final detectedFriendica =
+        rawFriendicaVersion.isNotEmpty || rawVersion.toLowerCase().contains('friendica');
     return FriendicaInstance(
       domain: json['domain']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
-      version: json['version']?.toString() ?? '',
+      version: rawVersion,
       description: json['description']?.toString() ?? '',
-      friendicaVersion: friendica['version']?.toString() ?? '',
+      friendicaVersion: rawFriendicaVersion,
       friendicaCodename: friendica['codename']?.toString() ?? '',
       dbVersion: _asInt(friendica['db_version']),
-      maxCharacters: _asInt(statuses['max_characters'], fallback: 200000),
-      maxMediaAttachments: _asInt(statuses['max_media_attachments'], fallback: 99),
+      maxCharacters: _asInt(
+        statuses['max_characters'],
+        fallback: detectedFriendica ? 200000 : 500,
+      ),
+      maxMediaAttachments: _asInt(
+        statuses['max_media_attachments'],
+        fallback: detectedFriendica ? 99 : 4,
+      ),
       thumbnailUrl: thumbnail?['url']?.toString(),
       activeMonthlyUsers: _asInt(users['active_month']),
     );
@@ -217,6 +293,10 @@ class FriendicaAccount {
 
   factory FriendicaAccount.fromJson(Map<String, dynamic> json) {
     final rawFields = json['fields'] as List<dynamic>? ?? const [];
+    final rawAvatar = json['avatar']?.toString().trim() ?? '';
+    final rawAvatarStatic = json['avatar_static']?.toString().trim() ?? '';
+    final rawHeader = json['header']?.toString().trim() ?? '';
+    final rawHeaderStatic = json['header_static']?.toString().trim() ?? '';
     return FriendicaAccount(
       id: json['id']?.toString() ?? '',
       username: json['username']?.toString() ?? '',
@@ -224,8 +304,8 @@ class FriendicaAccount {
       displayName: json['display_name']?.toString() ?? '',
       note: json['note']?.toString() ?? '',
       url: json['url']?.toString() ?? '',
-      avatar: json['avatar']?.toString() ?? '',
-      header: json['header']?.toString() ?? '',
+      avatar: rawAvatar.isNotEmpty ? rawAvatar : rawAvatarStatic,
+      header: rawHeader.isNotEmpty ? rawHeader : rawHeaderStatic,
       locked: _asBool(json['locked']),
       bot: _asBool(json['bot']),
       group: _asBool(json['group']),

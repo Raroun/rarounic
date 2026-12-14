@@ -203,15 +203,21 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   void _openCommandPalette(bool isDesktop, bool hasSplitPane) {
+    final caps = ref.read(serverCapabilitiesProvider);
     final lists = ref.read(listsProvider).asData?.value ?? const <FriendicaList>[];
     final followedTags = ref.read(followedTagsProvider).asData?.value ?? const <String>[];
     final actions = <PaletteAction>[
       PaletteAction(
         title: context.tr('Neuer Beitrag', 'New post'),
-        subtitle: context.tr(
-          'Composer mit Titel, BBCode, 4-Wege-ACL & Medien öffnen',
-          'Open composer with title, BBCode, 4-way ACL & media',
-        ),
+        subtitle: caps.isFriendica
+            ? context.tr(
+                'Composer mit Titel, BBCode, 4-Wege-ACL & Medien öffnen',
+                'Open composer with title, BBCode, 4-way ACL & media',
+              )
+            : context.tr(
+                'Composer für neuen Beitrag & Medien öffnen',
+                'Open composer for a new post & media',
+              ),
         icon: Icons.edit_rounded,
         badge: isMobilePlatform ? null : context.tr('Strg+N', 'Ctrl+N'),
         onRun: _openComposer,
@@ -258,39 +264,43 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         icon: Icons.alternate_email_rounded,
         onRun: () => _openStream(const TimelineSpec(kind: 'personal', title: 'Persönlich')),
       ),
-      PaletteAction(
-        title: context.tr(
-          'Kreise, Kontakte & Geplante Posts',
-          'Circles, Contacts & Scheduled Posts',
+      if (caps.supportsCirclesAndAcl)
+        PaletteAction(
+          title: context.tr(
+            'Kreise, Kontakte & Geplante Posts',
+            'Circles, Contacts & Scheduled Posts',
+          ),
+          subtitle: context.tr(
+            'Kreise verwalten, Verzeichnis & geplante Beiträge',
+            'Manage circles, directory & scheduled posts',
+          ),
+          icon: Icons.groups_rounded,
+          onRun: () => setState(() => _section = _Section.contacts),
         ),
-        subtitle: context.tr(
-          'Kreise verwalten, Verzeichnis & geplante Beiträge',
-          'Manage circles, directory & scheduled posts',
+      if (caps.supportsEvents)
+        PaletteAction(
+          title: context.tr('Kalender & Events', 'Calendar & Events'),
+          subtitle: context.tr(
+            'Monatskalender, Geburtstage & Termine',
+            'Monthly calendar, birthdays & appointments',
+          ),
+          icon: Icons.calendar_month_rounded,
+          onRun: () => setState(() => _section = _Section.events),
         ),
-        icon: Icons.groups_rounded,
-        onRun: () => setState(() => _section = _Section.contacts),
-      ),
-      PaletteAction(
-        title: context.tr('Kalender & Events', 'Calendar & Events'),
-        subtitle: context.tr(
-          'Monatskalender, Geburtstage & Termine',
-          'Monthly calendar, birthdays & appointments',
+      if (caps.supportsDirectMessages)
+        PaletteAction(
+          title: context.tr('Private Nachrichten', 'Direct Messages'),
+          subtitle: context.tr('Gruppierte Direktnachrichten', 'Grouped direct messages'),
+          icon: Icons.forum_rounded,
+          onRun: () => setState(() => _section = _Section.messages),
         ),
-        icon: Icons.calendar_month_rounded,
-        onRun: () => setState(() => _section = _Section.events),
-      ),
-      PaletteAction(
-        title: context.tr('Private Nachrichten', 'Direct Messages'),
-        subtitle: context.tr('Gruppierte Direktnachrichten', 'Grouped direct messages'),
-        icon: Icons.forum_rounded,
-        onRun: () => setState(() => _section = _Section.messages),
-      ),
-      PaletteAction(
-        title: context.tr('Fotos & Fotoalben', 'Photos & Albums'),
-        subtitle: context.tr('Eigene Alben, Uploads & Galerie', 'Your albums, uploads & gallery'),
-        icon: Icons.photo_library_rounded,
-        onRun: () => setState(() => _section = _Section.photos),
-      ),
+      if (caps.supportsPhotoAlbums)
+        PaletteAction(
+          title: context.tr('Fotos & Fotoalben', 'Photos & Albums'),
+          subtitle: context.tr('Eigene Alben, Uploads & Galerie', 'Your albums, uploads & gallery'),
+          icon: Icons.photo_library_rounded,
+          onRun: () => setState(() => _section = _Section.photos),
+        ),
       PaletteAction(
         title: context.tr('Mein Profil', 'My Profile'),
         subtitle: context.tr(
@@ -393,8 +403,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final selectedThread = ref.watch(selectedThreadProvider);
     final unreadCount = ref.watch(unreadNotificationCountProvider).asData?.value ?? 0;
     final unreadDmCount = ref.watch(unreadDmCountProvider).asData?.value ?? 0;
+    final caps = ref.watch(serverCapabilitiesProvider);
     final xmppState = ref.watch(xmppProvider);
     final deckMode = isDesktop && ref.watch(deckModeProvider);
+
+    // If user switched to a Mastodon account while on a Friendica-only section,
+    // gracefully fall back to the timeline instead of showing API errors.
+    final unsupportedSection = !caps.isFriendica &&
+        (_section == _Section.messages ||
+            _section == _Section.events ||
+            _section == _Section.photos ||
+            _section == _Section.contacts);
+    if (unsupportedSection) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _section = _Section.timeline);
+      });
+    }
 
     void toggleXmppChat() {
       if (isDesktop) {
@@ -529,25 +553,42 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               ? null
               : NavigationBar(
                   height: 64,
-                  selectedIndex: _mobileNavIndex(),
+                  selectedIndex: _mobileNavIndex(caps),
                   onDestinationSelected: (idx) {
                     setState(() {
-                      switch (idx) {
-                        case 0:
-                          _section = _Section.timeline;
-                          break;
-                        case 1:
-                          _section = _Section.notifications;
-                          break;
-                        case 2:
-                          _section = _Section.messages;
-                          break;
-                        case 3:
-                          _section = _Section.events;
-                          break;
-                        case 4:
-                          _section = _Section.photos;
-                          break;
+                      if (caps.isFriendica) {
+                        switch (idx) {
+                          case 0:
+                            _section = _Section.timeline;
+                            break;
+                          case 1:
+                            _section = _Section.notifications;
+                            break;
+                          case 2:
+                            _section = _Section.messages;
+                            break;
+                          case 3:
+                            _section = _Section.events;
+                            break;
+                          case 4:
+                            _section = _Section.photos;
+                            break;
+                        }
+                      } else {
+                        switch (idx) {
+                          case 0:
+                            _section = _Section.timeline;
+                            break;
+                          case 1:
+                            _section = _Section.notifications;
+                            break;
+                          case 2:
+                            _section = _Section.search;
+                            break;
+                          case 3:
+                            _section = _Section.profile;
+                            break;
+                        }
                       }
                     });
                   },
@@ -570,29 +611,42 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       ),
                       label: context.tr('Hinweise', 'Alerts'),
                     ),
-                    NavigationDestination(
-                      icon: Badge(
-                        isLabelVisible: unreadDmCount > 0,
-                        label: Text('$unreadDmCount'),
-                        child: const Icon(Icons.mail_outline_rounded),
+                    if (caps.isFriendica) ...[
+                      NavigationDestination(
+                        icon: Badge(
+                          isLabelVisible: unreadDmCount > 0,
+                          label: Text('$unreadDmCount'),
+                          child: const Icon(Icons.mail_outline_rounded),
+                        ),
+                        selectedIcon: Badge(
+                          isLabelVisible: unreadDmCount > 0,
+                          label: Text('$unreadDmCount'),
+                          child: const Icon(Icons.mail_rounded),
+                        ),
+                        label: context.tr('DMs', 'DMs'),
                       ),
-                      selectedIcon: Badge(
-                        isLabelVisible: unreadDmCount > 0,
-                        label: Text('$unreadDmCount'),
-                        child: const Icon(Icons.mail_rounded),
+                      NavigationDestination(
+                        icon: const Icon(Icons.calendar_month_outlined),
+                        selectedIcon: const Icon(Icons.calendar_month_rounded),
+                        label: context.tr('Events', 'Events'),
                       ),
-                      label: context.tr('DMs', 'DMs'),
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.calendar_month_outlined),
-                      selectedIcon: const Icon(Icons.calendar_month_rounded),
-                      label: context.tr('Events', 'Events'),
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.photo_library_outlined),
-                      selectedIcon: const Icon(Icons.photo_library_rounded),
-                      label: context.tr('Fotos', 'Photos'),
-                    ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.photo_library_outlined),
+                        selectedIcon: const Icon(Icons.photo_library_rounded),
+                        label: context.tr('Fotos', 'Photos'),
+                      ),
+                    ] else ...[
+                      NavigationDestination(
+                        icon: const Icon(Icons.search_outlined),
+                        selectedIcon: const Icon(Icons.search_rounded),
+                        label: context.tr('Suche', 'Search'),
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.person_outline_rounded),
+                        selectedIcon: const Icon(Icons.person_rounded),
+                        label: context.tr('Profil', 'Profile'),
+                      ),
+                    ],
                   ],
                 ),
           body: SafeArea(
@@ -743,14 +797,25 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         _Section.settings => context.tr('Einstellungen', 'Settings'),
       };
 
-  int _mobileNavIndex() => switch (_section) {
+  int _mobileNavIndex(ServerCapabilities caps) {
+    if (!caps.isFriendica) {
+      return switch (_section) {
         _Section.timeline => 0,
         _Section.notifications => 1,
-        _Section.messages => 2,
-        _Section.events => 3,
-        _Section.photos => 4,
+        _Section.search => 2,
+        _Section.profile => 3,
         _ => 0,
       };
+    }
+    return switch (_section) {
+      _Section.timeline => 0,
+      _Section.notifications => 1,
+      _Section.messages => 2,
+      _Section.events => 3,
+      _Section.photos => 4,
+      _ => 0,
+    };
+  }
 
   Widget _buildMainContent(bool hasSplitPane, FriendicaStatus? selectedThread) {
     return switch (_section) {
@@ -913,7 +978,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           radius: 19,
                           backgroundColor: RarounicTheme.sidebarBg,
                           backgroundImage: active.avatarUrl.isNotEmpty
-                              ? CachedNetworkImageProvider(active.avatarUrl)
+                              ? CachedNetworkImageProvider(
+                                  active.avatarUrl,
+                                  headers: active.authHeadersForUrl(
+                                    active.avatarUrl,
+                                    accState.activeAuthHeader,
+                                  ),
+                                )
                               : null,
                           child: active.avatarUrl.isEmpty
                               ? const Icon(Icons.person, color: Colors.white)
@@ -1317,6 +1388,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     required SidebarLayoutConfig sidebarLayout,
     required VoidCallback maybeClose,
   }) {
+    final caps = ref.watch(serverCapabilitiesProvider);
     final lists = listsAsync.asData?.value ?? const <FriendicaList>[];
     final circles = lists.where((l) => l.kind == FriendicaListKind.circle).toList();
     final channels = lists.where((l) => l.kind == FriendicaListKind.channel).toList();
@@ -1325,9 +1397,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     String groupLabel(String groupId) => switch (groupId) {
           'streams' => 'STREAMS',
           'communication' => context.tr('KOMMUNIKATION', 'COMMUNICATION'),
-          'collections' => context.tr('KREISE, FOREN & KANÄLE', 'CIRCLES, FORUMS & CHANNELS'),
+          'collections' => caps.isFriendica
+              ? context.tr('KREISE, FOREN & KANÄLE', 'CIRCLES, FORUMS & CHANNELS')
+              : context.tr('LISTEN & HASHTAGS', 'LISTS & HASHTAGS'),
           'tools' => context.tr('MEDIEN & WERKZEUGE', 'MEDIA & TOOLS'),
-          'filters' => context.tr('FILTER (PROTOKOLLE & TYP)', 'FILTERS (PROTOCOLS & TYPE)'),
+          'filters' => caps.supportsProtocolFilter
+              ? context.tr('FILTER (PROTOKOLLE & TYP)', 'FILTERS (PROTOCOLS & TYPE)')
+              : context.tr('FILTER', 'FILTERS'),
           _ => groupId.toUpperCase(),
         };
 
@@ -1358,15 +1434,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     bool isItemVisibleInNormalMode(String itemId) => switch (itemId) {
           'deck' => isDesktop,
+          'messages' => caps.supportsDirectMessages,
+          'photos' => caps.supportsPhotoAlbums,
+          'events' => caps.supportsEvents,
+          'contacts' => caps.supportsCirclesAndAcl,
+          'protocols' => caps.supportsProtocolFilter,
           'circles' => circles.isNotEmpty,
-          'groups' => groups.isNotEmpty,
-          'channels' => channels.isNotEmpty,
+          'groups' => caps.isFriendica && groups.isNotEmpty,
+          'channels' => caps.isFriendica && channels.isNotEmpty,
           'hashtags' => followedTags.isNotEmpty,
           _ => true,
         };
 
     bool isItemVisibleInEditMode(String itemId) => switch (itemId) {
           'deck' => isDesktop,
+          'messages' => caps.supportsDirectMessages,
+          'photos' => caps.supportsPhotoAlbums,
+          'events' => caps.supportsEvents,
+          'contacts' => caps.supportsCirclesAndAcl,
+          'protocols' => caps.supportsProtocolFilter,
+          'groups' => caps.isFriendica,
+          'channels' => caps.isFriendica,
           _ => true,
         };
 
@@ -1475,26 +1563,38 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           );
         case 'circles':
           return _DarkCollapsibleSection(
-            title: context.tr('Kreise (${circles.length})', 'Circles (${circles.length})'),
-            icon: Icons.donut_large_rounded,
+            title: caps.isFriendica
+                ? context.tr('Kreise (${circles.length})', 'Circles (${circles.length})')
+                : context.tr('Listen (${circles.length})', 'Lists (${circles.length})'),
+            icon: caps.isFriendica ? Icons.donut_large_rounded : Icons.list_alt_rounded,
             accent: accent.primary,
             initiallyExpanded: true,
-            trailingAction: IconButton(
-              tooltip: context.tr('Kreise bearbeiten', 'Edit circles'),
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.edit_outlined, size: 15, color: RarounicTheme.sidebarMuted),
-              onPressed: () {
-                setState(() => _section = _Section.contacts);
-                maybeClose();
-              },
-            ),
+            trailingAction: caps.supportsCirclesAndAcl
+                ? IconButton(
+                    tooltip: context.tr('Kreise bearbeiten', 'Edit circles'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.edit_outlined,
+                      size: 15,
+                      color: RarounicTheme.sidebarMuted,
+                    ),
+                    onPressed: () {
+                      setState(() => _section = _Section.contacts);
+                      maybeClose();
+                    },
+                  )
+                : null,
             items: circles,
             activeParam: _section == _Section.timeline && !deckMode && _activeStream.kind == 'list'
                 ? _activeStream.param
                 : null,
             onSelect: (l) {
               _openStream(
-                TimelineSpec(kind: 'list', title: 'Kreis: ${l.title}', param: l.id),
+                TimelineSpec(
+                  kind: 'list',
+                  title: caps.isFriendica ? 'Kreis: ${l.title}' : l.title,
+                  param: l.id,
+                ),
               );
               maybeClose();
             },

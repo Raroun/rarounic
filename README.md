@@ -78,7 +78,7 @@ Rarounic greift die eigenen Stärken von Friendica direkt auf, statt sie hinter 
 - Getrennte Bereiche für Kreise, Gruppen/Foren, Kanäle, Kalender & Events sowie Filter nach Protokoll und Kontenart.
 - Direkter Zugriff auf die Friendica-Servereinstellungen aus der App heraus.
 
-Getestet mit **Friendica 2026.08-rc**.
+Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto ebenfalls unterstützt — Rarounic erkennt den Servertyp automatisch und blendet Friendica-spezifische Module (Fotoalben, Kalender, 4-Wege-ACL, Dislikes) bei Mastodon-Konten sauber aus.
 
 ---
 
@@ -187,7 +187,7 @@ Rarounic embraces Friendica's native strengths instead of hiding them behind a s
 - Dedicated sections for circles, groups/forums, channels, calendar & events, plus filters by protocol and account type.
 - Direct access to your Friendica server settings right from inside the app.
 
-Tested with **Friendica 2026.08-rc**.
+Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported as secondary accounts — Rarounic detects the server type automatically and cleanly hides Friendica-specific modules (photo albums, calendar, 4-way ACL, dislikes) on Mastodon accounts.
 
 ---
 

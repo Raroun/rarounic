@@ -70,10 +70,12 @@ class AccountsNotifier extends Notifier<AccountsState> {
       final current = state.activeAccount;
       if (current == null || current.id != session.id) return;
 
+      final detectedVersion = inst.effectiveServerVersion;
       final nextVersion =
-          inst.friendicaVersion.isNotEmpty ? inst.friendicaVersion : current.friendicaVersion;
-      final nextCodename =
-          inst.friendicaCodename.isNotEmpty ? inst.friendicaCodename : current.friendicaCodename;
+          detectedVersion.isNotEmpty ? detectedVersion : current.friendicaVersion;
+      final nextCodename = inst.isFriendica
+          ? (inst.friendicaCodename.isNotEmpty ? inst.friendicaCodename : current.friendicaCodename)
+          : '';
       final nextTitle = inst.title.isNotEmpty ? inst.title : current.instanceTitle;
       final nextMaxChars = inst.maxCharacters > 0 ? inst.maxCharacters : current.maxCharacters;
 
@@ -184,6 +186,12 @@ class AccountsNotifier extends Notifier<AccountsState> {
 }
 
 final accountsProvider = NotifierProvider<AccountsNotifier, AccountsState>(AccountsNotifier.new);
+
+/// Detected capabilities of the currently active account's server (Friendica vs. Mastodon).
+final serverCapabilitiesProvider = Provider<ServerCapabilities>((ref) {
+  final active = ref.watch(accountsProvider.select((a) => a.activeAccount));
+  return ServerCapabilities.forSession(active);
+});
 
 final apiClientProvider = Provider<FriendicaApiClient?>((ref) {
   final acc = ref.watch(accountsProvider);
@@ -745,26 +753,32 @@ final listsProvider = FutureProvider<List<FriendicaList>>((ref) async {
   return client.getLists();
 });
 
-/// Full Circles with contacts from `/api/friendica/circle_show`.
+/// Full Circles with contacts from `/api/friendica/circle_show` (Friendica-only).
 final circlesWithMembersProvider = FutureProvider<List<FriendicaCircle>>((ref) async {
+  final caps = ref.watch(serverCapabilitiesProvider);
+  if (!caps.supportsCirclesAndAcl) return const [];
   final client = ref.watch(apiClientProvider);
   if (client == null) return const [];
   return client.getCirclesWithMembers();
 });
 
-/// Unread notification badge count from `/api/friendica/notification` (`seen == 0`).
+/// Unread notification badge count from `/api/friendica/notification` (`seen == 0`),
+/// falling back to Mastodon's `/api/v1/notifications/unread_count` or summary.
 final unreadNotificationCountProvider = FutureProvider<int>((ref) async {
   final client = ref.watch(apiClientProvider);
   if (client == null) return 0;
+  final caps = ref.watch(serverCapabilitiesProvider);
   try {
-    return await client.getUnreadNotificationCount();
+    return await client.getUnreadNotificationCount(isFriendica: caps.isFriendica);
   } catch (_) {
     return 0;
   }
 });
 
-/// Unread incoming Direct Messages badge count from `/api/direct_messages`.
+/// Unread incoming Direct Messages badge count from `/api/direct_messages` (Friendica-only).
 final unreadDmCountProvider = FutureProvider<int>((ref) async {
+  final caps = ref.watch(serverCapabilitiesProvider);
+  if (!caps.supportsDirectMessages) return 0;
   final client = ref.watch(apiClientProvider);
   if (client == null) return 0;
   try {

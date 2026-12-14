@@ -282,7 +282,7 @@ class AuthService {
       accountId: account.id,
       avatarUrl: account.avatar,
       instanceTitle: instance.title,
-      friendicaVersion: instance.friendicaVersion,
+      friendicaVersion: instance.effectiveServerVersion,
       friendicaCodename: instance.friendicaCodename,
       maxCharacters: instance.maxCharacters,
     );

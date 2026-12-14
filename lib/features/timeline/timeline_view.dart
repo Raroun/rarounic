@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/api/friendica_api_client.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
@@ -126,6 +127,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   bool _loading = false;
   bool _loadingMore = false;
   bool _showingCacheOnly = false;
+  bool _timelineDisabledOnServer = false;
   String? _error;
   int _loadGeneration = 0;
 
@@ -164,6 +166,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _loading = false;
       _loadingMore = false;
       _showingCacheOnly = false;
+      _timelineDisabledOnServer = false;
       _error = null;
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
@@ -237,6 +240,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     if (!backgroundPoll) {
       setState(() {
         _loading = true;
+        _timelineDisabledOnServer = false;
         _error = null;
       });
     }
@@ -296,7 +300,18 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       }
     } catch (e) {
       if (mounted && gen == _loadGeneration && !backgroundPoll) {
-        setState(() => _error = e.toString());
+        final isPublicStream =
+            requestedSpec.kind == 'local' || requestedSpec.kind == 'federated';
+        final isBlockedByServer = e is FriendicaApiException &&
+            (e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 404);
+        if (isPublicStream && isBlockedByServer) {
+          setState(() {
+            _timelineDisabledOnServer = true;
+            _error = null;
+          });
+        } else {
+          setState(() => _error = e.toString());
+        }
       }
     } finally {
       if (mounted && gen == _loadGeneration && !backgroundPoll) {
@@ -722,6 +737,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final protoFilter = ref.watch(protocolFilterProvider);
     final accTypeFilter = ref.watch(accountTypeFilterProvider);
     final activeAcc = ref.watch(accountsProvider).activeAccount;
+    final caps = ref.watch(serverCapabilitiesProvider);
     final followedTags = ref.watch(followedTagsProvider).asData?.value ?? const <String>[];
 
     bool matchesAllFilters(FriendicaStatus s) {
@@ -746,6 +762,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         key: ValueKey('status_${status.id}'),
         status: status,
         isCompact: widget.isDeckColumn,
+        showDislike: caps.supportsDislikes,
         isSelected: widget.selectedStatusId == display.id,
         onTap: () => widget.onSelectStatus(display),
         onReply: () async {
@@ -782,10 +799,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         widget.spec.kind == 'list' && (widget.spec.param?.startsWith('group:') ?? false);
     final isChannelList =
         widget.spec.kind == 'list' && (widget.spec.param?.startsWith('channel:') ?? false);
-    final supportsSort = widget.spec.kind == 'home' ||
-        widget.spec.kind == 'local' ||
-        widget.spec.kind == 'federated' ||
-        (widget.spec.kind == 'list' && !isChannelList && !isGroupList);
+    final supportsSort = caps.supportsNativeTimelineOrder &&
+        (widget.spec.kind == 'home' ||
+            widget.spec.kind == 'local' ||
+            widget.spec.kind == 'federated' ||
+            (widget.spec.kind == 'list' && !isChannelList && !isGroupList));
 
     final isHomeFamily = widget.spec.kind == 'home' ||
         widget.spec.kind == 'personal' ||
@@ -955,60 +973,70 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               child: Row(
                 children: [
                   if (isHomeFamily && widget.onSwitchStream != null) ...[
-                    _StreamTabPill(
-                      label: context.tr('Aktivität', 'Activity'),
-                      icon: Icons.forum_outlined,
-                      selected:
-                          widget.spec.kind == 'home' && order == TimelineOrder.commented,
-                      onTap: () async {
-                        await ref
-                            .read(timelineOrderProvider.notifier)
-                            .setOrder(TimelineOrder.commented);
-                        if (widget.spec.kind != 'home') {
-                          widget.onSwitchStream!(
-                            const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                          );
-                        } else {
-                          _refreshFromServer(hardReset: true);
-                        }
-                      },
-                    ),
-                    _StreamTabPill(
-                      label: context.tr('Empfangen', 'Received'),
-                      icon: Icons.move_to_inbox_outlined,
-                      selected:
-                          widget.spec.kind == 'home' && order == TimelineOrder.received,
-                      onTap: () async {
-                        await ref
-                            .read(timelineOrderProvider.notifier)
-                            .setOrder(TimelineOrder.received);
-                        if (widget.spec.kind != 'home') {
-                          widget.onSwitchStream!(
-                            const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                          );
-                        } else {
-                          _refreshFromServer(hardReset: true);
-                        }
-                      },
-                    ),
-                    _StreamTabPill(
-                      label: context.tr('Erstellt', 'Created'),
-                      icon: Icons.schedule_rounded,
-                      selected:
-                          widget.spec.kind == 'home' && order == TimelineOrder.created,
-                      onTap: () async {
-                        await ref
-                            .read(timelineOrderProvider.notifier)
-                            .setOrder(TimelineOrder.created);
-                        if (widget.spec.kind != 'home') {
-                          widget.onSwitchStream!(
-                            const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                          );
-                        } else {
-                          _refreshFromServer(hardReset: true);
-                        }
-                      },
-                    ),
+                    if (caps.supportsNativeTimelineOrder) ...[
+                      _StreamTabPill(
+                        label: context.tr('Aktivität', 'Activity'),
+                        icon: Icons.forum_outlined,
+                        selected:
+                            widget.spec.kind == 'home' && order == TimelineOrder.commented,
+                        onTap: () async {
+                          await ref
+                              .read(timelineOrderProvider.notifier)
+                              .setOrder(TimelineOrder.commented);
+                          if (widget.spec.kind != 'home') {
+                            widget.onSwitchStream!(
+                              const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                            );
+                          } else {
+                            _refreshFromServer(hardReset: true);
+                          }
+                        },
+                      ),
+                      _StreamTabPill(
+                        label: context.tr('Empfangen', 'Received'),
+                        icon: Icons.move_to_inbox_outlined,
+                        selected:
+                            widget.spec.kind == 'home' && order == TimelineOrder.received,
+                        onTap: () async {
+                          await ref
+                              .read(timelineOrderProvider.notifier)
+                              .setOrder(TimelineOrder.received);
+                          if (widget.spec.kind != 'home') {
+                            widget.onSwitchStream!(
+                              const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                            );
+                          } else {
+                            _refreshFromServer(hardReset: true);
+                          }
+                        },
+                      ),
+                      _StreamTabPill(
+                        label: context.tr('Erstellt', 'Created'),
+                        icon: Icons.schedule_rounded,
+                        selected:
+                            widget.spec.kind == 'home' && order == TimelineOrder.created,
+                        onTap: () async {
+                          await ref
+                              .read(timelineOrderProvider.notifier)
+                              .setOrder(TimelineOrder.created);
+                          if (widget.spec.kind != 'home') {
+                            widget.onSwitchStream!(
+                              const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                            );
+                          } else {
+                            _refreshFromServer(hardReset: true);
+                          }
+                        },
+                      ),
+                    ] else
+                      _StreamTabPill(
+                        label: context.tr('Netzwerk', 'Home'),
+                        icon: Icons.dynamic_feed_rounded,
+                        selected: widget.spec.kind == 'home',
+                        onTap: () => widget.onSwitchStream!(
+                          const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                        ),
+                      ),
                     _StreamTabPill(
                       label: context.tr('Persönlich', 'Personal'),
                       icon: Icons.alternate_email_rounded,
@@ -1120,7 +1148,61 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   child: ConstrainedBox(
                     constraints:
                         BoxConstraints(maxWidth: widget.isDeckColumn ? double.infinity : 840),
-                    child: visibleStatuses.isEmpty && visiblePrepended.isEmpty && !_loading
+                    child: _timelineDisabledOnServer && visibleStatuses.isEmpty && !_loading
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(28),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.public_off_rounded,
+                                    size: 48,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    widget.spec.kind == 'local'
+                                        ? context.tr(
+                                            'Lokale Community auf diesem Server deaktiviert',
+                                            'Local timeline disabled on this server',
+                                          )
+                                        : context.tr(
+                                            'Globales Fediverse auf diesem Server deaktiviert',
+                                            'Federated timeline disabled on this server',
+                                          ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    context.tr(
+                                      'Die Betreiber deiner Instanz haben diese öffentliche Timeline abgeschaltet.',
+                                      'Your instance administrators have disabled this public timeline.',
+                                    ),
+                                    style: TextStyle(color: cs.onSurfaceVariant),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  if (widget.onSwitchStream != null) ...[
+                                    const SizedBox(height: 16),
+                                    FilledButton.tonalIcon(
+                                      onPressed: () => widget.onSwitchStream!(
+                                        const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                                      ),
+                                      icon: const Icon(Icons.dynamic_feed_rounded, size: 17),
+                                      label: Text(
+                                        context.tr('Zurück zum Netzwerk', 'Back to Network'),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          )
+                        : visibleStatuses.isEmpty && visiblePrepended.isEmpty && !_loading
                         ? ListView(
                             children: [
                               const SizedBox(height: 80),

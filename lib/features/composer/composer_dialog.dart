@@ -807,6 +807,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final caps = ref.watch(serverCapabilitiesProvider);
     final circlesAsync = ref.watch(circlesWithMembersProvider);
     final presets = ref.watch(privacyPresetsProvider);
     final maxChars = ref.watch(accountsProvider).activeAccount?.maxCharacters ?? 200000;
@@ -849,7 +850,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                                   'Zitat von ${widget.quoteStatus!.account.effectiveName}',
                                   'Quote ${widget.quoteStatus!.account.effectiveName}',
                                 )
-                              : context.tr('Neuer Friendica-Beitrag', 'New Friendica post'),
+                              : (caps.isFriendica
+                                  ? context.tr('Neuer Friendica-Beitrag', 'New Friendica post')
+                                  : context.tr('Neuer Beitrag', 'New post')),
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
@@ -941,7 +944,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
 
               final headerFields = <Widget>[
                 // Native Friendica Post Title (strictly separate from CW!)
-                if (widget.replyTo == null) ...[
+                if (caps.supportsPostTitles && widget.replyTo == null) ...[
                   TextField(
                     controller: _titleCtrl,
                     onChanged: (_) => setState(() {}),
@@ -1238,29 +1241,30 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       ),
                     ),
                   ),
-                  FilterChip(
-                    avatar: const Icon(Icons.security_rounded, size: 16),
-                    label: Text(
-                      (_allowGids.isNotEmpty ||
-                              _allowCids.isNotEmpty ||
-                              _denyGids.isNotEmpty ||
-                              _denyCids.isNotEmpty)
-                          ? context.tr(
-                              '4-Wege-ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})',
-                              '4-Way ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})',
-                            )
-                          : context.tr(
-                              '4-Wege-ACL (Kreise/Kontakte)',
-                              '4-Way ACL (Circles/Contacts)',
-                            ),
+                  if (caps.supportsCirclesAndAcl)
+                    FilterChip(
+                      avatar: const Icon(Icons.security_rounded, size: 16),
+                      label: Text(
+                        (_allowGids.isNotEmpty ||
+                                _allowCids.isNotEmpty ||
+                                _denyGids.isNotEmpty ||
+                                _denyCids.isNotEmpty)
+                            ? context.tr(
+                                '4-Wege-ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})',
+                                '4-Way ACL (+${_allowGids.length + _allowCids.length} / -${_denyGids.length + _denyCids.length})',
+                              )
+                            : context.tr(
+                                '4-Wege-ACL (Kreise/Kontakte)',
+                                '4-Way ACL (Circles/Contacts)',
+                              ),
+                      ),
+                      selected: _showAcl ||
+                          _allowGids.isNotEmpty ||
+                          _allowCids.isNotEmpty ||
+                          _denyGids.isNotEmpty ||
+                          _denyCids.isNotEmpty,
+                      onSelected: (_) => setState(() => _showAcl = !_showAcl),
                     ),
-                    selected: _showAcl ||
-                        _allowGids.isNotEmpty ||
-                        _allowCids.isNotEmpty ||
-                        _denyGids.isNotEmpty ||
-                        _denyCids.isNotEmpty,
-                    onSelected: (_) => setState(() => _showAcl = !_showAcl),
-                  ),
                   FilterChip(
                     avatar: const Icon(Icons.visibility_off_outlined, size: 16),
                     label: Text(context.tr('Sensible Medien', 'Sensitive media')),
@@ -1270,7 +1274,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 ],
               ),
 
-              if (_showAcl) ...[
+              if (caps.supportsCirclesAndAcl && _showAcl) ...[
                 const SizedBox(height: 10),
                 ConstrainedBox(
                   constraints: BoxConstraints(

@@ -805,4 +805,55 @@ void main() {
       expect(FriendicaApiClient.countUnseenDirectMessages(raw), 2);
     });
   });
+
+  group('ServerCapabilities detection (Friendica primary + Mastodon secondary)', () {
+    test('detects Friendica vs Mastodon instances and scopes features cleanly', () {
+      final friendicaInst = FriendicaInstance.fromJson({
+        'domain': 'friendica.opensocial.space',
+        'title': 'OpenSocial',
+        'version': '2.8.0 (compatible; Friendica 2026.08-rc)',
+        'friendica': {'version': '2026.08-rc', 'codename': 'Test', 'db_version': 1600},
+      });
+      expect(friendicaInst.isFriendica, isTrue);
+      expect(friendicaInst.effectiveServerVersion, '2026.08-rc');
+
+      final mastodonInst = FriendicaInstance.fromJson({
+        'domain': 'mastodon.social',
+        'title': 'Mastodon',
+        'version': '4.3.2',
+        'configuration': {
+          'statuses': {'max_characters': 500, 'max_media_attachments': 4},
+        },
+      });
+      expect(mastodonInst.isFriendica, isFalse);
+      expect(mastodonInst.effectiveServerVersion, 'Mastodon 4.3.2');
+      expect(mastodonInst.maxCharacters, 500);
+
+      final mSession = AccountSession(
+        id: 'alice@mastodon.social',
+        instanceUrl: 'https://mastodon.social',
+        authType: AuthType.oauth,
+        username: 'alice',
+        displayName: 'Alice',
+        acct: 'alice',
+        accountId: '1',
+        friendicaVersion: mastodonInst.effectiveServerVersion,
+      );
+      expect(mSession.isMastodon, isTrue);
+      expect(mSession.capabilities.supportsPhotoAlbums, isFalse);
+      expect(mSession.capabilities.supportsCirclesAndAcl, isFalse);
+      expect(mSession.capabilities.supportsDislikes, isFalse);
+      expect(mSession.capabilities.supportsDirectMessages, isFalse);
+
+      // Auth headers must only be attached to the account's own instance host
+      expect(
+        mSession.authHeadersForUrl('https://mastodon.social/photo/1', 'Bearer tok'),
+        {'Authorization': 'Bearer tok'},
+      );
+      expect(
+        mSession.authHeadersForUrl('https://other.server/photo/1', 'Bearer tok'),
+        isNull,
+      );
+    });
+  });
 }

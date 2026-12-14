@@ -286,6 +286,9 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
     }
     final acc = _account;
     if (acc == null) return const SizedBox.shrink();
+    final accState = ref.watch(accountsProvider);
+    final activeSession = accState.activeAccount;
+    final authHeader = accState.activeAuthHeader;
     final isWide = MediaQuery.sizeOf(context).width >= 720;
 
     return Column(
@@ -305,6 +308,10 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                     child: acc.header.isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: acc.header,
+                            httpHeaders: activeSession?.authHeadersForUrl(
+                              acc.header,
+                              authHeader,
+                            ),
                             fit: BoxFit.cover,
                             errorWidget: (_, _, _) => Container(
                               decoration: BoxDecoration(
@@ -358,7 +365,13 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
                           child: CircleAvatar(
                             radius: isWide ? 44 : 34,
                             backgroundImage: acc.avatar.isNotEmpty
-                                ? CachedNetworkImageProvider(acc.avatar)
+                                ? CachedNetworkImageProvider(
+                                    acc.avatar,
+                                    headers: activeSession?.authHeadersForUrl(
+                                      acc.avatar,
+                                      authHeader,
+                                    ),
+                                  )
                                 : null,
                             child: acc.avatar.isEmpty
                                 ? Icon(Icons.person, size: isWide ? 40 : 30)

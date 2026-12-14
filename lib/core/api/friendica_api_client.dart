@@ -1119,24 +1119,25 @@ class FriendicaApiClient {
         .toList();
   }
 
-  /// Counts genuinely **unseen** Friendica notifications via `/api/friendica/notification`
-  /// (matching the bell counter in Friendica's web UI).
-  ///
-  /// Note: Mastodon's `/api/v1/notifications?summary=true` counts all non-dismissed
-  /// historical notifications (often 10,000+ for long-time Friendica web users)
-  /// because Friendica's web UI sets `seen = 1` instead of `dismissed = true`.
-  Future<int> getUnreadNotificationCount() async {
+  /// Counts genuinely **unseen** notifications:
+  /// - On **Friendica**: uses `/api/friendica/notification` (`seen == 0`), matching
+  ///   the bell counter in Friendica's web UI (avoiding `/api/v1/notifications?summary=true`
+  ///   which counts all historical non-dismissed entries).
+  /// - On **Mastodon**: uses `/api/v1/notifications/unread_count` (Mastodon 4.3+).
+  Future<int> getUnreadNotificationCount({bool isFriendica = true}) async {
+    if (isFriendica) {
+      try {
+        final data = await _getJson('/api/friendica/notification');
+        return countUnseenFriendicaNotifications(data);
+      } catch (_) {}
+    }
     try {
-      final data = await _getJson('/api/friendica/notification');
-      return countUnseenFriendicaNotifications(data);
-    } catch (_) {
-      // Fallback for non-Friendica Mastodon-compatible instances
-      final data = await _getJson('/api/v1/notifications', query: {'summary': true});
+      final data = await _getJson('/api/v1/notifications/unread_count');
       if (data is Map<String, dynamic>) {
         return (data['count'] as num?)?.toInt() ?? 0;
       }
-      return 0;
-    }
+    } catch (_) {}
+    return 0;
   }
 
   /// Counts entries with `seen == 0 / false` from `/api/friendica/notification`.

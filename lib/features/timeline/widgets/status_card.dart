@@ -17,6 +17,7 @@ class StatusCard extends StatefulWidget {
     required this.status,
     this.isSelected = false,
     this.isCompact = false,
+    this.showDislike = true,
     this.onTap,
     this.onReply,
     this.onQuote,
@@ -36,6 +37,7 @@ class StatusCard extends StatefulWidget {
   final FriendicaStatus status;
   final bool isSelected;
   final bool isCompact;
+  final bool showDislike;
   final VoidCallback? onTap;
   final VoidCallback? onReply;
   final VoidCallback? onQuote;
@@ -515,19 +517,20 @@ class _StatusCardState extends State<StatusCard> {
                     tooltip: context.tr('Gefällt mir', 'Like'),
                     onPressed: widget.onToggleFavourite,
                   ),
-                  _ActionButton(
-                    icon: (ext?.disliked ?? false)
-                        ? Icons.thumb_down_rounded
-                        : Icons.thumb_down_outlined,
-                    count: ext?.dislikesCount ?? 0,
-                    active: ext?.disliked ?? false,
-                    activeColor: cs.error,
-                    tooltip: context.tr(
-                      'Gefällt mir nicht (Friendica Dislike)',
-                      'Dislike (Friendica Dislike)',
+                  if (widget.showDislike)
+                    _ActionButton(
+                      icon: (ext?.disliked ?? false)
+                          ? Icons.thumb_down_rounded
+                          : Icons.thumb_down_outlined,
+                      count: ext?.dislikesCount ?? 0,
+                      active: ext?.disliked ?? false,
+                      activeColor: cs.error,
+                      tooltip: context.tr(
+                        'Gefällt mir nicht (Friendica Dislike)',
+                        'Dislike (Friendica Dislike)',
+                      ),
+                      onPressed: widget.onToggleDislike,
                     ),
-                    onPressed: widget.onToggleDislike,
-                  ),
                   const Spacer(),
                   IconButton(
                     iconSize: 19,

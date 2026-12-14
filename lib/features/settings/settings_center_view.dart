@@ -247,6 +247,93 @@ const _friendicaServerSections = <_FriendicaSettingsSection>[
   ),
 ];
 
+const _mastodonServerSections = <_FriendicaSettingsSection>[
+  _FriendicaSettingsSection(
+    id: 'm_profile',
+    category: 'Profil & Erscheinungsbild',
+    categoryEn: 'Profile & Appearance',
+    title: 'Profil & Darstellung',
+    titleEn: 'Profile & Appearance',
+    subtitle: 'Profilfelder, Avatar, Banner, Design & Sprache',
+    subtitleEn: 'Profile fields, avatar, header, appearance & language',
+    path: '/settings/profile',
+    icon: Icons.badge_rounded,
+    keywords: 'profil profile avatar banner bio',
+  ),
+  _FriendicaSettingsSection(
+    id: 'm_prefs',
+    category: 'Profil & Erscheinungsbild',
+    categoryEn: 'Profile & Appearance',
+    title: 'Einstellungen & Anzeige',
+    titleEn: 'Preferences & Display',
+    subtitle: 'Beitrags-Standard, Medien, Sprachen & Barrierefreiheit',
+    subtitleEn: 'Posting defaults, media, languages & accessibility',
+    path: '/settings/preferences/appearance',
+    icon: Icons.display_settings_rounded,
+    keywords: 'anzeige display theme nsfw media sprache language',
+  ),
+  _FriendicaSettingsSection(
+    id: 'm_notifications',
+    category: 'Konto & Sicherheit',
+    categoryEn: 'Account & Security',
+    title: 'Benachrichtigungen',
+    titleEn: 'Notifications',
+    subtitle: 'E-Mail- & Push-Benachrichtigungen konfigurieren',
+    subtitleEn: 'Configure email & push notifications',
+    path: '/settings/preferences/notifications',
+    icon: Icons.notifications_rounded,
+    keywords: 'benachrichtigungen notifications email push',
+  ),
+  _FriendicaSettingsSection(
+    id: 'm_account',
+    category: 'Konto & Sicherheit',
+    categoryEn: 'Account & Security',
+    title: 'Konto, Passwort & 2FA',
+    titleEn: 'Account, Password & 2FA',
+    subtitle: 'E-Mail, Passwort, Zwei-Faktor-Authentifizierung & Sitzungen',
+    subtitleEn: 'Email, password, two-factor auth & active sessions',
+    path: '/auth/edit',
+    icon: Icons.security_rounded,
+    keywords: 'konto account passwort password 2fa totp sicherheit',
+  ),
+  _FriendicaSettingsSection(
+    id: 'm_filters',
+    category: 'Filter & Daten',
+    categoryEn: 'Filters & Data',
+    title: 'Server-Filter',
+    titleEn: 'Server Filters',
+    subtitle: 'Schlüsselwort-Filter auf dem Mastodon-Server verwalten',
+    subtitleEn: 'Manage keyword filters on your Mastodon server',
+    path: '/filters',
+    icon: Icons.filter_alt_rounded,
+    keywords: 'filter keywords stumm mute',
+  ),
+  _FriendicaSettingsSection(
+    id: 'm_apps',
+    category: 'Filter & Daten',
+    categoryEn: 'Filters & Data',
+    title: 'Autorisierte Apps',
+    titleEn: 'Authorized Apps',
+    subtitle: 'Verbundene OAuth-Clients einsehen & widerrufen',
+    subtitleEn: 'Inspect & revoke connected OAuth clients',
+    path: '/oauth/authorized_applications',
+    icon: Icons.apps_rounded,
+    keywords: 'oauth apps token berechtigungen',
+  ),
+  _FriendicaSettingsSection(
+    id: 'm_export',
+    category: 'Filter & Daten',
+    categoryEn: 'Filters & Data',
+    title: 'Import & Export',
+    titleEn: 'Import & Export',
+    subtitle: 'Konto-Archiv, Follower-Listen & Umzug',
+    subtitleEn: 'Account archive, follow lists & migration',
+    path: '/settings/export',
+    icon: Icons.download_rounded,
+    keywords: 'export import backup csv archiv',
+  ),
+];
+
 /// Unified Settings Center combining:
 /// 1. All 100+ native Friendica server & addon settings directly inside an embedded WebView
 /// 2. Native API account privacy toggles, server preferences & follow requests
@@ -589,19 +676,25 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
   Widget _buildServerWebViewTab(BuildContext context, String baseUrl) {
     final cs = Theme.of(context).colorScheme;
     final accState = ref.watch(accountsProvider);
+    final caps = ref.watch(serverCapabilitiesProvider);
+    final allSections =
+        caps.supportsFriendicaSettings ? _friendicaServerSections : _mastodonServerSections;
+    final effectiveSelected = allSections.any((s) => s.id == _selectedSection.id)
+        ? _selectedSection
+        : allSections.first;
     final hasBasicAutoLogin = (accState.activeAuthHeader ?? '').startsWith('Basic ');
     final query = _sectionSearchCtrl.text.trim().toLowerCase();
     final isDe = context.isDe;
     final filtered = query.isEmpty
-        ? _friendicaServerSections
-        : _friendicaServerSections.where((s) {
+        ? allSections
+        : allSections.where((s) {
             return s.localizedTitle(isDe).toLowerCase().contains(query) ||
                 s.localizedSubtitle(isDe).toLowerCase().contains(query) ||
                 s.localizedCategory(isDe).toLowerCase().contains(query) ||
                 s.keywords.toLowerCase().contains(query);
           }).toList();
 
-    final fullUrl = '$baseUrl${_selectedSection.path}';
+    final fullUrl = '$baseUrl${effectiveSelected.path}';
     final wide = MediaQuery.sizeOf(context).width >= 820;
 
     final sectionList = Column(
@@ -676,7 +769,7 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
         Expanded(
           child: EmbeddedSettingsWebView(
             url: fullUrl,
-            sectionTitle: _selectedSection.localizedTitle(isDe),
+            sectionTitle: effectiveSelected.localizedTitle(isDe),
             instanceUrl: baseUrl,
             authorizationHeader: accState.activeAuthHeader,
             backgroundColor: cs.surface,
@@ -711,14 +804,14 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            itemCount: _friendicaServerSections.length,
+            itemCount: allSections.length,
             separatorBuilder: (_, _) => const SizedBox(width: 6),
             itemBuilder: (_, i) {
-              final s = _friendicaServerSections[i];
+              final s = allSections[i];
               return ChoiceChip(
                 avatar: Icon(s.icon, size: 16),
                 label: Text(s.localizedTitle(isDe)),
-                selected: _selectedSection.id == s.id,
+                selected: effectiveSelected.id == s.id,
                 onSelected: (_) => setState(() => _selectedSection = s),
               );
             },
