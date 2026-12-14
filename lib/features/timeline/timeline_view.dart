@@ -118,11 +118,14 @@ class TimelineView extends ConsumerStatefulWidget {
 class _TimelineViewState extends ConsumerState<TimelineView> {
   final _scrollController = ScrollController();
   final _centerKey = GlobalKey();
+  final _viewportKey = GlobalKey();
   Timer? _autoRefreshTimer;
 
   List<FriendicaStatus> _statuses = [];
   List<FriendicaStatus> _pendingNewStatuses = [];
-  int _unseenNewCount = 0;
+  final Set<String> _unseenNewIds = {};
+  final Map<String, GlobalKey> _unseenItemKeys = {};
+  bool _seenCheckScheduled = false;
   String? _nextCursor;
   bool _loading = false;
   bool _loadingMore = false;
@@ -172,7 +175,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _loadGeneration++;
       _statuses = [];
       _pendingNewStatuses = [];
-      _unseenNewCount = 0;
+      _unseenNewIds.clear();
+      _unseenItemKeys.clear();
       _nextCursor = null;
       _loading = false;
       _loadingMore = false;
@@ -296,18 +300,84 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     return true;
   }
 
+  void _clearAllUnseenAndSaveMarker() {
+    if (_unseenNewIds.isEmpty) return;
+    setState(() {
+      _unseenNewIds.clear();
+      _unseenItemKeys.clear();
+    });
+    final client = ref.read(apiClientProvider);
+    final newest = _pendingNewStatuses.isNotEmpty
+        ? _pendingNewStatuses.first
+        : (_statuses.isNotEmpty ? _statuses.first : null);
+    if (widget.spec.kind == 'home' && client != null && newest != null) {
+      client.saveMarker(timeline: 'home', lastReadId: newest.id);
+    }
+  }
+
+  void _updateSeenPrependedOnScroll() {
+    if (!mounted || _unseenNewIds.isEmpty) return;
+    final viewportObj = _viewportKey.currentContext?.findRenderObject();
+    if (viewportObj is! RenderBox || !viewportObj.hasSize) return;
+    final viewportTop = viewportObj.localToGlobal(Offset.zero).dy;
+
+    // `_pendingNewStatuses` is ordered newest (index 0, very top) -> oldest (index length-1,
+    // right above `_centerKey`). Find the topmost (smallest index) unseen item that has
+    // entered the visible viewport — every older prepended item below it is also seen!
+    int? topmostSeenIdx;
+    for (int i = 0; i < _pendingNewStatuses.length; i++) {
+      final id = _pendingNewStatuses[i].id;
+      if (!_unseenNewIds.contains(id)) continue;
+      final itemObj = _unseenItemKeys[id]?.currentContext?.findRenderObject();
+      if (itemObj is RenderBox && itemObj.hasSize) {
+        final itemTop = itemObj.localToGlobal(Offset.zero).dy;
+        final itemBottom = itemTop + itemObj.size.height;
+        // Consider the post seen once at least ~24 px of its bottom edge enters the viewport
+        if (itemBottom >= viewportTop + 24) {
+          topmostSeenIdx = i;
+          break;
+        }
+      }
+    }
+
+    if (topmostSeenIdx != null) {
+      final toRemove = <String>[];
+      for (int i = topmostSeenIdx; i < _pendingNewStatuses.length; i++) {
+        final id = _pendingNewStatuses[i].id;
+        if (_unseenNewIds.contains(id)) toRemove.add(id);
+      }
+      if (toRemove.isNotEmpty) {
+        setState(() {
+          for (final id in toRemove) {
+            _unseenNewIds.remove(id);
+            _unseenItemKeys.remove(id);
+          }
+        });
+        if (_unseenNewIds.isEmpty) {
+          final client = ref.read(apiClientProvider);
+          final newest = _pendingNewStatuses.isNotEmpty
+              ? _pendingNewStatuses.first
+              : (_statuses.isNotEmpty ? _statuses.first : null);
+          if (widget.spec.kind == 'home' && client != null && newest != null) {
+            client.saveMarker(timeline: 'home', lastReadId: newest.id);
+          }
+        }
+      }
+    }
+  }
+
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
-    // Automatically clear the "↑ N new posts" badge once the user scrolls up to the top
-    if (_unseenNewCount > 0 && pos.pixels <= pos.minScrollExtent + 24) {
-      setState(() => _unseenNewCount = 0);
-      final client = ref.read(apiClientProvider);
-      final newest = _pendingNewStatuses.isNotEmpty
-          ? _pendingNewStatuses.first
-          : (_statuses.isNotEmpty ? _statuses.first : null);
-      if (widget.spec.kind == 'home' && client != null && newest != null) {
-        client.saveMarker(timeline: 'home', lastReadId: newest.id);
+    if (_unseenNewIds.isNotEmpty) {
+      if (pos.pixels <= pos.minScrollExtent + 24) {
+        _clearAllUnseenAndSaveMarker();
+      } else if (!_seenCheckScheduled) {
+        _seenCheckScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _seenCheckScheduled = false;
+          _updateSeenPrependedOnScroll();
+        });
       }
     }
     if (pos.pixels >= pos.maxScrollExtent - 400 &&
@@ -380,18 +450,23 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         hardReset: hardReset || _showingCacheOnly && !_isScrolledDown,
       );
 
-      final newlyAddedCount = merged.pendingNewStatuses
+      final newlyAddedIds = merged.pendingNewStatuses
           .where((s) => !prevPendingIds.contains(s.id))
-          .length;
+          .map((s) => s.id)
+          .toList();
 
       final hadStatusesBefore = _statuses.isNotEmpty;
       setState(() {
         _statuses = merged.visibleStatuses;
         _pendingNewStatuses = merged.pendingNewStatuses;
         if (!preservePosition || hardReset) {
-          _unseenNewCount = 0;
-        } else if (newlyAddedCount > 0) {
-          _unseenNewCount += newlyAddedCount;
+          _unseenNewIds.clear();
+          _unseenItemKeys.clear();
+        } else if (newlyAddedIds.isNotEmpty) {
+          for (final id in newlyAddedIds) {
+            _unseenNewIds.add(id);
+            _unseenItemKeys.putIfAbsent(id, GlobalKey.new);
+          }
         }
         if (hardReset || !hadStatusesBefore || _showingCacheOnly || _nextCursor == null) {
           _nextCursor = page.nextCursor;
@@ -435,20 +510,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   }
 
   void _scrollToTopOfNewStatuses() {
-    setState(() => _unseenNewCount = 0);
+    _clearAllUnseenAndSaveMarker();
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
         _scrollController.position.minScrollExtent,
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOutCubic,
       );
-    }
-    final client = ref.read(apiClientProvider);
-    final newest = _pendingNewStatuses.isNotEmpty
-        ? _pendingNewStatuses.first
-        : (_statuses.isNotEmpty ? _statuses.first : null);
-    if (widget.spec.kind == 'home' && client != null && newest != null) {
-      client.saveMarker(timeline: 'home', lastReadId: newest.id);
     }
   }
 
@@ -889,7 +957,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final totalCount = _pendingNewStatuses.length + _statuses.length;
     final hiddenCount = (totalCount - (visiblePrepended.length + localVisible.length))
         .clamp(0, totalCount);
-    final badgeCount = _unseenNewCount.clamp(0, visiblePrepended.length);
+    final badgeCount =
+        visiblePrepended.where((s) => _unseenNewIds.contains(s.id)).length;
 
     Widget buildStatusCard(FriendicaStatus status) {
       final display = status.displayStatus;
@@ -1616,6 +1685,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                             ],
                           )
                         : CustomScrollView(
+                            key: _viewportKey,
                             controller: _scrollController,
                             center: _centerKey,
                             slivers: [
@@ -1629,7 +1699,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                                       // index 0 sits right above _centerKey, last index is newest at the very top.
                                       final status =
                                           visiblePrepended[visiblePrepended.length - 1 - index];
-                                      return buildStatusCard(status);
+                                      final card = buildStatusCard(status);
+                                      final itemKey = _unseenItemKeys[status.id];
+                                      if (itemKey != null) {
+                                        return KeyedSubtree(key: itemKey, child: card);
+                                      }
+                                      return card;
                                     },
                                   ),
                                 ),
