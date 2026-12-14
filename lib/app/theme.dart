@@ -5,8 +5,13 @@ import 'package:material_ui/material_ui.dart';
 enum AppAccent {
   frio('frio', 'Frio Petrol', Color(0xFF38BDF8), Color(0xFF0284C7)),
   ocean('ocean', 'Friendica Ocean', Color(0xFF0EA5E9), Color(0xFF2563EB)),
-  emerald('emerald', 'Forest Emerald', Color(0xFF10B981), Color(0xFF059669)),
+  mastodon('mastodon', 'Mastodon Blurple', Color(0xFF6364FF), Color(0xFF563ACC)),
+  elephantIndigo('elephant_indigo', 'Elephant Indigo', Color(0xFF818CF8), Color(0xFF4F46E5)),
   amethyst('amethyst', 'Fediverse Violet', Color(0xFFA78BFA), Color(0xFF7C3AED)),
+  tuskyTeal('tusky_teal', 'Tusky Teal', Color(0xFF14B8A6), Color(0xFF0D9488)),
+  emerald('emerald', 'Forest Emerald', Color(0xFF10B981), Color(0xFF059669)),
+  nordFrost('nord_frost', 'Nord Frost', Color(0xFF88C0D0), Color(0xFF5E81AC)),
+  solarAmber('solar_amber', 'Solar Amber', Color(0xFFF59E0B), Color(0xFFD97706)),
   sunset('sunset', 'Warm Sunset', Color(0xFFFB923C), Color(0xFFEA580C)),
   rose('rose', 'Crimson Rose', Color(0xFFF43F5E), Color(0xFFE11D48)),
   graphite('graphite', 'Minimal Graphite', Color(0xFF94A3B8), Color(0xFF475569));

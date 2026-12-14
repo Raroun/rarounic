@@ -1307,6 +1307,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ),
                 position: PopupMenuPosition.over,
                 offset: const Offset(0, -10),
+                constraints: const BoxConstraints(maxHeight: 380, minWidth: 210),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 onSelected: (a) => ref.read(appAccentProvider.notifier).setAccent(a),
                 itemBuilder: (ctx) => [
