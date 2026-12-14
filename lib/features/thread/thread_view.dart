@@ -9,6 +9,7 @@ import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/mention_autocomplete.dart';
 import '../composer/composer_dialog.dart';
+import '../profile/account_profile_dialog.dart';
 import '../timeline/widgets/status_card.dart';
 
 /// Native Friendica Tree-View Thread Reader with collapsible nested comments,
@@ -37,6 +38,14 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   bool _loading = true;
   bool _showAll = false;
   bool _sendingReply = false;
+
+  void _openProfile(FriendicaAccount account) {
+    showAccountProfile(
+      context,
+      account,
+      onOpenHashtag: widget.onOpenHashtag,
+    );
+  }
   String? _error;
 
   FriendicaStatus? _replyTarget;
@@ -297,6 +306,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                           onToggleReblog: () => _toggleReblog(anc),
                           onToggleBookmark: () => _toggleBookmark(anc),
                           onHashtagTap: widget.onOpenHashtag,
+                          onAccountTap: _openProfile,
                         ),
                     ],
                     // Focal Post
@@ -313,6 +323,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       onToggleReblog: () => _toggleReblog(_focal),
                       onToggleBookmark: () => _toggleBookmark(_focal),
                       onHashtagTap: widget.onOpenHashtag,
+                      onAccountTap: _openProfile,
                     ),
                     if (tree.isNotEmpty) ...[
                       Padding(
@@ -463,6 +474,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
               onToggleReblog: () => _toggleReblog(node.status),
               onToggleBookmark: () => _toggleBookmark(node.status),
               onHashtagTap: widget.onOpenHashtag,
+              onAccountTap: _openProfile,
             ),
             if (node.children.isNotEmpty)
               Padding(
