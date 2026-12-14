@@ -16,6 +16,7 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
+import '../../shared/mention_autocomplete.dart';
 import '../../shared/responsive_dialog.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import 'bbcode_preview.dart';
@@ -1529,6 +1530,11 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            MentionAutocompleteBar(
+              controller: _bodyCtrl,
+              focusNode: _bodyFocusNode,
+              enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
+            ),
             if (expandToFill)
               Expanded(child: mainArea)
             else

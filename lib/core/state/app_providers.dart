@@ -767,6 +767,26 @@ final circlesWithMembersProvider = FutureProvider<List<FriendicaCircle>>((ref) a
   return client.getCirclesWithMembers();
 });
 
+/// Cached followed contacts (people + forums/groups) for instant `@` and `!` mention autocomplete.
+final mentionContactsProvider = FutureProvider<List<FriendicaAccount>>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  final active = ref.watch(accountsProvider).activeAccount;
+  if (client == null || active == null) return const [];
+  String accountId = active.accountId;
+  if (accountId.isEmpty) {
+    try {
+      accountId = (await client.verifyCredentials()).id;
+    } catch (_) {
+      return const [];
+    }
+  }
+  try {
+    return await client.getAllFollowing(accountId, maxPages: 10);
+  } catch (_) {
+    return const [];
+  }
+});
+
 /// Unread notification badge count from `/api/friendica/notification` (`seen == 0`),
 /// falling back to Mastodon's `/api/v1/notifications/unread_count` or summary.
 final unreadNotificationCountProvider = FutureProvider<int>((ref) async {

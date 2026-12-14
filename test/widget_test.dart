@@ -17,6 +17,7 @@ import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
 import 'package:rarounic/core/xmpp/xmpp_omemo.dart';
+import 'package:rarounic/shared/mention_autocomplete.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/features/timeline/timeline_view.dart';
 import 'package:rarounic/features/timeline/widgets/status_card.dart';
@@ -854,6 +855,37 @@ void main() {
         mSession.authHeadersForUrl('https://other.server/photo/1', 'Bearer tok'),
         isNull,
       );
+    });
+  });
+
+  group('MentionTrigger (@, !, # autocomplete)', () {
+    test('detects @user, !forum, @user@domain, and #hashtag and replaces cleanly', () {
+      final at = MentionTrigger.detect('Hallo @feb', 10);
+      expect(at, isNotNull);
+      expect(at!.sigil, '@');
+      expect(at.query, 'feb');
+      final appliedAt = at.apply('Hallo @feb', 'feb@libranet.de');
+      expect(appliedAt.text, 'Hallo @feb@libranet.de ');
+
+      final bang = MentionTrigger.detect('Frage an !frie', 14);
+      expect(bang, isNotNull);
+      expect(bang!.sigil, '!');
+      expect(bang.query, 'frie');
+      final appliedBang = bang.apply('Frage an !frie', 'friendica@forum.example');
+      expect(appliedBang.text, 'Frage an !friendica@forum.example ');
+
+      final fullHandle = MentionTrigger.detect('Hi @feb@libra', 13);
+      expect(fullHandle, isNotNull);
+      expect(fullHandle!.sigil, '@');
+      expect(fullHandle.query, 'feb@libra');
+
+      final hash = MentionTrigger.detect('Test #lin', 9);
+      expect(hash, isNotNull);
+      expect(hash!.sigil, '#');
+      expect(hash.query, 'lin');
+
+      // Plain email in middle of word must NOT trigger
+      expect(MentionTrigger.detect('mail@example.com', 16), isNull);
     });
   });
 }

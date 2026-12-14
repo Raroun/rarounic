@@ -1229,6 +1229,32 @@ class FriendicaApiClient {
     return (accounts: accounts, statuses: statuses, hashtags: hashtags);
   }
 
+  /// Searches accounts via `/api/v1/accounts/search` (supported on Friendica & Mastodon)
+  /// for live `@` and `!` mention autocomplete.
+  Future<List<FriendicaAccount>> searchAccounts(
+    String query, {
+    int limit = 15,
+    bool following = false,
+  }) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    final data = await _getJson(
+      '/api/v1/accounts/search',
+      query: {
+        'q': q,
+        'limit': limit,
+        if (following) 'following': 'true',
+      },
+    );
+    if (data is List) {
+      return data
+          .whereType<Map<String, dynamic>>()
+          .map(FriendicaAccount.fromJson)
+          .toList();
+    }
+    return const [];
+  }
+
   Future<List<String>> getTrendingTags({bool friendicaLocal = false, int limit = 15}) async {
     final data = await _getJson(
       '/api/v1/trends/tags',

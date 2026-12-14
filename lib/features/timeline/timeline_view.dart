@@ -141,6 +141,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   String _streamSearchQuery = '';
   bool _searchingServer = false;
   List<FriendicaStatus> _serverSearchResults = const [];
+  List<FriendicaAccount> _serverSearchAccounts = const [];
+  List<String> _serverSearchHashtags = const [];
   String _serverSearchedFor = '';
 
   bool get _isScrolledDown =>
@@ -182,6 +184,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _streamSearchQuery = '';
       _searchingServer = false;
       _serverSearchResults = const [];
+      _serverSearchAccounts = const [];
+      _serverSearchHashtags = const [];
       _serverSearchedFor = '';
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
@@ -206,6 +210,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         _streamSearchCtrl.clear();
         _streamSearchQuery = '';
         _serverSearchResults = const [];
+        _serverSearchAccounts = const [];
+        _serverSearchHashtags = const [];
         _serverSearchedFor = '';
       }
     });
@@ -221,6 +227,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _streamSearchCtrl.clear();
       _streamSearchQuery = '';
       _serverSearchResults = const [];
+      _serverSearchAccounts = const [];
+      _serverSearchHashtags = const [];
       _serverSearchedFor = '';
       if (close) _searchOpen = false;
     });
@@ -237,6 +245,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       if (!mounted || _streamSearchQuery.trim() != q) return;
       setState(() {
         _serverSearchResults = res.statuses;
+        _serverSearchAccounts = res.accounts;
+        _serverSearchHashtags = res.hashtags;
         _serverSearchedFor = q;
       });
     } catch (_) {
@@ -250,16 +260,38 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final q = rawQuery.trim().toLowerCase();
     if (q.isEmpty) return true;
     final d = s.displayStatus;
-    final haystack = [
+    final tagsLower = d.tags.map((t) => t.toLowerCase()).toList();
+    final authorHaystack =
+        '${d.account.effectiveName} ${d.account.username} ${d.account.acct} @${d.account.acct}'
+            .toLowerCase();
+    final fullHaystack = [
       d.plainText,
       d.effectiveTitle,
       d.spoilerText,
-      d.account.effectiveName,
-      d.account.acct,
-      d.tags.join(' '),
+      authorHaystack,
+      tagsLower.map((t) => '#$t $t').join(' '),
     ].join(' ').toLowerCase();
-    for (final token in q.split(RegExp(r'\s+'))) {
-      if (token.isNotEmpty && !haystack.contains(token)) return false;
+
+    for (final rawToken in q.split(RegExp(r'\s+'))) {
+      if (rawToken.isEmpty) continue;
+      final isNegated = rawToken.startsWith('-') && rawToken.length > 1;
+      final token = isNegated ? rawToken.substring(1) : rawToken;
+
+      bool matched;
+      if (token.startsWith('#') && token.length > 1) {
+        final needle = token.substring(1);
+        matched = tagsLower.any((t) => t.contains(needle)) ||
+            d.plainText.toLowerCase().contains('#$needle');
+      } else if ((token.startsWith('@') || token.startsWith('!')) && token.length > 1) {
+        final needle = token.substring(1);
+        matched = authorHaystack.contains(needle) ||
+            d.plainText.toLowerCase().contains(token) ||
+            d.plainText.toLowerCase().contains('@$needle');
+      } else {
+        matched = fullHaystack.contains(token);
+      }
+
+      if (isNegated ? matched : !matched) return false;
     }
     return true;
   }
@@ -1293,6 +1325,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         _streamSearchQuery = v;
                         if (v.trim() != _serverSearchedFor) {
                           _serverSearchResults = const [];
+                          _serverSearchAccounts = const [];
+                          _serverSearchHashtags = const [];
                           _serverSearchedFor = '';
                         }
                       }),
@@ -1303,8 +1337,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         prefixIcon: const Icon(Icons.search_rounded, size: 17),
                         prefixIconConstraints: const BoxConstraints(minWidth: 34),
                         hintText: context.tr(
-                          'In „${widget.spec.localizedTitle(true)}“ suchen…',
-                          'Search in "${widget.spec.localizedTitle(false)}"…',
+                          'Suche: Text, #Hashtag, @User, -Ausschluss…',
+                          'Search: text, #hashtag, @user, -exclude…',
                         ),
                         suffixIcon: _streamSearchQuery.isNotEmpty
                             ? IconButton(
@@ -1373,6 +1407,88 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   icon: const Icon(Icons.close_rounded, size: 18),
                 ),
               ],
+            ),
+          ),
+        if (_searchOpen &&
+            (_serverSearchAccounts.isNotEmpty ||
+                _serverSearchHashtags.isNotEmpty ||
+                (_streamSearchQuery.trim().startsWith('#') &&
+                    _streamSearchQuery.trim().length > 1 &&
+                    !_streamSearchQuery.trim().contains(' ') &&
+                    widget.onOpenHashtag != null)))
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.isDeckColumn ? 10 : (isCompactMobile ? 10 : 18),
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.7),
+              border: Border(
+                bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+              ),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  if (_streamSearchQuery.trim().startsWith('#') &&
+                      _streamSearchQuery.trim().length > 1 &&
+                      !_streamSearchQuery.trim().contains(' ') &&
+                      widget.onOpenHashtag != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ActionChip(
+                        avatar: Icon(Icons.tag_rounded, size: 15, color: cs.primary),
+                        label: Text(
+                          context.tr(
+                            '${_streamSearchQuery.trim()} Stream öffnen',
+                            'Open ${_streamSearchQuery.trim()} stream',
+                          ),
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => widget.onOpenHashtag!(
+                          _streamSearchQuery.trim().substring(1),
+                        ),
+                      ),
+                    ),
+                  for (final tag in _serverSearchHashtags.take(6))
+                    if (widget.onOpenHashtag != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          avatar: const Icon(Icons.tag_rounded, size: 14),
+                          label: Text('#$tag', style: const TextStyle(fontSize: 11.5)),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => widget.onOpenHashtag!(tag),
+                        ),
+                      ),
+                  for (final acc in _serverSearchAccounts.take(6))
+                    if (widget.onOpenAccount != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          avatar: CircleAvatar(
+                            radius: 10,
+                            backgroundImage: acc.avatar.isNotEmpty
+                                ? NetworkImage(acc.avatar)
+                                : null,
+                            child: acc.avatar.isEmpty
+                                ? const Icon(Icons.person_rounded, size: 12)
+                                : null,
+                          ),
+                          label: Text(
+                            '${acc.effectiveName} (@${acc.acct})',
+                            style: const TextStyle(fontSize: 11.5),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => widget.onOpenAccount!(acc),
+                        ),
+                      ),
+                ],
+              ),
             ),
           ),
         if (_error != null)

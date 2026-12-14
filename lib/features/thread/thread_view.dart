@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/mention_autocomplete.dart';
 import '../composer/composer_dialog.dart';
 import '../timeline/widgets/status_card.dart';
 
@@ -386,6 +387,10 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                     child: Text(context.tr('Voll-Editor', 'Full editor')),
                   ),
                 ],
+              ),
+              MentionAutocompleteBar(
+                controller: _quickReplyController,
+                enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
               ),
               Row(
                 children: [
