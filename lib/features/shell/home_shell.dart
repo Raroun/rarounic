@@ -1260,7 +1260,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
         // Bottom Theme, Accent & Menu-Order Bar
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: sb.border)),
           ),
@@ -1268,15 +1268,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             children: [
               for (final a in AppAccent.values)
                 Padding(
-                  padding: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.only(right: 4),
                   child: Tooltip(
                     message: a.label,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: () => ref.read(appAccentProvider.notifier).setAccent(a),
                       child: Container(
-                        width: 17,
-                        height: 17,
+                        width: 16,
+                        height: 16,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: a.primary,

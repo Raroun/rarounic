@@ -7,7 +7,9 @@ enum AppAccent {
   ocean('ocean', 'Friendica Ocean', Color(0xFF0EA5E9), Color(0xFF2563EB)),
   emerald('emerald', 'Forest Emerald', Color(0xFF10B981), Color(0xFF059669)),
   amethyst('amethyst', 'Fediverse Violet', Color(0xFFA78BFA), Color(0xFF7C3AED)),
-  sunset('sunset', 'Warm Sunset', Color(0xFFFB923C), Color(0xFFEA580C));
+  sunset('sunset', 'Warm Sunset', Color(0xFFFB923C), Color(0xFFEA580C)),
+  rose('rose', 'Crimson Rose', Color(0xFFF43F5E), Color(0xFFE11D48)),
+  graphite('graphite', 'Minimal Graphite', Color(0xFF94A3B8), Color(0xFF475569));
 
   const AppAccent(this.id, this.label, this.primary, this.secondary);
   final String id;
