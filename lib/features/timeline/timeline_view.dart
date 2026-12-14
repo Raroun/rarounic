@@ -134,6 +134,15 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   bool _onlyMedia = false;
   bool _excludeReplies = true;
 
+  // Per-stream inline search
+  bool _searchOpen = false;
+  final _streamSearchCtrl = TextEditingController();
+  final _streamSearchFocus = FocusNode();
+  String _streamSearchQuery = '';
+  bool _searchingServer = false;
+  List<FriendicaStatus> _serverSearchResults = const [];
+  String _serverSearchedFor = '';
+
   bool get _isScrolledDown =>
       _scrollController.hasClients &&
       _scrollController.position.pixels > _scrollController.position.minScrollExtent + 24;
@@ -168,6 +177,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _showingCacheOnly = false;
       _timelineDisabledOnServer = false;
       _error = null;
+      _searchOpen = false;
+      _streamSearchCtrl.clear();
+      _streamSearchQuery = '';
+      _searchingServer = false;
+      _serverSearchResults = const [];
+      _serverSearchedFor = '';
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -179,7 +194,74 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void dispose() {
     _autoRefreshTimer?.cancel();
     _scrollController.dispose();
+    _streamSearchCtrl.dispose();
+    _streamSearchFocus.dispose();
     super.dispose();
+  }
+
+  void _toggleStreamSearch() {
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen) {
+        _streamSearchCtrl.clear();
+        _streamSearchQuery = '';
+        _serverSearchResults = const [];
+        _serverSearchedFor = '';
+      }
+    });
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _streamSearchFocus.requestFocus();
+      });
+    }
+  }
+
+  void _clearStreamSearch({bool close = false}) {
+    setState(() {
+      _streamSearchCtrl.clear();
+      _streamSearchQuery = '';
+      _serverSearchResults = const [];
+      _serverSearchedFor = '';
+      if (close) _searchOpen = false;
+    });
+  }
+
+  Future<void> _runServerSearch() async {
+    final q = _streamSearchQuery.trim();
+    if (q.isEmpty || _searchingServer) return;
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    setState(() => _searchingServer = true);
+    try {
+      final res = await client.searchV2(q, limit: 30);
+      if (!mounted || _streamSearchQuery.trim() != q) return;
+      setState(() {
+        _serverSearchResults = res.statuses;
+        _serverSearchedFor = q;
+      });
+    } catch (_) {
+      // Keep local stream matches if server search fails
+    } finally {
+      if (mounted) setState(() => _searchingServer = false);
+    }
+  }
+
+  bool _matchesStreamSearch(FriendicaStatus s, String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final d = s.displayStatus;
+    final haystack = [
+      d.plainText,
+      d.effectiveTitle,
+      d.spoilerText,
+      d.account.effectiveName,
+      d.account.acct,
+      d.tags.join(' '),
+    ].join(' ').toLowerCase();
+    for (final token in q.split(RegExp(r'\s+'))) {
+      if (token.isNotEmpty && !haystack.contains(token)) return false;
+    }
+    return true;
   }
 
   void _onScroll() {
@@ -745,13 +827,36 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       for (final rule in filters) {
         if (rule.matches(s)) return false;
       }
+      if (!_matchesStreamSearch(s, _streamSearchQuery)) return false;
       return true;
     }
 
     final visiblePrepended = _pendingNewStatuses.where(matchesAllFilters).toList();
-    final visibleStatuses = _statuses.where(matchesAllFilters).toList();
+    final localVisible = _statuses.where(matchesAllFilters).toList();
+    final List<FriendicaStatus> visibleStatuses;
+    if (_streamSearchQuery.trim().isNotEmpty &&
+        _serverSearchedFor == _streamSearchQuery.trim() &&
+        _serverSearchResults.isNotEmpty) {
+      final existingIds = {
+        for (final s in visiblePrepended) s.id,
+        for (final s in localVisible) s.id,
+      };
+      final extra = _serverSearchResults
+          .where((s) => !existingIds.contains(s.id))
+          .where((s) {
+        if (!_matchesProtocolAndType(s, protoFilter, accTypeFilter)) return false;
+        for (final rule in filters) {
+          if (rule.matches(s)) return false;
+        }
+        return true;
+      }).toList();
+      visibleStatuses = [...localVisible, ...extra];
+    } else {
+      visibleStatuses = localVisible;
+    }
     final totalCount = _pendingNewStatuses.length + _statuses.length;
-    final hiddenCount = totalCount - (visiblePrepended.length + visibleStatuses.length);
+    final hiddenCount = (totalCount - (visiblePrepended.length + localVisible.length))
+        .clamp(0, totalCount);
     final badgeCount = _unseenNewCount.clamp(0, visiblePrepended.length);
 
     Widget buildStatusCard(FriendicaStatus status) {
@@ -813,7 +918,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         followedTags.any((t) => t.toLowerCase() == widget.spec.param!.toLowerCase());
     final isCompactMobile = !widget.isDeckColumn && MediaQuery.sizeOf(context).width < 960;
     final showTitleBar = !isCompactMobile || isTagView;
-    final showTabsSubBar = !widget.isDeckColumn && (isHomeFamily || supportsSort);
+    final showTabsSubBar =
+        !widget.isDeckColumn && (isHomeFamily || supportsSort || isCompactMobile);
 
     return Column(
       children: [
@@ -933,6 +1039,18 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     },
                   ),
                 ],
+                IconButton(
+                  tooltip: _searchOpen
+                      ? context.tr('Suche schließen', 'Close search')
+                      : context.tr('In diesem Stream suchen', 'Search in this stream'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _toggleStreamSearch,
+                  icon: Icon(
+                    _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+                    size: 20,
+                    color: _searchOpen || _streamSearchQuery.isNotEmpty ? cs.primary : null,
+                  ),
+                ),
                 IconButton(
                   tooltip: context.tr('Aktualisieren', 'Refresh'),
                   visualDensity: VisualDensity.compact,
@@ -1124,8 +1242,120 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                           : null,
                     ),
                   ],
+                  if (!showTitleBar) ...[
+                    const SizedBox(width: 6),
+                    FilterChip(
+                      avatar: Icon(
+                        _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+                        size: 15,
+                      ),
+                      label: Text(
+                        context.tr('Suchen', 'Search'),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      selected: _searchOpen || _streamSearchQuery.isNotEmpty,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => _toggleStreamSearch(),
+                    ),
+                  ],
                 ],
               ),
+            ),
+          ),
+        if (_searchOpen)
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.isDeckColumn ? 10 : (isCompactMobile ? 10 : 18),
+              vertical: 8,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(
+                bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 36,
+                    child: TextField(
+                      controller: _streamSearchCtrl,
+                      focusNode: _streamSearchFocus,
+                      style: const TextStyle(fontSize: 13),
+                      textInputAction: TextInputAction.search,
+                      onChanged: (v) => setState(() {
+                        _streamSearchQuery = v;
+                        if (v.trim() != _serverSearchedFor) {
+                          _serverSearchResults = const [];
+                          _serverSearchedFor = '';
+                        }
+                      }),
+                      onSubmitted: (_) => _runServerSearch(),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        prefixIcon: const Icon(Icons.search_rounded, size: 17),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 34),
+                        hintText: context.tr(
+                          'In „${widget.spec.localizedTitle(true)}“ suchen…',
+                          'Search in "${widget.spec.localizedTitle(false)}"…',
+                        ),
+                        suffixIcon: _streamSearchQuery.isNotEmpty
+                            ? IconButton(
+                                tooltip: context.tr('Eingabe leeren', 'Clear'),
+                                icon: const Icon(Icons.clear_rounded, size: 16),
+                                onPressed: () => _clearStreamSearch(close: false),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+                if (_streamSearchQuery.trim().isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '${visiblePrepended.length + visibleStatuses.length}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: cs.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: context.tr(
+                      'Auch ältere Beiträge auf dem Server durchsuchen',
+                      'Also search older posts on the server',
+                    ),
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      ),
+                      onPressed: _searchingServer ? null : _runServerSearch,
+                      icon: _searchingServer
+                          ? const SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.cloud_outlined, size: 15),
+                      label: Text(
+                        context.tr('Server', 'Server'),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: context.tr('Suche schließen', 'Close search'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _clearStreamSearch(close: true),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
             ),
           ),
         if (_error != null)
@@ -1210,18 +1440,46 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                               const SizedBox(height: 12),
                               Center(
                                 child: Text(
-                                  hiddenCount > 0
+                                  _streamSearchQuery.trim().isNotEmpty
                                       ? context.tr(
-                                          'Alle $hiddenCount Beiträge durch aktive Filter ausgeblendet.',
-                                          'All $hiddenCount posts hidden by active filters.',
+                                          'Keine Treffer für „${_streamSearchQuery.trim()}“ in den geladenen Beiträgen.',
+                                          'No matches for "${_streamSearchQuery.trim()}" in loaded posts.',
                                         )
-                                      : context.tr(
-                                          'Keine Beiträge in diesem Stream.',
-                                          'No posts in this stream.',
-                                        ),
+                                      : hiddenCount > 0
+                                          ? context.tr(
+                                              'Alle $hiddenCount Beiträge durch aktive Filter ausgeblendet.',
+                                              'All $hiddenCount posts hidden by active filters.',
+                                            )
+                                          : context.tr(
+                                              'Keine Beiträge in diesem Stream.',
+                                              'No posts in this stream.',
+                                            ),
                                   style: TextStyle(color: cs.onSurfaceVariant),
+                                  textAlign: TextAlign.center,
                                 ),
                               ),
+                              if (_streamSearchQuery.trim().isNotEmpty &&
+                                  _serverSearchedFor != _streamSearchQuery.trim()) ...[
+                                const SizedBox(height: 12),
+                                Center(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: _searchingServer ? null : _runServerSearch,
+                                    icon: _searchingServer
+                                        ? const SizedBox(
+                                            width: 15,
+                                            height: 15,
+                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.cloud_outlined, size: 17),
+                                    label: Text(
+                                      context.tr(
+                                        'Auf dem Server suchen',
+                                        'Search on server',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           )
                         : CustomScrollView(
