@@ -130,36 +130,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     final active = ref.read(accountsProvider).activeAccount;
     if (client == null || active == null) return;
     setState(() => _scanningPosts = true);
-    try {
-      final byId = <String, FriendicaStatus>{};
+    final byId = <String, FriendicaStatus>{};
 
-      // 1. Instant local SQLite cache (all cached streams)
-      final cached = await ref
-          .read(localDatabaseProvider)
-          .loadAllCachedStatusesForAccount(active.id, limit: 400);
-      for (final s in cached) {
-        final d = s.displayStatus;
-        byId[d.id] = d;
-      }
-
-      // 2. Fetch up to 120 of the user's own posts (including media & replies) from server
-      String? cursor;
-      for (int page = 0; page < 3; page++) {
-        final res = await client.getAccountStatuses(
-          active.accountId,
-          order: TimelineOrder.created,
-          limit: 40,
-          maxId: cursor,
-          excludeReplies: false,
-        );
-        for (final s in res.items) {
-          final d = s.displayStatus;
-          byId[d.id] = d;
-        }
-        if (res.nextCursor == null || res.items.isEmpty) break;
-        cursor = res.nextCursor;
-      }
-
+    void publishIndex() {
       if (!mounted) return;
       final all = byId.values.toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -167,8 +140,54 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         _indexedPosts = all;
         _usageCache.clear();
       });
-    } catch (_) {
-      // Non-fatal: usage scanning is an enhancement
+    }
+
+    try {
+      // 1. Instant local SQLite cache (all cached streams) — isolated try/catch so
+      //    a network failure in step 2 never wipes the local index!
+      try {
+        final cached = await ref
+            .read(localDatabaseProvider)
+            .loadAllCachedStatusesForAccount(active.id, limit: 400);
+        for (final s in cached) {
+          final d = s.displayStatus;
+          byId[d.id] = d;
+        }
+        if (byId.isNotEmpty) publishIndex();
+      } catch (_) {}
+
+      // 2. Fetch up to 200 of the user's own posts (using stable ID pagination)
+      String accountId = active.accountId;
+      if (accountId.isEmpty) {
+        try {
+          final me = await client.verifyCredentials();
+          accountId = me.id;
+        } catch (_) {}
+      }
+
+      if (accountId.isNotEmpty) {
+        String? cursor;
+        for (int page = 0; page < 5; page++) {
+          try {
+            final res = await client.getAccountStatuses(
+              accountId,
+              order: TimelineOrder.id,
+              limit: 40,
+              maxId: cursor,
+              excludeReplies: false,
+            );
+            for (final s in res.items) {
+              final d = s.displayStatus;
+              byId[d.id] = d;
+            }
+            if (res.items.isNotEmpty) publishIndex();
+            if (res.nextCursor == null || res.items.isEmpty) break;
+            cursor = res.nextCursor;
+          } catch (_) {
+            break;
+          }
+        }
+      }
     } finally {
       if (mounted) setState(() => _scanningPosts = false);
     }
@@ -180,13 +199,16 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     if (cached != null) return cached;
 
     final needle = photo.id.toLowerCase();
+    final mediaIdStr = photo.mediaId?.toString();
     final hits = <FriendicaStatus>[];
     for (final s in _indexedPosts) {
       bool matched = false;
       for (final m in s.mediaAttachments) {
         if (m.url.toLowerCase().contains(needle) ||
             (m.previewUrl?.toLowerCase().contains(needle) ?? false) ||
-            (photo.mediaId != null && m.id == photo.mediaId.toString())) {
+            (m.remoteUrl?.toLowerCase().contains(needle) ?? false) ||
+            (m.previewRemoteUrl?.toLowerCase().contains(needle) ?? false) ||
+            (mediaIdStr != null && m.id == mediaIdStr)) {
           matched = true;
           break;
         }
@@ -3032,8 +3054,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     Expanded(
                       child: Text(
                         context.tr(
-                          'Verwendung in Beiträgen (${usedIn.length})',
-                          'Used in posts (${usedIn.length})',
+                          'Verwendung in Beiträgen (${usedIn.isNotEmpty ? usedIn.length : (detail?.commentExcerpts.length ?? 0)})',
+                          'Used in posts (${usedIn.isNotEmpty ? usedIn.length : (detail?.commentExcerpts.length ?? 0)})',
                         ),
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),
@@ -3073,15 +3095,85 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                   ),
                 ],
                 const SizedBox(height: 8),
-                if (usedIn.isEmpty && (detail == null || detail.commentsCount == 0))
+                if (usedIn.isEmpty && (detail == null || detail.commentExcerpts.isEmpty))
                   Text(
-                    context.tr(
-                      'In keinem der ${_indexedPosts.length} geprüften Beiträge gefunden (unverwendet).',
-                      'Not found in any of the ${_indexedPosts.length} scanned posts (unused).',
-                    ),
+                    _scanningPosts && _indexedPosts.isEmpty
+                        ? context.tr(
+                            'Prüfe Beiträge auf Verwendung dieses Fotos…',
+                            'Scanning posts for usages of this photo…',
+                          )
+                        : context.tr(
+                            'In keinem der ${_indexedPosts.length} geprüften Beiträge gefunden (unverwendet).',
+                            'Not found in any of the ${_indexedPosts.length} scanned posts (unused).',
+                          ),
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   )
                 else ...[
+                  if (usedIn.isEmpty && detail != null && detail.commentExcerpts.isNotEmpty)
+                    for (final ex in detail.commentExcerpts.take(5))
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: (widget.onSelectStatus != null && ex.id.isNotEmpty)
+                            ? () async {
+                                final client = ref.read(apiClientProvider);
+                                if (client == null) return;
+                                try {
+                                  final st = await client.getStatus(ex.id);
+                                  if (!context.mounted) return;
+                                  if (isSheet) Navigator.pop(context);
+                                  widget.onSelectStatus!(st);
+                                } catch (_) {}
+                              }
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.link_rounded, size: 15, color: cs.primary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      ex.text.trim().isNotEmpty
+                                          ? ex.text.trim()
+                                          : context.tr(
+                                              '(Verknüpfter Foto-Beitrag)',
+                                              '(Linked photo post)',
+                                            ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    if (ex.author.isNotEmpty || ex.createdAt.isNotEmpty)
+                                      Text(
+                                        [
+                                          if (ex.author.isNotEmpty) ex.author,
+                                          if (ex.createdAt.isNotEmpty) ex.createdAt,
+                                        ].join(' • '),
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (widget.onSelectStatus != null && ex.id.isNotEmpty)
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                   for (final post in usedIn.take(8))
                     InkWell(
                       borderRadius: BorderRadius.circular(10),
