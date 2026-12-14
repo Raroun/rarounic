@@ -393,15 +393,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   void _scrollToLatest({bool animate = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_chatScrollCtrl.hasClients) return;
-      final target = _chatScrollCtrl.position.maxScrollExtent;
       if (animate) {
         _chatScrollCtrl.animateTo(
-          target,
+          0,
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOut,
         );
       } else {
-        _chatScrollCtrl.jumpTo(target);
+        _chatScrollCtrl.jumpTo(0);
       }
     });
   }
@@ -557,7 +556,6 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         full.sort((a, b) => a.createdAt.compareTo(b.createdAt));
         if (mounted && _selectedGroupKey == group.key && full.isNotEmpty) {
           setState(() => _expandedConversationMessages = full);
-          _scrollToLatest();
         }
       } catch (_) {
         // Fallback silently to already loaded messages
@@ -1421,12 +1419,16 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         Expanded(
           child: ListView.builder(
             controller: _chatScrollCtrl,
+            reverse: true,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             itemCount: msgs.length,
             itemBuilder: (context, i) {
-              final m = msgs[i];
+              final msgIndex = msgs.length - 1 - i;
+              final m = msgs[msgIndex];
               final isMe = m.senderScreenName.toLowerCase() == myUser.toLowerCase();
-              final prevDay = i > 0 ? DateFormat('yyyy-MM-dd').format(msgs[i - 1].createdAt.toLocal()) : null;
+              final prevDay = msgIndex > 0
+                  ? DateFormat('yyyy-MM-dd').format(msgs[msgIndex - 1].createdAt.toLocal())
+                  : null;
               final curDay = DateFormat('yyyy-MM-dd').format(m.createdAt.toLocal());
               final showDayDivider = prevDay != curDay;
 
