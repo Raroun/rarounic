@@ -26,7 +26,7 @@ enum AppAccent {
       AppAccent.values.firstWhere((a) => a.id == id, orElse: () => AppAccent.frio);
 }
 
-class SidebarPalette {
+class SidebarPalette extends ThemeExtension<SidebarPalette> {
   const SidebarPalette({
     required this.bg,
     required this.surface,
@@ -44,6 +44,40 @@ class SidebarPalette {
   final Color muted;
   final Color hover;
   final Color selectedRing;
+
+  @override
+  SidebarPalette copyWith({
+    Color? bg,
+    Color? surface,
+    Color? border,
+    Color? text,
+    Color? muted,
+    Color? hover,
+    Color? selectedRing,
+  }) =>
+      SidebarPalette(
+        bg: bg ?? this.bg,
+        surface: surface ?? this.surface,
+        border: border ?? this.border,
+        text: text ?? this.text,
+        muted: muted ?? this.muted,
+        hover: hover ?? this.hover,
+        selectedRing: selectedRing ?? this.selectedRing,
+      );
+
+  @override
+  SidebarPalette lerp(covariant ThemeExtension<SidebarPalette>? other, double t) {
+    if (other is! SidebarPalette) return this;
+    return SidebarPalette(
+      bg: Color.lerp(bg, other.bg, t)!,
+      surface: Color.lerp(surface, other.surface, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      text: Color.lerp(text, other.text, t)!,
+      muted: Color.lerp(muted, other.muted, t)!,
+      hover: Color.lerp(hover, other.hover, t)!,
+      selectedRing: Color.lerp(selectedRing, other.selectedRing, t)!,
+    );
+  }
 }
 
 class RarounicTheme {
@@ -78,9 +112,10 @@ class RarounicTheme {
     selectedRing: Color(0xFF0F172A),
   );
 
-  /// Returns the theme-appropriate sidebar palette (light in Light Mode, dark in Dark Mode).
+  /// Returns the theme-appropriate (and smoothly interpolated) sidebar palette.
   static SidebarPalette sidebarOf(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark ? darkSidebar : lightSidebar;
+    return Theme.of(context).extension<SidebarPalette>() ??
+        (Theme.of(context).brightness == Brightness.dark ? darkSidebar : lightSidebar);
   }
 
   static ThemeData light(AppAccent accent) {
@@ -130,6 +165,7 @@ class RarounicTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
+      extensions: const [lightSidebar],
     );
   }
 
@@ -185,6 +221,7 @@ class RarounicTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
+      extensions: const [darkSidebar],
     );
   }
 
