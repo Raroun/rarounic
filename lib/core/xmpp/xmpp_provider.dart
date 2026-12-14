@@ -466,7 +466,10 @@ class XmppNotifier extends Notifier<XmppState> {
   /// silently downgrades to plaintext!), or `null` on success.
   Future<String?> sendMessage(String toBareJid, String body) async {
     final text = body.trim();
-    if (text.isEmpty || _client == null || !_client!.isConnected) return null;
+    if (text.isEmpty) return null;
+    if (_client == null || !_client!.isConnected) {
+      return 'XMPP ist gerade nicht verbunden – Nachricht konnte nicht gesendet werden.';
+    }
     final clean = toBareJid.toLowerCase();
     final contact = state.contacts[clean];
     final isGroupchat = contact?.isMuc ?? false;
@@ -538,10 +541,10 @@ class XmppNotifier extends Notifier<XmppState> {
       isGroupchat: isGroupchat,
     );
 
-    // For 1:1 chats append immediately; for MUC rooms the server echoes back
-    if (!isGroupchat) {
-      await _appendMessage(sent);
-    }
+    // Append immediately for BOTH 1:1 chats and MUC rooms so the sent message is
+    // visible right away even if a MUC echo is delayed or missed; server echoes
+    // are deduplicated in _appendMessage.
+    await _appendMessage(sent);
     return null;
   }
 
@@ -1033,12 +1036,14 @@ class XmppNotifier extends Notifier<XmppState> {
       }
     }
 
-    // Deduplicate by exact stanza ID or near-identical MUC/MAM replay
+    // Deduplicate by exact stanza ID or near-identical MUC/MAM echo/replay
     final isDuplicate = list.any((m) {
       if (m.id == msg.id) return true;
-      if (m.senderName.toLowerCase() == msg.senderName.toLowerCase() &&
+      final sameSender = m.senderName.toLowerCase() == msg.senderName.toLowerCase() ||
+          (m.isOutgoing && msg.isOutgoing);
+      if (sameSender &&
           m.body == msg.body &&
-          m.timestamp.difference(msg.timestamp).inSeconds.abs() <= 5) {
+          m.timestamp.difference(msg.timestamp).inSeconds.abs() <= 15) {
         return true;
       }
       return false;
