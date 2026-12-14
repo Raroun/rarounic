@@ -1086,10 +1086,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
               border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
                   if (isHomeFamily && widget.onSwitchStream != null) ...[
                     if (caps.supportsNativeTimelineOrder) ...[
                       _StreamTabPill(
@@ -1242,24 +1245,26 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                           : null,
                     ),
                   ],
-                  if (!showTitleBar) ...[
-                    const SizedBox(width: 6),
-                    FilterChip(
-                      avatar: Icon(
-                        _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
-                        size: 15,
-                      ),
-                      label: Text(
-                        context.tr('Suchen', 'Search'),
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
-                      selected: _searchOpen || _streamSearchQuery.isNotEmpty,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => _toggleStreamSearch(),
+                      ],
                     ),
-                  ],
+                  ),
+                ),
+                if (!showTitleBar) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: _searchOpen
+                        ? context.tr('Suche schließen', 'Close search')
+                        : context.tr('In diesem Stream suchen', 'Search in this stream'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _toggleStreamSearch,
+                    icon: Icon(
+                      _searchOpen ? Icons.search_off_rounded : Icons.search_rounded,
+                      size: 20,
+                      color: _searchOpen || _streamSearchQuery.isNotEmpty ? cs.primary : null,
+                    ),
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
         if (_searchOpen)
@@ -1328,24 +1333,36 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       'Auch ältere Beiträge auf dem Server durchsuchen',
                       'Also search older posts on the server',
                     ),
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      ),
-                      onPressed: _searchingServer ? null : _runServerSearch,
-                      icon: _searchingServer
-                          ? const SizedBox(
-                              width: 13,
-                              height: 13,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.cloud_outlined, size: 15),
-                      label: Text(
-                        context.tr('Server', 'Server'),
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
-                    ),
+                    child: (isCompactMobile || widget.isDeckColumn)
+                        ? IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _searchingServer ? null : _runServerSearch,
+                            icon: _searchingServer
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : Icon(Icons.cloud_outlined, size: 19, color: cs.primary),
+                          )
+                        : OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            ),
+                            onPressed: _searchingServer ? null : _runServerSearch,
+                            icon: _searchingServer
+                                ? const SizedBox(
+                                    width: 13,
+                                    height: 13,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.cloud_outlined, size: 15),
+                            label: Text(
+                              context.tr('Server', 'Server'),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
                   ),
                 ],
                 const SizedBox(width: 4),
