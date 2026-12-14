@@ -21,7 +21,7 @@
 **Rarounic** möchte dieses Erlebnis im Alltag noch ein Stück angenehmer machen. Die App wurde von Grund auf speziell für Friendica gebaut (nicht als angepasster Mastodon-Client) und passt sich jeweils an das Gerät an, auf dem du gerade liest und schreibst — entspannt am großen Bildschirm oder unterwegs auf dem Smartphone.
 
 > [!NOTE]
-> **Alpha-Status:** Rarounic befindet sich derzeit in einer frühen **Alpha-Phase**. Empfohlen und aktiv getestet sind aktuell nur **Windows** (insbesondere die **Portable-Version**) und **Android**. Die Builds für **Linux**, **macOS** und **iOS** sind noch nicht fertiggestellt bzw. noch nicht auf echten Geräten getestet.
+> **Beta-Status:** Rarounic befindet sich derzeit in der **Beta-Phase**. Empfohlen und aktiv getestet sind **Windows** (insbesondere die **Portable-Version**), **Linux**, **macOS** und **Android**. Der Build für **iOS** ist noch nicht vollständig auf echten Geräten getestet.
 
 ---
 
@@ -130,7 +130,7 @@ Rarounic ist freie Software unter der **GNU Affero General Public License v3.0 o
 **Rarounic** aims to make that everyday experience even more pleasant. Built from the ground up specifically for Friendica (not as an adapted Mastodon client), it adapts naturally to whatever device you are reading and writing on — relaxed on a large desktop screen or on the go on your phone.
 
 > [!NOTE]
-> **Alpha Status:** Rarounic is currently in early **alpha**. Right now, only **Windows** (especially the **Portable edition**) and **Android** are recommended and actively tested. Builds for **Linux**, **macOS**, and **iOS** are not yet finished or tested on real devices.
+> **Beta Status:** Rarounic is currently in **beta**. Recommended and actively tested platforms are **Windows** (especially the **Portable edition**), **Linux**, **macOS**, and **Android**. The **iOS** build has not yet been fully tested on real devices.
 
 ---
 
