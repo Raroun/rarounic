@@ -9,6 +9,7 @@ import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../profile/account_profile_dialog.dart';
 
 class NotificationsView extends ConsumerStatefulWidget {
   const NotificationsView({super.key, required this.onSelectStatus});
@@ -24,6 +25,14 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
   bool _loading = true;
   String? _error;
   String _filter = 'all'; // all | unread | mention | favourite | reblog | follow
+
+  void _openProfile(FriendicaAccount account) {
+    showAccountProfile(
+      context,
+      account,
+      onSelectStatus: widget.onSelectStatus,
+    );
+  }
 
   @override
   void initState() {
@@ -252,37 +261,64 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                                 child: isWide
                                     ? Row(
                                         children: [
-                                          CircleAvatar(
-                                            radius: 22,
-                                            backgroundImage: req.avatar.isNotEmpty
-                                                ? CachedNetworkImageProvider(req.avatar)
-                                                : null,
-                                            child: req.avatar.isEmpty
-                                                ? const Icon(Icons.person)
-                                                : null,
-                                          ),
-                                          const SizedBox(width: 12),
                                           Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  req.effectiveName,
-                                                  style:
-                                                      const TextStyle(fontWeight: FontWeight.w700),
-                                                  overflow: TextOverflow.ellipsis,
+                                            child: Tooltip(
+                                              message: context.tr(
+                                                'Profil & Beiträge ansehen',
+                                                'View profile & posts',
+                                              ),
+                                              child: InkWell(
+                                                borderRadius: BorderRadius.circular(10),
+                                                onTap: () => _openProfile(req),
+                                                child: Padding(
+                                                  padding: const EdgeInsets.symmetric(
+                                                    vertical: 2,
+                                                    horizontal: 2,
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      CircleAvatar(
+                                                        radius: 22,
+                                                        backgroundImage: req.avatar.isNotEmpty
+                                                            ? CachedNetworkImageProvider(req.avatar)
+                                                            : null,
+                                                        child: req.avatar.isEmpty
+                                                            ? const Icon(Icons.person)
+                                                            : null,
+                                                      ),
+                                                      const SizedBox(width: 12),
+                                                      Expanded(
+                                                        child: Column(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment.start,
+                                                          children: [
+                                                            Text(
+                                                              req.effectiveName,
+                                                              style: const TextStyle(
+                                                                fontWeight: FontWeight.w700,
+                                                              ),
+                                                              overflow: TextOverflow.ellipsis,
+                                                            ),
+                                                            Text(
+                                                              '@${req.acct}',
+                                                              style: Theme.of(context)
+                                                                  .textTheme
+                                                                  .bodySmall
+                                                                  ?.copyWith(
+                                                                    color: cs.onSurfaceVariant,
+                                                                  ),
+                                                              overflow: TextOverflow.ellipsis,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
                                                 ),
-                                                Text(
-                                                  '@${req.acct}',
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .bodySmall
-                                                      ?.copyWith(color: cs.onSurfaceVariant),
-                                                  overflow: TextOverflow.ellipsis,
-                                                ),
-                                              ],
+                                              ),
                                             ),
                                           ),
+                                          const SizedBox(width: 8),
                                           Wrap(
                                             spacing: 6,
                                             children: [
@@ -308,40 +344,50 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
                                     : Column(
                                         crossAxisAlignment: CrossAxisAlignment.stretch,
                                         children: [
-                                          Row(
-                                            children: [
-                                              CircleAvatar(
-                                                radius: 20,
-                                                backgroundImage: req.avatar.isNotEmpty
-                                                    ? CachedNetworkImageProvider(req.avatar)
-                                                    : null,
-                                                child: req.avatar.isEmpty
-                                                    ? const Icon(Icons.person)
-                                                    : null,
-                                              ),
-                                              const SizedBox(width: 10),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      req.effectiveName,
-                                                      style: const TextStyle(
-                                                          fontWeight: FontWeight.w700),
-                                                      overflow: TextOverflow.ellipsis,
-                                                    ),
-                                                    Text(
-                                                      '@${req.acct}',
-                                                      style: Theme.of(context)
-                                                          .textTheme
-                                                          .bodySmall
-                                                          ?.copyWith(color: cs.onSurfaceVariant),
-                                                      overflow: TextOverflow.ellipsis,
-                                                    ),
-                                                  ],
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(10),
+                                            onTap: () => _openProfile(req),
+                                            child: Row(
+                                              children: [
+                                                CircleAvatar(
+                                                  radius: 20,
+                                                  backgroundImage: req.avatar.isNotEmpty
+                                                      ? CachedNetworkImageProvider(req.avatar)
+                                                      : null,
+                                                  child: req.avatar.isEmpty
+                                                      ? const Icon(Icons.person)
+                                                      : null,
                                                 ),
-                                              ),
-                                            ],
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        req.effectiveName,
+                                                        style: const TextStyle(
+                                                          fontWeight: FontWeight.w700,
+                                                        ),
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                      Text(
+                                                        '@${req.acct}',
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(color: cs.onSurfaceVariant),
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 18,
+                                                  color: cs.onSurfaceVariant,
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                           const SizedBox(height: 8),
                                           Wrap(
@@ -428,12 +474,13 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
         widgets.add(_NotificationTile(
           notification: n,
           onDismiss: () => _dismiss(n),
+          onOpenProfile: () => _openProfile(n.account),
           onTap: n.status != null
               ? () {
                   if (!n.dismissed) _dismiss(n);
                   widget.onSelectStatus(n.status!);
                 }
-              : null,
+              : () => _openProfile(n.account),
         ));
       }
       widgets.add(const SizedBox(height: 8));
@@ -473,11 +520,13 @@ class _NotificationTile extends StatelessWidget {
   const _NotificationTile({
     required this.notification,
     required this.onDismiss,
+    required this.onOpenProfile,
     this.onTap,
   });
 
   final FriendicaNotification notification;
   final VoidCallback onDismiss;
+  final VoidCallback onOpenProfile;
   final VoidCallback? onTap;
 
   @override
@@ -502,34 +551,45 @@ class _NotificationTile extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Avatar with Semantic Colored Badge
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundImage: notification.account.avatar.isNotEmpty
-                        ? CachedNetworkImageProvider(notification.account.avatar)
-                        : null,
-                    child: notification.account.avatar.isEmpty ? const Icon(Icons.person) : null,
-                  ),
-                  Positioned(
-                    right: -3,
-                    bottom: -3,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: meta.color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Theme.of(context).cardTheme.color ?? cs.surface,
-                          width: 2,
+              // Avatar with Semantic Colored Badge (clickable -> opens person's profile & posts!)
+              Tooltip(
+                message: context.tr('Profil & Beiträge ansehen', 'View profile & posts'),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: onOpenProfile,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        CircleAvatar(
+                          radius: 22,
+                          backgroundImage: notification.account.avatar.isNotEmpty
+                              ? CachedNetworkImageProvider(notification.account.avatar)
+                              : null,
+                          child: notification.account.avatar.isEmpty
+                              ? const Icon(Icons.person)
+                              : null,
                         ),
-                      ),
-                      child: Icon(meta.icon, size: 11, color: Colors.white),
+                        Positioned(
+                          right: -3,
+                          bottom: -3,
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: meta.color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Theme.of(context).cardTheme.color ?? cs.surface,
+                                width: 2,
+                              ),
+                            ),
+                            child: Icon(meta.icon, size: 11, color: Colors.white),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
