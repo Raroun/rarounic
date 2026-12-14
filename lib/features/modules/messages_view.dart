@@ -539,9 +539,16 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
 
-    // Mark unread messages seen and refresh the unread DM badge immediately
+    // Mark unread messages seen locally (instant UI + cache update) and on server
     final unread = group.messages.where((m) => !m.seen).toList();
     if (unread.isNotEmpty) {
+      final unreadIds = unread.map((m) => m.id).toSet();
+      setState(() {
+        _messages = _messages
+            .map((m) => unreadIds.contains(m.id) ? m.copyWith(seen: true) : m)
+            .toList();
+      });
+      ref.read(cachedDirectMessagesProvider.notifier).update(_messages);
       Future.wait(unread.map((m) => client.markDirectMessageSeen(m.id).catchError((_) {})))
           .then((_) {
         if (mounted) ref.invalidate(unreadDmCountProvider);
@@ -554,8 +561,28 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       try {
         final full = await client.getDirectMessageConversation(group.parentUri);
         full.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        final extraUnread = full.where((m) => !m.seen).toList();
+        if (extraUnread.isNotEmpty) {
+          final extraIds = extraUnread.map((m) => m.id).toSet();
+          if (mounted) {
+            setState(() {
+              _messages = _messages
+                  .map((m) => extraIds.contains(m.id) ? m.copyWith(seen: true) : m)
+                  .toList();
+            });
+            ref.read(cachedDirectMessagesProvider.notifier).update(_messages);
+          }
+          Future.wait(
+            extraUnread.map((m) => client.markDirectMessageSeen(m.id).catchError((_) {})),
+          ).then((_) {
+            if (mounted) ref.invalidate(unreadDmCountProvider);
+          });
+        }
         if (mounted && _selectedGroupKey == group.key && full.isNotEmpty) {
-          setState(() => _expandedConversationMessages = full);
+          setState(
+            () => _expandedConversationMessages =
+                full.map((m) => m.seen ? m : m.copyWith(seen: true)).toList(),
+          );
         }
       } catch (_) {
         // Fallback silently to already loaded messages

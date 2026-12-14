@@ -1420,6 +1420,23 @@ class FriendicaDirectMessage {
   final String parentUri;
   final bool seen;
 
+  FriendicaDirectMessage copyWith({bool? seen}) => FriendicaDirectMessage(
+        id: id,
+        title: title,
+        text: text,
+        createdAt: createdAt,
+        senderId: senderId,
+        senderName: senderName,
+        senderScreenName: senderScreenName,
+        senderAvatar: senderAvatar,
+        recipientId: recipientId,
+        recipientName: recipientName,
+        recipientScreenName: recipientScreenName,
+        recipientAvatar: recipientAvatar,
+        parentUri: parentUri,
+        seen: seen ?? this.seen,
+      );
+
   /// Clean single-line preview text for the conversation sidebar list
   /// (strips HTML tags from `getText=html` and replaces embedded `<img>` with `📷 Bild`).
   String get previewPlainText {
