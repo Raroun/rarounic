@@ -60,6 +60,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Map<String, bool> _expandedSections = {'circles': true};
   bool _workspaceRestored = false;
   bool _editingSidebar = false;
+  AppAccent? _accentBeforeMenu;
   _Section? _lastSavedSection;
   String? _lastSavedStreamJson;
   Timer? _badgePollTimer;
@@ -1309,48 +1310,68 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 offset: const Offset(0, -10),
                 constraints: const BoxConstraints(maxHeight: 380, minWidth: 210),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                onSelected: (a) => ref.read(appAccentProvider.notifier).setAccent(a),
-                itemBuilder: (ctx) => [
-                  for (final a in AppAccent.values)
-                    PopupMenuItem<AppAccent>(
-                      value: a,
-                      height: 38,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 15,
-                            height: 15,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: a.primary,
-                              border: Border.all(
-                                color: a == accent
-                                    ? Theme.of(ctx).colorScheme.onSurface
-                                    : Colors.transparent,
-                                width: 1.8,
+                onOpened: () => _accentBeforeMenu = ref.read(appAccentProvider),
+                onCanceled: () {
+                  final prev = _accentBeforeMenu;
+                  _accentBeforeMenu = null;
+                  if (prev != null) {
+                    ref.read(appAccentProvider.notifier).preview(prev);
+                  }
+                },
+                onSelected: (a) {
+                  _accentBeforeMenu = null;
+                  ref.read(appAccentProvider.notifier).setAccent(a);
+                },
+                itemBuilder: (ctx) {
+                  final savedAccent = _accentBeforeMenu ?? accent;
+                  return [
+                    for (final a in AppAccent.values)
+                      PopupMenuItem<AppAccent>(
+                        value: a,
+                        height: 38,
+                        child: MouseRegion(
+                          onEnter: isMobilePlatform
+                              ? null
+                              : (_) => ref.read(appAccentProvider.notifier).preview(a),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 15,
+                                height: 15,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: a.primary,
+                                  border: Border.all(
+                                    color: a == savedAccent
+                                        ? Theme.of(ctx).colorScheme.onSurface
+                                        : Colors.transparent,
+                                    width: 1.8,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              a.label,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: a == accent ? FontWeight.w700 : FontWeight.w500,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  a.label,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight:
+                                        a == savedAccent ? FontWeight.w700 : FontWeight.w500,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (a == savedAccent)
+                                Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: a.primary,
+                                ),
+                            ],
                           ),
-                          if (a == accent)
-                            Icon(
-                              Icons.check_rounded,
-                              size: 16,
-                              color: a.primary,
-                            ),
-                        ],
+                        ),
                       ),
-                    ),
-                ],
+                  ];
+                },
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                   decoration: BoxDecoration(

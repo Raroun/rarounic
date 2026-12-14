@@ -241,6 +241,11 @@ class AppAccentNotifier extends Notifier<AppAccent> {
     if (raw != null) state = AppAccent.fromId(raw);
   }
 
+  /// Live preview without persisting to SQLite (used for desktop hover preview).
+  void preview(AppAccent accent) {
+    if (state != accent) state = accent;
+  }
+
   Future<void> setAccent(AppAccent accent) async {
     state = accent;
     await ref.read(localDatabaseProvider).setPref('app_accent', accent.id);
