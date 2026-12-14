@@ -129,6 +129,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     final client = ref.read(apiClientProvider);
     final active = ref.read(accountsProvider).activeAccount;
     if (client == null || active == null) return;
+    final db = ref.read(localDatabaseProvider);
+    const ownStreamKey = 'photo_usage_own_posts';
     setState(() => _scanningPosts = true);
     final byId = <String, FriendicaStatus>{};
 
@@ -143,12 +145,22 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     }
 
     try {
-      // 1. Instant local SQLite cache (all cached streams) — isolated try/catch so
-      //    a network failure in step 2 never wipes the local index!
+      // 1. Instant local SQLite cache: previously scanned own posts + cached timelines.
+      //    Isolated try/catch so a network failure in step 2 never wipes the local index.
       try {
-        final cached = await ref
-            .read(localDatabaseProvider)
-            .loadAllCachedStatusesForAccount(active.id, limit: 400);
+        final savedOwn = await db.loadCachedStatuses(
+          accountId: active.id,
+          streamKey: ownStreamKey,
+          limit: 1000,
+        );
+        for (final s in savedOwn) {
+          final d = s.displayStatus;
+          byId[d.id] = d;
+        }
+        final cached = await db.loadAllCachedStatusesForAccount(
+          active.id,
+          limit: 600,
+        );
         for (final s in cached) {
           final d = s.displayStatus;
           byId[d.id] = d;
@@ -156,7 +168,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         if (byId.isNotEmpty) publishIndex();
       } catch (_) {}
 
-      // 2. Fetch up to 200 of the user's own posts (using stable ID pagination)
+      // 2. Background refresh: fetch up to 200 newest own posts (stable ID pagination),
+      //    update live UI, and persist into SQLite (merge without dropping older entries).
       String accountId = active.accountId;
       if (accountId.isEmpty) {
         try {
@@ -167,6 +180,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
 
       if (accountId.isNotEmpty) {
         String? cursor;
+        final fetchedOwn = <FriendicaStatus>[];
         for (int page = 0; page < 5; page++) {
           try {
             final res = await client.getAccountStatuses(
@@ -179,6 +193,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             for (final s in res.items) {
               final d = s.displayStatus;
               byId[d.id] = d;
+              fetchedOwn.add(s);
             }
             if (res.items.isNotEmpty) publishIndex();
             if (res.nextCursor == null || res.items.isEmpty) break;
@@ -186,6 +201,16 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           } catch (_) {
             break;
           }
+        }
+        if (fetchedOwn.isNotEmpty) {
+          try {
+            await db.cacheStatuses(
+              accountId: active.id,
+              streamKey: ownStreamKey,
+              statuses: fetchedOwn,
+              replaceStream: false,
+            );
+          } catch (_) {}
         }
       }
     } finally {
