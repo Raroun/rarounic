@@ -752,7 +752,7 @@ final circlesWithMembersProvider = FutureProvider<List<FriendicaCircle>>((ref) a
   return client.getCirclesWithMembers();
 });
 
-/// Unread notification badge count from `/api/v1/notifications?summary=true`.
+/// Unread notification badge count from `/api/friendica/notification` (`seen == 0`).
 final unreadNotificationCountProvider = FutureProvider<int>((ref) async {
   final client = ref.watch(apiClientProvider);
   if (client == null) return 0;
@@ -762,6 +762,34 @@ final unreadNotificationCountProvider = FutureProvider<int>((ref) async {
     return 0;
   }
 });
+
+/// Unread incoming Direct Messages badge count from `/api/direct_messages`.
+final unreadDmCountProvider = FutureProvider<int>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  if (client == null) return 0;
+  try {
+    return await client.getUnreadDirectMessageCount();
+  } catch (_) {
+    return 0;
+  }
+});
+
+/// In-memory cache of loaded Direct Messages per active account so reopening
+/// the Messages tab renders instantaneously while refreshing in the background.
+class CachedDirectMessagesNotifier extends Notifier<List<FriendicaDirectMessage>> {
+  @override
+  List<FriendicaDirectMessage> build() {
+    ref.watch(accountsProvider.select((a) => a.activeAccount?.id));
+    return const [];
+  }
+
+  void update(List<FriendicaDirectMessage> messages) => state = messages;
+}
+
+final cachedDirectMessagesProvider =
+    NotifierProvider<CachedDirectMessagesNotifier, List<FriendicaDirectMessage>>(
+  CachedDirectMessagesNotifier.new,
+);
 
 /// Selected status for desktop split-pane thread inspector.
 class SelectedThreadNotifier extends Notifier<FriendicaStatus?> {

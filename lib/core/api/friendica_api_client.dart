@@ -857,6 +857,28 @@ class FriendicaApiClient {
     );
   }
 
+  /// Counts unread incoming Direct Messages using the lightweight received-only
+  /// `/api/direct_messages` endpoint (without HTML rendering).
+  Future<int> getUnreadDirectMessageCount() async {
+    final data = await _getJson(
+      '/api/direct_messages',
+      query: {'count': 30, 'page': 1},
+    );
+    return countUnseenDirectMessages(data);
+  }
+
+  /// Counts unseen items from `/api/direct_messages` JSON.
+  static int countUnseenDirectMessages(dynamic data) {
+    if (data is! List) return 0;
+    int unseen = 0;
+    for (final item in data.whereType<Map<String, dynamic>>()) {
+      final rawSeen = item['friendica_seen'];
+      final seen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
+      if (!seen) unseen++;
+    }
+    return unseen;
+  }
+
   Future<void> markDirectMessageSeen(int messageId) async {
     await _postJson('/api/friendica/direct_messages_setseen', data: {'id': messageId});
   }
@@ -1097,19 +1119,74 @@ class FriendicaApiClient {
         .toList();
   }
 
+  /// Counts genuinely **unseen** Friendica notifications via `/api/friendica/notification`
+  /// (matching the bell counter in Friendica's web UI).
+  ///
+  /// Note: Mastodon's `/api/v1/notifications?summary=true` counts all non-dismissed
+  /// historical notifications (often 10,000+ for long-time Friendica web users)
+  /// because Friendica's web UI sets `seen = 1` instead of `dismissed = true`.
   Future<int> getUnreadNotificationCount() async {
-    final data = await _getJson('/api/v1/notifications', query: {'summary': true});
-    if (data is Map<String, dynamic>) {
-      return (data['count'] as num?)?.toInt() ?? 0;
+    try {
+      final data = await _getJson('/api/friendica/notification');
+      return countUnseenFriendicaNotifications(data);
+    } catch (_) {
+      // Fallback for non-Friendica Mastodon-compatible instances
+      final data = await _getJson('/api/v1/notifications', query: {'summary': true});
+      if (data is Map<String, dynamic>) {
+        return (data['count'] as num?)?.toInt() ?? 0;
+      }
+      return 0;
     }
-    return 0;
+  }
+
+  /// Counts entries with `seen == 0 / false` from `/api/friendica/notification`.
+  static int countUnseenFriendicaNotifications(dynamic data) {
+    List<dynamic> list = const [];
+    if (data is List) {
+      list = data;
+    } else if (data is Map<String, dynamic>) {
+      final notes = data['notes'] ?? data['note'];
+      if (notes is List) {
+        list = notes;
+      } else if (notes is Map<String, dynamic> && notes['note'] is List) {
+        list = notes['note'] as List<dynamic>;
+      }
+    }
+    int unseen = 0;
+    for (final item in list.whereType<Map<String, dynamic>>()) {
+      final rawSeen = item['seen'];
+      final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
+      if (!isSeen) unseen++;
+    }
+    return unseen;
+  }
+
+  Future<void> markFriendicaNotificationSeen(int id) async {
+    await _postJson('/api/friendica/notification/seen', data: {'id': id});
   }
 
   Future<void> dismissNotification(String id) async {
     await _postJson('/api/v1/notifications/$id/dismiss');
   }
 
+  /// Marks all unseen native Friendica notifications as seen in addition to
+  /// Mastodon's `/api/v1/notifications/clear`.
   Future<void> clearNotifications() async {
+    try {
+      final data = await _getJson('/api/friendica/notification');
+      if (data is List) {
+        final unseenIds = <int>[];
+        for (final item in data.whereType<Map<String, dynamic>>()) {
+          final rawSeen = item['seen'];
+          final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
+          final id = int.tryParse(item['id']?.toString() ?? '');
+          if (!isSeen && id != null && id > 0) unseenIds.add(id);
+        }
+        await Future.wait(
+          unseenIds.take(50).map((id) => markFriendicaNotificationSeen(id).catchError((_) {})),
+        );
+      }
+    } catch (_) {}
     await _postJson('/api/v1/notifications/clear');
   }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -59,11 +60,23 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   bool _editingSidebar = false;
   _Section? _lastSavedSection;
   String? _lastSavedStreamJson;
+  Timer? _badgePollTimer;
 
   @override
   void initState() {
     super.initState();
     Future.microtask(_restoreWorkspace);
+    _badgePollTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (!mounted) return;
+      ref.invalidate(unreadNotificationCountProvider);
+      ref.invalidate(unreadDmCountProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    _badgePollTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _restoreWorkspace() async {
@@ -379,6 +392,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final hasSplitPane = width >= 1240;
     final selectedThread = ref.watch(selectedThreadProvider);
     final unreadCount = ref.watch(unreadNotificationCountProvider).asData?.value ?? 0;
+    final unreadDmCount = ref.watch(unreadDmCountProvider).asData?.value ?? 0;
     final xmppState = ref.watch(xmppProvider);
     final deckMode = isDesktop && ref.watch(deckModeProvider);
 
@@ -497,6 +511,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     child: _buildSidebar(
                       context,
                       unreadCount,
+                      unreadDmCount: unreadDmCount,
                       isDesktop: false,
                       hasSplitPane: false,
                       closeDrawerOnTap: true,
@@ -556,8 +571,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       label: context.tr('Hinweise', 'Alerts'),
                     ),
                     NavigationDestination(
-                      icon: const Icon(Icons.mail_outline_rounded),
-                      selectedIcon: const Icon(Icons.mail_rounded),
+                      icon: Badge(
+                        isLabelVisible: unreadDmCount > 0,
+                        label: Text('$unreadDmCount'),
+                        child: const Icon(Icons.mail_outline_rounded),
+                      ),
+                      selectedIcon: Badge(
+                        isLabelVisible: unreadDmCount > 0,
+                        label: Text('$unreadDmCount'),
+                        child: const Icon(Icons.mail_rounded),
+                      ),
                       label: context.tr('DMs', 'DMs'),
                     ),
                     NavigationDestination(
@@ -572,54 +595,59 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     ),
                   ],
                 ),
-          body: Row(
-            children: [
-              if (isDesktop)
-                SizedBox(
-                  width: 282,
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      color: RarounicTheme.sidebarBg,
-                      border: Border(
-                        right: BorderSide(color: RarounicTheme.sidebarBorder),
+          body: SafeArea(
+            top: isDesktop,
+            bottom: false,
+            child: Row(
+              children: [
+                if (isDesktop)
+                  SizedBox(
+                    width: 282,
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: RarounicTheme.sidebarBg,
+                        border: Border(
+                          right: BorderSide(color: RarounicTheme.sidebarBorder),
+                        ),
+                      ),
+                      child: _buildSidebar(
+                        context,
+                        unreadCount,
+                        unreadDmCount: unreadDmCount,
+                        isDesktop: true,
+                        hasSplitPane: hasSplitPane,
                       ),
                     ),
-                    child: _buildSidebar(
-                      context,
-                      unreadCount,
-                      isDesktop: true,
-                      hasSplitPane: hasSplitPane,
+                  ),
+                Expanded(
+                  flex: 3,
+                  child: _section == _Section.timeline && deckMode
+                      ? _buildDeckView(hasSplitPane, selectedThread)
+                      : _buildMainContent(hasSplitPane, selectedThread),
+                ),
+                if (hasSplitPane && selectedThread != null) ...[
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    flex: 2,
+                    child: ThreadView(
+                      rootStatus: selectedThread,
+                      showCloseButton: true,
+                      onClose: () => ref.read(selectedThreadProvider.notifier).select(null),
+                      onOpenHashtag: _openHashtag,
                     ),
                   ),
-                ),
-              Expanded(
-                flex: 3,
-                child: _section == _Section.timeline && deckMode
-                    ? _buildDeckView(hasSplitPane, selectedThread)
-                    : _buildMainContent(hasSplitPane, selectedThread),
-              ),
-              if (hasSplitPane && selectedThread != null) ...[
-                const VerticalDivider(width: 1),
-                Expanded(
-                  flex: 2,
-                  child: ThreadView(
-                    rootStatus: selectedThread,
-                    showCloseButton: true,
-                    onClose: () => ref.read(selectedThreadProvider.notifier).select(null),
-                    onOpenHashtag: _openHashtag,
+                ],
+                if (isDesktop && xmppState.isPanelOpen) ...[
+                  const VerticalDivider(width: 1),
+                  SizedBox(
+                    width: 380,
+                    child: XmppChatPanel(
+                      onClose: () => ref.read(xmppProvider.notifier).setPanelOpen(false),
+                    ),
                   ),
-                ),
+                ],
               ],
-              if (isDesktop && xmppState.isPanelOpen) ...[
-                const VerticalDivider(width: 1),
-                SizedBox(
-                  width: 380,
-                  child: XmppChatPanel(
-                    onClose: () => ref.read(xmppProvider.notifier).setPanelOpen(false),
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -771,6 +799,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Widget _buildSidebar(
     BuildContext context,
     int unreadCount, {
+    int unreadDmCount = 0,
     required bool isDesktop,
     required bool hasSplitPane,
     bool closeDrawerOnTap = false,
@@ -1146,6 +1175,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             isDesktop: isDesktop,
             closeDrawerOnTap: closeDrawerOnTap,
             unreadCount: unreadCount,
+            unreadDmCount: unreadDmCount,
             accent: accent,
             xmppState: xmppState,
             deckMode: deckMode,
@@ -1276,6 +1306,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     required bool isDesktop,
     required bool closeDrawerOnTap,
     required int unreadCount,
+    required int unreadDmCount,
     required AppAccent accent,
     required XmppState xmppState,
     required bool deckMode,
@@ -1407,6 +1438,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             icon: Icons.forum_outlined,
             label: context.tr('Private Nachrichten', 'Direct Messages'),
             accent: accent.primary,
+            badgeCount: unreadDmCount,
             selected: _section == _Section.messages,
             onTap: () {
               setState(() => _section = _Section.messages);

@@ -62,6 +62,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   List<FriendicaDirectMessage> _messages = [];
   List<FriendicaDirectMessage>? _expandedConversationMessages;
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _page = 1;
   bool _loadingThread = false;
   bool _sending = false;
   bool _uploadingImage = false;
@@ -83,6 +86,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   void initState() {
     super.initState();
     _replyFocusNode = FocusNode(onKeyEvent: _handleReplyKeyEvent);
+    final cached = ref.read(cachedDirectMessagesProvider);
+    if (cached.isNotEmpty) {
+      _messages = cached;
+      _loading = false;
+    }
     _load();
   }
 
@@ -402,14 +410,19 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     setState(() {
-      _loading = true;
+      if (_messages.isEmpty) _loading = true;
       _error = null;
+      _page = 1;
     });
     try {
-      final msgs = await client.getDirectMessages(count: 150);
+      const pageSize = 40;
+      final msgs = await client.getDirectMessages(count: pageSize, page: 1);
+      ref.read(cachedDirectMessagesProvider.notifier).update(msgs);
+      ref.invalidate(unreadDmCountProvider);
       if (mounted) {
         setState(() {
           _messages = msgs;
+          _hasMore = msgs.length >= pageSize;
           _expandedConversationMessages = null;
         });
         _scrollToLatest();
@@ -418,6 +431,34 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || _loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      const pageSize = 40;
+      final nextPage = _page + 1;
+      final more = await client.getDirectMessages(count: pageSize, page: nextPage);
+      if (!mounted) return;
+      final existingIds = _messages.map((m) => m.id).toSet();
+      final merged = [..._messages, ...more.where((m) => !existingIds.contains(m.id))];
+      ref.read(cachedDirectMessagesProvider.notifier).update(merged);
+      setState(() {
+        _messages = merged;
+        _page = nextPage;
+        _hasMore = more.length >= pageSize;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
@@ -499,9 +540,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
 
-    // Mark unread messages seen
-    for (final m in group.messages.where((m) => !m.seen)) {
-      client.markDirectMessageSeen(m.id);
+    // Mark unread messages seen and refresh the unread DM badge immediately
+    final unread = group.messages.where((m) => !m.seen).toList();
+    if (unread.isNotEmpty) {
+      Future.wait(unread.map((m) => client.markDirectMessageSeen(m.id).catchError((_) {})))
+          .then((_) {
+        if (mounted) ref.invalidate(unreadDmCountProvider);
+      });
     }
 
     // In conversation mode, load complete server thread via /api/direct_messages/conversation
@@ -1128,11 +1173,32 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     bool openPageOnTap = false,
   }) {
     final cs = Theme.of(context).colorScheme;
+    final showLoadMore = _hasMore && _searchCtrl.text.trim().isEmpty;
     return ListView.separated(
       padding: const EdgeInsets.all(10),
-      itemCount: groups.length,
+      itemCount: groups.length + (showLoadMore ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 6),
       itemBuilder: (context, idx) {
+        if (idx >= groups.length) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: _loadingMore ? null : _loadMore,
+                icon: _loadingMore
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.expand_more_rounded, size: 18),
+                label: Text(
+                  context.tr('Ältere Nachrichten laden', 'Load older messages'),
+                ),
+              ),
+            ),
+          );
+        }
         final g = groups[idx];
         final selected = g.key == activeKey;
         return Material(

@@ -8,6 +8,7 @@ import 'dart:ui' show Locale;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
+import 'package:rarounic/core/api/friendica_api_client.dart';
 import 'package:rarounic/core/api/link_header_parser.dart';
 import 'package:rarounic/core/auth/master_password_service.dart';
 import 'package:rarounic/core/auth/secure_token_store.dart';
@@ -777,6 +778,31 @@ void main() {
       expect(circle.localizedTitle(true), 'Kreis: Freunde');
       expect(circle.localizedTitle(false), 'Circle: Freunde');
       expect(channel.localizedTitle(false), 'Channel: Technik');
+    });
+  });
+
+  group('Unread counters (Friendica native notifications & DMs)', () {
+    test('countUnseenFriendicaNotifications only counts unseen items', () {
+      final raw = [
+        {'id': 1, 'seen': 0},
+        {'id': 2, 'seen': false},
+        {'id': 3, 'seen': 1},
+        {'id': 4, 'seen': true},
+        {'id': 5, 'seen': '1'},
+        {'id': 6, 'seen': '0'},
+      ];
+      expect(FriendicaApiClient.countUnseenFriendicaNotifications(raw), 3);
+      expect(FriendicaApiClient.countUnseenFriendicaNotifications(false), 0);
+    });
+
+    test('countUnseenDirectMessages only counts unseen incoming DMs', () {
+      final raw = [
+        {'id': 10, 'friendica_seen': false},
+        {'id': 11, 'friendica_seen': 0},
+        {'id': 12, 'friendica_seen': true},
+        {'id': 13, 'friendica_seen': 1},
+      ];
+      expect(FriendicaApiClient.countUnseenDirectMessages(raw), 2);
     });
   });
 }

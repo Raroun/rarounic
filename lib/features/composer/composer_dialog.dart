@@ -31,8 +31,11 @@ Future<FriendicaStatus?> showComposerDialog(
   PostDraft? draft,
 }) {
   final size = MediaQuery.sizeOf(context);
-  final isWide = size.width >= 760;
-  if (isWide) {
+  // On Android & iOS (including tablets in landscape), always use a full-screen
+  // Scaffold with resizeToAvoidBottomInset: true so the virtual keyboard never
+  // collides/bounces against a fixed-height modal Dialog.
+  final useDesktopDialog = !isMobilePlatform && size.width >= 760;
+  if (useDesktopDialog) {
     return showDialog<FriendicaStatus?>(
       context: context,
       builder: (_) => Dialog(
@@ -57,6 +60,7 @@ Future<FriendicaStatus?> showComposerDialog(
     MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => Scaffold(
+        resizeToAvoidBottomInset: true,
         body: SafeArea(
           child: ComposerSheet(
             replyTo: replyTo,
@@ -1476,7 +1480,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     final canSplit = size.width >= 860;
     final effectiveMode =
         (!canSplit && _viewMode == _ComposerViewMode.split) ? _ComposerViewMode.preview : _viewMode;
-    final fallbackHeight = (size.height * 0.34).clamp(180.0, 320.0);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 80;
+    final fallbackHeight = keyboardOpen
+        ? (size.height * 0.22).clamp(110.0, 190.0)
+        : (size.height * 0.34).clamp(180.0, 320.0);
 
     final editor = TextField(
       controller: _bodyCtrl,
