@@ -42,6 +42,7 @@ class RarounicApp extends ConsumerWidget {
       themeMode: themeMode,
       theme: RarounicTheme.light(accent),
       darkTheme: RarounicTheme.dark(accent),
+      themeAnimationDuration: Duration.zero,
       home: const MasterPasswordGate(child: _UnlockedRarounicRoot()),
     );
   }
