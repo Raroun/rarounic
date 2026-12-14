@@ -1535,15 +1535,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               SizedBox(height: fallbackHeight, child: mainArea),
             const SizedBox(height: 6),
             Text(
-              isMobilePlatform
-                  ? context.tr(
-                      '${_bodyCtrl.text.length} / $maxChars Zeichen',
-                      '${_bodyCtrl.text.length} / $maxChars characters',
-                    )
-                  : context.tr(
-                      '${_bodyCtrl.text.length} / $maxChars Zeichen • Bilder per Strg+V oder Drag & Drop',
-                      '${_bodyCtrl.text.length} / $maxChars characters • Images via Ctrl+V or Drag & Drop',
-                    ),
+              context.tr(
+                '${_bodyCtrl.text.length} / $maxChars Zeichen',
+                '${_bodyCtrl.text.length} / $maxChars characters',
+              ),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
           ],

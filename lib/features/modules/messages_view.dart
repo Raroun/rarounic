@@ -844,12 +844,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           minLines: isDesktop ? 8 : 4,
                           maxLines: isDesktop ? 16 : 8,
                           decoration: InputDecoration(
-                            labelText: isMobilePlatform
-                                ? ctx.tr('Nachricht', 'Message')
-                                : ctx.tr(
-                                    'Nachricht (Bilder per Strg+V oder Drag & Drop)',
-                                    'Message (paste images with Ctrl+V or drag & drop)',
-                                  ),
+                            labelText: ctx.tr('Nachricht', 'Message'),
                             alignLabelWithHint: true,
                           ),
                         ),
@@ -1589,12 +1584,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       minLines: 1,
                       maxLines: 5,
                       decoration: InputDecoration(
-                        hintText: isMobilePlatform
-                            ? context.tr('Antwort schreiben…', 'Write a reply…')
-                            : context.tr(
-                                'Antwort schreiben… (Bilder per Strg+V oder Drag & Drop)',
-                                'Write a reply… (paste images with Ctrl+V or drag & drop)',
-                              ),
+                        hintText: context.tr('Antwort schreiben…', 'Write a reply…'),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       ),
                     ),

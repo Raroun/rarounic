@@ -936,12 +936,7 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
           'Über mich (Bio / BBCode & Markdown)',
           'About me (Bio / BBCode & Markdown)',
         ),
-        hintText: isMobilePlatform
-            ? context.tr('Erzähle etwas über dich…', 'Tell something about yourself…')
-            : context.tr(
-                'Erzähle etwas über dich… Bilder kannst du per Strg+V oder Drag & Drop einfügen.',
-                'Tell something about yourself… You can insert images via Ctrl+V or Drag & Drop.',
-              ),
+        hintText: context.tr('Erzähle etwas über dich…', 'Tell something about yourself…'),
         alignLabelWithHint: true,
         border: const OutlineInputBorder(),
         contentPadding: const EdgeInsets.all(14),
@@ -1329,15 +1324,10 @@ class _EditProfileDialogState extends ConsumerState<_EditProfileDialog> {
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                           Text(
-                            isMobilePlatform
-                                ? context.tr(
-                                    '${_bioCtrl.text.length} Zeichen',
-                                    '${_bioCtrl.text.length} characters',
-                                  )
-                                : context.tr(
-                                    '${_bioCtrl.text.length} Zeichen • Bilder per Strg+V oder Drag & Drop',
-                                    '${_bioCtrl.text.length} characters • Images via Ctrl+V or Drag & Drop',
-                                  ),
+                            context.tr(
+                              '${_bioCtrl.text.length} Zeichen',
+                              '${_bioCtrl.text.length} characters',
+                            ),
                             style: Theme.of(context)
                                 .textTheme
                                 .labelSmall
