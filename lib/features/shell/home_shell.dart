@@ -1294,35 +1294,99 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
         // Bottom Theme, Accent & Menu-Order Bar
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: sb.border)),
           ),
           child: Row(
             children: [
-              for (final a in AppAccent.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Tooltip(
-                    message: a.label,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => ref.read(appAccentProvider.notifier).setAccent(a),
-                      child: Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: a.primary,
-                          border: Border.all(
-                            color: accent == a ? sb.selectedRing : Colors.transparent,
-                            width: 2,
+              PopupMenuButton<AppAccent>(
+                tooltip: context.tr(
+                  'Farbschema wählen (${accent.label})',
+                  'Choose color scheme (${accent.label})',
+                ),
+                position: PopupMenuPosition.over,
+                offset: const Offset(0, -10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onSelected: (a) => ref.read(appAccentProvider.notifier).setAccent(a),
+                itemBuilder: (ctx) => [
+                  for (final a in AppAccent.values)
+                    PopupMenuItem<AppAccent>(
+                      value: a,
+                      height: 38,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 15,
+                            height: 15,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: a.primary,
+                              border: Border.all(
+                                color: a == accent
+                                    ? Theme.of(ctx).colorScheme.onSurface
+                                    : Colors.transparent,
+                                width: 1.8,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              a.label,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: a == accent ? FontWeight.w700 : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (a == accent)
+                            Icon(
+                              Icons.check_rounded,
+                              size: 16,
+                              color: a.primary,
+                            ),
+                        ],
                       ),
                     ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: sb.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: sb.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accent.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        context.tr('Farbe', 'Color'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: sb.text,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.unfold_more_rounded,
+                        size: 14,
+                        color: sb.muted,
+                      ),
+                    ],
                   ),
                 ),
+              ),
               const Spacer(),
               Tooltip(
                 message: _editingSidebar
