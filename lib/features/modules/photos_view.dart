@@ -77,6 +77,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
 
   // Post-Usage Index (photo.id -> list of posts referencing it)
   bool _scanningPosts = false;
+  bool _hasMoreOwnPosts = true;
+  String? _oldestOwnPostCursor;
   List<FriendicaStatus> _indexedPosts = [];
   final Map<String, List<FriendicaStatus>> _usageCache = {};
 
@@ -125,12 +127,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   // Post-Usage Scanner: finds which posts reference any photo
   // ---------------------------------------------------------------------------
 
+  static const _ownPostsStreamKey = 'photo_usage_own_posts';
+
+  String _oldestCursorPrefKey(String accountId) => 'photo_usage_oldest_cursor_$accountId';
+
   Future<void> _scanPostUsages() async {
     final client = ref.read(apiClientProvider);
     final active = ref.read(accountsProvider).activeAccount;
     if (client == null || active == null) return;
     final db = ref.read(localDatabaseProvider);
-    const ownStreamKey = 'photo_usage_own_posts';
     setState(() => _scanningPosts = true);
     final byId = <String, FriendicaStatus>{};
 
@@ -147,15 +152,26 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     try {
       // 1. Instant local SQLite cache: previously scanned own posts + cached timelines.
       //    Isolated try/catch so a network failure in step 2 never wipes the local index.
+      final previouslySavedOwnIds = <String>{};
       try {
+        final savedCursor = await db.getPref(_oldestCursorPrefKey(active.id));
+        if (savedCursor == '__DONE__') {
+          _hasMoreOwnPosts = false;
+          _oldestOwnPostCursor = null;
+        } else if (savedCursor != null && savedCursor.isNotEmpty) {
+          _oldestOwnPostCursor = savedCursor;
+          _hasMoreOwnPosts = true;
+        }
+
         final savedOwn = await db.loadCachedStatuses(
           accountId: active.id,
-          streamKey: ownStreamKey,
-          limit: 1000,
+          streamKey: _ownPostsStreamKey,
+          limit: 5000,
         );
         for (final s in savedOwn) {
           final d = s.displayStatus;
           byId[d.id] = d;
+          previouslySavedOwnIds.add(d.id);
         }
         final cached = await db.loadAllCachedStatusesForAccount(
           active.id,
@@ -168,8 +184,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         if (byId.isNotEmpty) publishIndex();
       } catch (_) {}
 
-      // 2. Background refresh: fetch up to 200 newest own posts (stable ID pagination),
-      //    update live UI, and persist into SQLite (merge without dropping older entries).
+      // 2. Background refresh: fetch newest own posts (up to 5 pages = 200 posts),
+      //    stopping early once we hit already-cached older posts, and persist to SQLite.
       String accountId = active.accountId;
       if (accountId.isEmpty) {
         try {
@@ -181,6 +197,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       if (accountId.isNotEmpty) {
         String? cursor;
         final fetchedOwn = <FriendicaStatus>[];
+        bool reachedEnd = false;
         for (int page = 0; page < 5; page++) {
           try {
             final res = await client.getAccountStatuses(
@@ -190,14 +207,24 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               maxId: cursor,
               excludeReplies: false,
             );
+            int newOnPage = 0;
             for (final s in res.items) {
               final d = s.displayStatus;
+              if (!previouslySavedOwnIds.contains(d.id)) newOnPage++;
               byId[d.id] = d;
               fetchedOwn.add(s);
             }
             if (res.items.isNotEmpty) publishIndex();
-            if (res.nextCursor == null || res.items.isEmpty) break;
+            if (res.nextCursor == null || res.items.isEmpty) {
+              reachedEnd = true;
+              break;
+            }
             cursor = res.nextCursor;
+            // If we already have a saved deeper cursor and this entire page was already cached,
+            // no need to re-fetch already-cached pages.
+            if (_oldestOwnPostCursor != null && newOnPage == 0) {
+              break;
+            }
           } catch (_) {
             break;
           }
@@ -206,12 +233,102 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           try {
             await db.cacheStatuses(
               accountId: active.id,
-              streamKey: ownStreamKey,
+              streamKey: _ownPostsStreamKey,
               statuses: fetchedOwn,
               replaceStream: false,
             );
           } catch (_) {}
         }
+        if (_oldestOwnPostCursor == null && _hasMoreOwnPosts) {
+          if (reachedEnd) {
+            _hasMoreOwnPosts = false;
+            await db.setPref(_oldestCursorPrefKey(active.id), '__DONE__');
+          } else if (cursor != null && cursor.isNotEmpty) {
+            _oldestOwnPostCursor = cursor;
+            await db.setPref(_oldestCursorPrefKey(active.id), cursor);
+          }
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _scanningPosts = false);
+    }
+  }
+
+  /// Continues scanning older pages of the user's own posts starting from
+  /// `_oldestOwnPostCursor` and persists every newly discovered page to SQLite.
+  Future<void> _scanOlderPostUsages({int maxPages = 10}) async {
+    if (_scanningPosts || !_hasMoreOwnPosts) return;
+    final client = ref.read(apiClientProvider);
+    final active = ref.read(accountsProvider).activeAccount;
+    if (client == null || active == null) return;
+    final db = ref.read(localDatabaseProvider);
+
+    setState(() => _scanningPosts = true);
+    final byId = <String, FriendicaStatus>{
+      for (final s in _indexedPosts) s.id: s,
+    };
+
+    void publishIndex() {
+      if (!mounted) return;
+      final all = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      setState(() {
+        _indexedPosts = all;
+        _usageCache.clear();
+      });
+    }
+
+    try {
+      String accountId = active.accountId;
+      if (accountId.isEmpty) {
+        try {
+          final me = await client.verifyCredentials();
+          accountId = me.id;
+        } catch (_) {}
+      }
+      if (accountId.isEmpty) return;
+
+      String? cursor = _oldestOwnPostCursor;
+      final fetchedOwn = <FriendicaStatus>[];
+      for (int page = 0; page < maxPages; page++) {
+        if (!mounted) break;
+        try {
+          final res = await client.getAccountStatuses(
+            accountId,
+            order: TimelineOrder.id,
+            limit: 40,
+            maxId: cursor,
+            excludeReplies: false,
+          );
+          for (final s in res.items) {
+            final d = s.displayStatus;
+            byId[d.id] = d;
+            fetchedOwn.add(s);
+          }
+          if (res.items.isNotEmpty) publishIndex();
+          if (res.nextCursor == null || res.items.isEmpty) {
+            _hasMoreOwnPosts = false;
+            _oldestOwnPostCursor = null;
+            await db.setPref(_oldestCursorPrefKey(active.id), '__DONE__');
+            break;
+          }
+          cursor = res.nextCursor;
+          _oldestOwnPostCursor = cursor;
+          await db.setPref(_oldestCursorPrefKey(active.id), cursor!);
+        } catch (_) {
+          break;
+        }
+      }
+
+      if (fetchedOwn.isNotEmpty) {
+        try {
+          await db.cacheStatuses(
+            accountId: active.id,
+            streamKey: _ownPostsStreamKey,
+            statuses: fetchedOwn,
+            replaceStream: false,
+          );
+        } catch (_) {}
       }
     } finally {
       if (mounted) setState(() => _scanningPosts = false);
@@ -416,6 +533,11 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     }
 
     setState(() => _loadingAllAlbum = true);
+    // Also continue scanning older own posts in the background so older photos
+    // beyond the first 60 get matched against older posts and cached locally.
+    if (_hasMoreOwnPosts && !_scanningPosts) {
+      _scanOlderPostUsages(maxPages: 15);
+    }
     try {
       while (mounted && _selectedAlbum == album && _hasMore) {
         final more = await client.getPhotoAlbumPhotos(
@@ -3090,6 +3212,21 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else if (_hasMoreOwnPosts)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => _scanOlderPostUsages(maxPages: 10),
+                        icon: const Icon(Icons.history_rounded, size: 14),
+                        label: Text(
+                          context.tr('Ältere scannen', 'Scan older'),
+                          style: const TextStyle(fontSize: 11),
+                        ),
                       ),
                   ],
                 ),
