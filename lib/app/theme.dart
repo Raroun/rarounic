@@ -19,17 +19,62 @@ enum AppAccent {
       AppAccent.values.firstWhere((a) => a.id == id, orElse: () => AppAccent.frio);
 }
 
+class SidebarPalette {
+  const SidebarPalette({
+    required this.bg,
+    required this.surface,
+    required this.border,
+    required this.text,
+    required this.muted,
+    required this.hover,
+    required this.selectedRing,
+  });
+
+  final Color bg;
+  final Color surface;
+  final Color border;
+  final Color text;
+  final Color muted;
+  final Color hover;
+  final Color selectedRing;
+}
+
 class RarounicTheme {
   /// Shared desktop header height so Sidebar, Stream/Deck, Thread, and XMPP
   /// form one continuous horizontal line across the entire window.
   static const double topBarHeight = 56.0;
 
-  // Deep Petrol-Slate Sidebar (modernized Frio aesthetic)
+  // Deep Petrol-Slate Sidebar (Dark Mode)
   static const Color sidebarBg = Color(0xFF111C26);
   static const Color sidebarSurface = Color(0xFF1A2936);
   static const Color sidebarBorder = Color(0xFF243849);
   static const Color sidebarText = Color(0xFFF1F5F9);
   static const Color sidebarMuted = Color(0xFF8FA6BA);
+
+  static const SidebarPalette darkSidebar = SidebarPalette(
+    bg: sidebarBg,
+    surface: sidebarSurface,
+    border: sidebarBorder,
+    text: sidebarText,
+    muted: sidebarMuted,
+    hover: Color(0x0FFFFFFF),
+    selectedRing: Colors.white,
+  );
+
+  static const SidebarPalette lightSidebar = SidebarPalette(
+    bg: Color(0xFFF8FAFC),
+    surface: Color(0xFFEEF3F7),
+    border: Color(0xFFDCE5EE),
+    text: Color(0xFF0F172A),
+    muted: Color(0xFF5A6E82),
+    hover: Color(0x0D0F172A),
+    selectedRing: Color(0xFF0F172A),
+  );
+
+  /// Returns the theme-appropriate sidebar palette (light in Light Mode, dark in Dark Mode).
+  static SidebarPalette sidebarOf(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark ? darkSidebar : lightSidebar;
+  }
 
   static ThemeData light(AppAccent accent) {
     final cs = ColorScheme.fromSeed(

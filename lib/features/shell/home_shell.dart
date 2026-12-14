@@ -530,7 +530,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           drawer: isDesktop
               ? null
               : Drawer(
-                  backgroundColor: RarounicTheme.sidebarBg,
+                  backgroundColor: RarounicTheme.sidebarOf(context).bg,
                   child: SafeArea(
                     child: _buildSidebar(
                       context,
@@ -658,10 +658,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   SizedBox(
                     width: 282,
                     child: Container(
-                      decoration: const BoxDecoration(
-                        color: RarounicTheme.sidebarBg,
+                      decoration: BoxDecoration(
+                        color: RarounicTheme.sidebarOf(context).bg,
                         border: Border(
-                          right: BorderSide(color: RarounicTheme.sidebarBorder),
+                          right: BorderSide(color: RarounicTheme.sidebarOf(context).border),
                         ),
                       ),
                       child: _buildSidebar(
@@ -880,6 +880,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final accTypeFilter = ref.watch(accountTypeFilterProvider);
     final deckMode = ref.watch(deckModeProvider);
     final sidebarLayout = ref.watch(sidebarLayoutProvider);
+    final sb = RarounicTheme.sidebarOf(context);
 
     void maybeClose() {
       if (closeDrawerOnTap && Navigator.of(context).canPop()) {
@@ -893,8 +894,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         Container(
           height: RarounicTheme.topBarHeight,
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: RarounicTheme.sidebarBorder)),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: sb.border)),
           ),
           child: Row(
             children: [
@@ -907,13 +908,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ),
               ),
               const SizedBox(width: 9),
-              const Text(
+              Text(
                 'Rarounic',
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 15.5,
                   letterSpacing: 0.2,
-                  color: RarounicTheme.sidebarText,
+                  color: sb.text,
                 ),
               ),
               const Spacer(),
@@ -924,16 +925,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
-                      color: RarounicTheme.sidebarSurface,
+                      color: sb.surface,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: RarounicTheme.sidebarBorder),
+                      border: Border.all(color: sb.border),
                     ),
                     child: Text(
                       active.friendicaVersion,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
-                        color: RarounicTheme.sidebarMuted,
+                        color: sb.muted,
                       ),
                     ),
                   ),
@@ -948,7 +949,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             child: Material(
               color: _section == _Section.profile
                   ? accent.primary.withValues(alpha: 0.18)
-                  : RarounicTheme.sidebarSurface,
+                  : sb.surface,
               borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
@@ -963,7 +964,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     border: Border.all(
                       color: _section == _Section.profile
                           ? accent.primary
-                          : RarounicTheme.sidebarBorder,
+                          : sb.border,
                     ),
                   ),
                   child: Row(
@@ -976,7 +977,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         ),
                         child: CircleAvatar(
                           radius: 19,
-                          backgroundColor: RarounicTheme.sidebarBg,
+                          backgroundColor: sb.bg,
                           backgroundImage: active.avatarUrl.isNotEmpty
                               ? CachedNetworkImageProvider(
                                   active.avatarUrl,
@@ -987,7 +988,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                                 )
                               : null,
                           child: active.avatarUrl.isEmpty
-                              ? const Icon(Icons.person, color: Colors.white)
+                              ? Icon(Icons.person, color: sb.text)
                               : null,
                         ),
                       ),
@@ -998,18 +999,18 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           children: [
                             Text(
                               active.displayName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13.5,
-                                color: RarounicTheme.sidebarText,
+                                color: sb.text,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
                               active.fullHandle,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: RarounicTheme.sidebarMuted,
+                                color: sb.muted,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -1018,8 +1019,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       ),
                       PopupMenuButton<String>(
                         tooltip: context.tr('Konten', 'Accounts'),
-                        icon: const Icon(Icons.more_vert,
-                            size: 18, color: RarounicTheme.sidebarMuted),
+                        icon: Icon(Icons.more_vert, size: 18, color: sb.muted),
                         onSelected: (val) async {
                           if (val == 'profile') {
                             setState(() => _section = _Section.profile);
@@ -1137,7 +1137,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         'Spotlight quick launch (Ctrl+K)',
                       ),
                 child: Material(
-                  color: RarounicTheme.sidebarSurface,
+                  color: sb.surface,
                   borderRadius: BorderRadius.circular(11),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(11),
@@ -1149,10 +1149,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(11),
-                        border: Border.all(color: RarounicTheme.sidebarBorder),
+                        border: Border.all(color: sb.border),
                       ),
-                      child: const Icon(Icons.bolt_rounded,
-                          size: 18, color: RarounicTheme.sidebarText),
+                      child: Icon(Icons.bolt_rounded, size: 18, color: sb.text),
                     ),
                   ),
                 ),
@@ -1183,10 +1182,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     Expanded(
                       child: Text(
                         context.tr('Menü sortieren', 'Reorder menu'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
-                          color: RarounicTheme.sidebarText,
+                          color: sb.text,
                         ),
                       ),
                     ),
@@ -1197,9 +1196,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         child: Text(
                           context.tr('Standard', 'Reset'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
-                            color: RarounicTheme.sidebarMuted,
+                            color: sb.muted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1233,7 +1232,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     'Gruppen & Einträge am ≡ Griff ziehen oder mit ↑ / ↓ verschieben.',
                     'Drag groups & items by the ≡ handle or move with ↑ / ↓.',
                   ),
-                  style: const TextStyle(fontSize: 10.5, color: RarounicTheme.sidebarMuted),
+                  style: TextStyle(fontSize: 10.5, color: sb.muted),
                 ),
               ],
             ),
@@ -1262,8 +1261,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         // Bottom Theme, Accent & Menu-Order Bar
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: RarounicTheme.sidebarBorder)),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: sb.border)),
           ),
           child: Row(
             children: [
@@ -1282,7 +1281,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           shape: BoxShape.circle,
                           color: a.primary,
                           border: Border.all(
-                            color: accent == a ? Colors.white : Colors.transparent,
+                            color: accent == a ? sb.selectedRing : Colors.transparent,
                             width: 2,
                           ),
                         ),
@@ -1308,16 +1307,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     decoration: BoxDecoration(
                       color: _editingSidebar
                           ? accent.primary.withValues(alpha: 0.25)
-                          : RarounicTheme.sidebarSurface,
+                          : sb.surface,
                       borderRadius: BorderRadius.circular(8),
                       border: _editingSidebar
                           ? Border.all(color: accent.primary.withValues(alpha: 0.6))
-                          : null,
+                          : Border.all(color: sb.border),
                     ),
                     child: Icon(
                       _editingSidebar ? Icons.check_rounded : Icons.swap_vert_rounded,
                       size: 15,
-                      color: _editingSidebar ? accent.primary : RarounicTheme.sidebarText,
+                      color: _editingSidebar ? accent.primary : sb.text,
                     ),
                   ),
                 ),
@@ -1336,8 +1335,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                     decoration: BoxDecoration(
-                      color: RarounicTheme.sidebarSurface,
+                      color: sb.surface,
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: sb.border),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1347,16 +1347,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                               ? Icons.light_mode_rounded
                               : Icons.dark_mode_rounded,
                           size: 14,
-                          color: RarounicTheme.sidebarText,
+                          color: sb.text,
                         ),
                         const SizedBox(width: 5),
                         Text(
                           themeMode == ThemeMode.dark
                               ? context.tr('Hell', 'Light')
                               : context.tr('Dunkel', 'Dark'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
-                            color: RarounicTheme.sidebarText,
+                            color: sb.text,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1388,6 +1388,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     required SidebarLayoutConfig sidebarLayout,
     required VoidCallback maybeClose,
   }) {
+    final sb = RarounicTheme.sidebarOf(context);
     final caps = ref.watch(serverCapabilitiesProvider);
     final lists = listsAsync.asData?.value ?? const <FriendicaList>[];
     final circles = lists.where((l) => l.kind == FriendicaListKind.circle).toList();
@@ -1573,10 +1574,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ? IconButton(
                     tooltip: context.tr('Kreise bearbeiten', 'Edit circles'),
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.edit_outlined,
                       size: 15,
-                      color: RarounicTheme.sidebarMuted,
+                      color: sb.muted,
                     ),
                     onPressed: () {
                       setState(() => _section = _Section.contacts);
@@ -1643,7 +1644,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               tilePadding: const EdgeInsets.symmetric(horizontal: 10),
               childrenPadding: const EdgeInsets.only(left: 10),
               iconColor: accent.primary,
-              collapsedIconColor: RarounicTheme.sidebarMuted,
+              collapsedIconColor: sb.muted,
               dense: true,
               leading: Icon(Icons.tag_rounded, size: 17, color: accent.primary),
               title: Text(
@@ -1651,10 +1652,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   'Gefolgte Hashtags (${followedTags.length})',
                   'Followed Hashtags (${followedTags.length})',
                 ),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: RarounicTheme.sidebarText,
+                  color: sb.text,
                 ),
               ),
               children: followedTags
@@ -1738,17 +1739,17 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               tilePadding: const EdgeInsets.symmetric(horizontal: 10),
               childrenPadding: const EdgeInsets.only(left: 10),
               iconColor: accent.primary,
-              collapsedIconColor: RarounicTheme.sidebarMuted,
+              collapsedIconColor: sb.muted,
               dense: true,
               leading: Icon(Icons.hub_outlined, size: 17, color: accent.primary),
               title: Text(
                 protoFilter == 'all'
                     ? context.tr('Protokolle (Alle)', 'Protocols (All)')
                     : context.tr('Protokoll: $protoFilter', 'Protocol: $protoFilter'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: RarounicTheme.sidebarText,
+                  color: sb.text,
                 ),
               ),
               children: [
@@ -1789,17 +1790,17 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               tilePadding: const EdgeInsets.symmetric(horizontal: 10),
               childrenPadding: const EdgeInsets.only(left: 10),
               iconColor: accent.primary,
-              collapsedIconColor: RarounicTheme.sidebarMuted,
+              collapsedIconColor: sb.muted,
               dense: true,
               leading: Icon(Icons.category_outlined, size: 17, color: accent.primary),
               title: Text(
                 accTypeFilter == 'all'
                     ? context.tr('Kontenarten (Alle)', 'Account types (All)')
                     : context.tr('Kontenart: $accTypeFilter', 'Account type: $accTypeFilter'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: RarounicTheme.sidebarText,
+                  color: sb.text,
                 ),
               ),
               children: [
@@ -1856,9 +1857,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             key: ValueKey('sb_grp_$groupId'),
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: RarounicTheme.sidebarSurface.withValues(alpha: 0.72),
+              color: sb.surface.withValues(alpha: 0.72),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: RarounicTheme.sidebarBorder),
+              border: Border.all(color: sb.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1890,11 +1891,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       Expanded(
                         child: Text(
                           groupLabel(groupId),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
                             letterSpacing: 0.9,
                             fontWeight: FontWeight.w800,
-                            color: RarounicTheme.sidebarText,
+                            color: sb.text,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1922,7 +1923,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   buildDefaultDragHandles: false,
                   padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
                   proxyDecorator: (child, index, animation) => Material(
-                    color: RarounicTheme.sidebarBg,
+                    color: sb.bg,
                     elevation: 4,
                     borderRadius: BorderRadius.circular(8),
                     child: child,
@@ -1938,21 +1939,21 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       margin: const EdgeInsets.symmetric(vertical: 1.5),
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                       decoration: BoxDecoration(
-                        color: RarounicTheme.sidebarBg.withValues(alpha: 0.55),
+                        color: sb.bg.withValues(alpha: 0.55),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         children: [
                           ReorderableDragStartListener(
                             index: iIdx,
-                            child: const MouseRegion(
+                            child: MouseRegion(
                               cursor: SystemMouseCursors.grab,
                               child: Padding(
-                                padding: EdgeInsets.all(3),
+                                padding: const EdgeInsets.all(3),
                                 child: Icon(
                                   Icons.drag_handle_rounded,
                                   size: 15,
-                                  color: RarounicTheme.sidebarMuted,
+                                  color: sb.muted,
                                 ),
                               ),
                             ),
@@ -1963,9 +1964,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           Expanded(
                             child: Text(
                               meta.label,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: RarounicTheme.sidebarText,
+                                color: sb.text,
                                 fontWeight: FontWeight.w500,
                               ),
                               overflow: TextOverflow.ellipsis,
@@ -2072,6 +2073,7 @@ class _MiniMoveBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sb = RarounicTheme.sidebarOf(context);
     return Tooltip(
       message: tooltip,
       child: InkWell(
@@ -2083,8 +2085,8 @@ class _MiniMoveBtn extends StatelessWidget {
             icon,
             size: 16,
             color: enabled
-                ? RarounicTheme.sidebarText.withValues(alpha: 0.85)
-                : RarounicTheme.sidebarMuted.withValues(alpha: 0.25),
+                ? sb.text.withValues(alpha: 0.85)
+                : sb.muted.withValues(alpha: 0.25),
           ),
         ),
       ),
@@ -2098,15 +2100,16 @@ class _SidebarSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sb = RarounicTheme.sidebarOf(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           letterSpacing: 1.0,
           fontWeight: FontWeight.w700,
-          color: RarounicTheme.sidebarMuted,
+          color: sb.muted,
         ),
       ),
     );
@@ -2134,6 +2137,7 @@ class _DarkNavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sb = RarounicTheme.sidebarOf(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1.5),
       child: Material(
@@ -2141,7 +2145,7 @@ class _DarkNavTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          hoverColor: Colors.white.withValues(alpha: 0.06),
+          hoverColor: sb.hover,
           onTap: onTap,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
@@ -2157,7 +2161,7 @@ class _DarkNavTile extends StatelessWidget {
                     Icon(
                       icon,
                       size: 17,
-                      color: selected ? accent : RarounicTheme.sidebarMuted,
+                      color: selected ? accent : sb.muted,
                     ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2166,9 +2170,7 @@ class _DarkNavTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12.8,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected
-                          ? RarounicTheme.sidebarText
-                          : RarounicTheme.sidebarText.withValues(alpha: 0.85),
+                      color: selected ? sb.text : sb.text.withValues(alpha: 0.85),
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -2221,17 +2223,18 @@ class _DarkCollapsibleSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sb = RarounicTheme.sidebarOf(context);
     return Theme(
       data: Theme.of(context).copyWith(
         dividerColor: Colors.transparent,
-        unselectedWidgetColor: RarounicTheme.sidebarMuted,
+        unselectedWidgetColor: sb.muted,
       ),
       child: ExpansionTile(
         initiallyExpanded: initiallyExpanded,
         tilePadding: const EdgeInsets.symmetric(horizontal: 10),
         childrenPadding: const EdgeInsets.only(left: 10),
         iconColor: accent,
-        collapsedIconColor: RarounicTheme.sidebarMuted,
+        collapsedIconColor: sb.muted,
         dense: true,
         leading: Icon(icon, size: 17, color: accent),
         title: Row(
@@ -2239,10 +2242,10 @@ class _DarkCollapsibleSection extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: RarounicTheme.sidebarText,
+                  color: sb.text,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
