@@ -53,9 +53,11 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell> {
   static const _prefSectionKey = 'last_section_v1';
   static const _prefStreamKey = 'last_stream_v1';
+  static const _prefExpandedKey = 'sidebar_expanded_v1';
 
   _Section _section = _Section.timeline;
   TimelineSpec _activeStream = const TimelineSpec(kind: 'home', title: 'Netzwerk');
+  Map<String, bool> _expandedSections = {'circles': true};
   bool _workspaceRestored = false;
   bool _editingSidebar = false;
   _Section? _lastSavedSection;
@@ -83,6 +85,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final db = ref.read(localDatabaseProvider);
     final savedSec = await db.getPref(_prefSectionKey);
     final savedStreamRaw = await db.getPref(_prefStreamKey);
+    final savedExpandedRaw = await db.getPref(_prefExpandedKey);
 
     _Section nextSec = _section;
     if (savedSec != null && savedSec.isNotEmpty) {
@@ -102,14 +105,45 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       } catch (_) {}
     }
 
+    final nextExpanded = Map<String, bool>.from(_expandedSections);
+    if (savedExpandedRaw != null && savedExpandedRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(savedExpandedRaw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            if (entry.key is String && entry.value is bool) {
+              nextExpanded[entry.key as String] = entry.value as bool;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     _lastSavedSection = nextSec;
     _lastSavedStreamJson = jsonEncode(nextStream.toJson());
-    _workspaceRestored = true;
-    if (mounted && (nextSec != _section || nextStream != _activeStream)) {
+    if (mounted) {
       setState(() {
         _section = nextSec;
         _activeStream = nextStream;
+        _expandedSections = nextExpanded;
+        _workspaceRestored = true;
       });
+    } else {
+      _expandedSections = nextExpanded;
+      _workspaceRestored = true;
+    }
+  }
+
+  bool _isSectionExpanded(String id, {bool fallback = false}) =>
+      _expandedSections[id] ?? fallback;
+
+  void _setSectionExpanded(String id, bool expanded) {
+    if (_expandedSections[id] == expanded) return;
+    _expandedSections[id] = expanded;
+    if (_workspaceRestored) {
+      ref
+          .read(localDatabaseProvider)
+          .setPref(_prefExpandedKey, jsonEncode(_expandedSections));
     }
   }
 
@@ -1579,12 +1613,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           );
         case 'circles':
           return _DarkCollapsibleSection(
+            expansionKey: ValueKey('sidebar_exp_circles_$_workspaceRestored'),
             title: caps.isFriendica
                 ? context.tr('Kreise (${circles.length})', 'Circles (${circles.length})')
                 : context.tr('Listen (${circles.length})', 'Lists (${circles.length})'),
             icon: caps.isFriendica ? Icons.donut_large_rounded : Icons.list_alt_rounded,
             accent: accent.primary,
-            initiallyExpanded: true,
+            initiallyExpanded: _isSectionExpanded('circles', fallback: true),
+            onExpansionChanged: (v) => _setSectionExpanded('circles', v),
             trailingAction: caps.supportsCirclesAndAcl
                 ? IconButton(
                     tooltip: context.tr('Kreise bearbeiten', 'Edit circles'),
@@ -1617,13 +1653,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           );
         case 'groups':
           return _DarkCollapsibleSection(
+            expansionKey: ValueKey('sidebar_exp_groups_$_workspaceRestored'),
             title: context.tr(
               'Gruppen & Foren (${groups.length})',
               'Groups & Forums (${groups.length})',
             ),
             icon: Icons.forum_outlined,
             accent: accent.primary,
-            initiallyExpanded: false,
+            initiallyExpanded: _isSectionExpanded('groups'),
+            onExpansionChanged: (v) => _setSectionExpanded('groups', v),
             items: groups,
             activeParam: _section == _Section.timeline && !deckMode && _activeStream.kind == 'list'
                 ? _activeStream.param
@@ -1637,10 +1675,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           );
         case 'channels':
           return _DarkCollapsibleSection(
+            expansionKey: ValueKey('sidebar_exp_channels_$_workspaceRestored'),
             title: context.tr('Kanäle (${channels.length})', 'Channels (${channels.length})'),
             icon: Icons.auto_awesome_rounded,
             accent: accent.primary,
-            initiallyExpanded: false,
+            initiallyExpanded: _isSectionExpanded('channels'),
+            onExpansionChanged: (v) => _setSectionExpanded('channels', v),
             items: channels,
             activeParam: _section == _Section.timeline && !deckMode && _activeStream.kind == 'list'
                 ? _activeStream.param
@@ -1656,6 +1696,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           return Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
+              key: ValueKey('sidebar_exp_hashtags_$_workspaceRestored'),
+              initiallyExpanded: _isSectionExpanded('hashtags'),
+              onExpansionChanged: (v) => _setSectionExpanded('hashtags', v),
               tilePadding: const EdgeInsets.symmetric(horizontal: 10),
               childrenPadding: const EdgeInsets.only(left: 10),
               iconColor: accent.primary,
@@ -1751,6 +1794,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           return Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
+              key: ValueKey('sidebar_exp_protocols_$_workspaceRestored'),
+              initiallyExpanded: _isSectionExpanded('protocols'),
+              onExpansionChanged: (v) => _setSectionExpanded('protocols', v),
               tilePadding: const EdgeInsets.symmetric(horizontal: 10),
               childrenPadding: const EdgeInsets.only(left: 10),
               iconColor: accent.primary,
@@ -1802,6 +1848,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           return Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
+              key: ValueKey('sidebar_exp_account_types_$_workspaceRestored'),
+              initiallyExpanded: _isSectionExpanded('account_types'),
+              onExpansionChanged: (v) => _setSectionExpanded('account_types', v),
               tilePadding: const EdgeInsets.symmetric(horizontal: 10),
               childrenPadding: const EdgeInsets.only(left: 10),
               iconColor: accent.primary,
@@ -2224,6 +2273,8 @@ class _DarkCollapsibleSection extends StatelessWidget {
     required this.onSelect,
     this.activeParam,
     this.initiallyExpanded = false,
+    this.onExpansionChanged,
+    this.expansionKey,
     this.trailingAction,
   });
 
@@ -2234,6 +2285,8 @@ class _DarkCollapsibleSection extends StatelessWidget {
   final ValueChanged<FriendicaList> onSelect;
   final String? activeParam;
   final bool initiallyExpanded;
+  final ValueChanged<bool>? onExpansionChanged;
+  final Key? expansionKey;
   final Widget? trailingAction;
 
   @override
@@ -2245,7 +2298,9 @@ class _DarkCollapsibleSection extends StatelessWidget {
         unselectedWidgetColor: sb.muted,
       ),
       child: ExpansionTile(
+        key: expansionKey,
         initiallyExpanded: initiallyExpanded,
+        onExpansionChanged: onExpansionChanged,
         tilePadding: const EdgeInsets.symmetric(horizontal: 10),
         childrenPadding: const EdgeInsets.only(left: 10),
         iconColor: accent,
