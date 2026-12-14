@@ -1322,48 +1322,63 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 ),
               ),
               const SizedBox(width: 6),
-              Tooltip(
-                message: themeMode == ThemeMode.dark
-                    ? context.tr('Helles Design', 'Light theme')
-                    : context.tr('Dunkles Design', 'Dark theme'),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () {
-                    final next = themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-                    ref.read(themeModeProvider.notifier).setTheme(next);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: sb.surface,
+              Builder(
+                builder: (ctx) {
+                  final isDarkNow = Theme.of(ctx).brightness == Brightness.dark;
+                  final isSystem = themeMode == ThemeMode.system;
+                  return Tooltip(
+                    message: isSystem
+                        ? context.tr(
+                            'Systemdesign aktiv (tippen zum manuellen Umschalten)',
+                            'Following system theme (tap to switch manually)',
+                          )
+                        : (isDarkNow
+                            ? context.tr('Helles Design', 'Light theme')
+                            : context.tr('Dunkles Design', 'Dark theme')),
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: sb.border),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          themeMode == ThemeMode.dark
-                              ? Icons.light_mode_rounded
-                              : Icons.dark_mode_rounded,
-                          size: 14,
-                          color: sb.text,
+                      onTap: () {
+                        final next = isDarkNow ? ThemeMode.light : ThemeMode.dark;
+                        ref.read(themeModeProvider.notifier).setTheme(next);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: sb.surface,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: sb.border),
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          themeMode == ThemeMode.dark
-                              ? context.tr('Hell', 'Light')
-                              : context.tr('Dunkel', 'Dark'),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: sb.text,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isSystem
+                                  ? Icons.brightness_auto_rounded
+                                  : (isDarkNow
+                                      ? Icons.light_mode_rounded
+                                      : Icons.dark_mode_rounded),
+                              size: 14,
+                              color: sb.text,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              isSystem
+                                  ? context.tr('Auto', 'Auto')
+                                  : (isDarkNow
+                                      ? context.tr('Hell', 'Light')
+                                      : context.tr('Dunkel', 'Dark')),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: sb.text,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ],
           ),

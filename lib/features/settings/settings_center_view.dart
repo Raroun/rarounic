@@ -1429,8 +1429,57 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                             .titleMedium
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
+                      const SizedBox(height: 6),
+                      Text(
+                        themeMode == ThemeMode.system
+                            ? context.tr(
+                                'Folgt automatisch dem Hell-/Dunkel-Schema deines Geräts (aktuell: ${Theme.of(context).brightness == Brightness.dark ? 'Dunkel' : 'Hell'}).',
+                                'Automatically follows your device’s Light/Dark appearance (currently: ${Theme.of(context).brightness == Brightness.dark ? 'Dark' : 'Light'}).',
+                              )
+                            : context.tr(
+                                'Wähle Dunkel, Hell oder „System“, um automatisch dem Anzeige-Schema deines Geräts zu folgen.',
+                                'Choose Dark, Light, or “System” to automatically follow your device’s appearance.',
+                              ),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
                       const SizedBox(height: 12),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        secondary: Icon(Icons.brightness_auto_rounded, color: cs.primary),
+                        title: Text(
+                          context.tr(
+                            'System-Anzeigeschema übernehmen',
+                            'Follow system appearance',
+                          ),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          context.tr(
+                            'Passt Hell und Dunkel automatisch an dein Gerät an',
+                            'Automatically switches between Light and Dark with your device',
+                          ),
+                        ),
+                        value: themeMode == ThemeMode.system,
+                        onChanged: (followSystem) {
+                          if (followSystem) {
+                            ref.read(themeModeProvider.notifier).setTheme(ThemeMode.system);
+                          } else {
+                            final currentBrightness = Theme.of(context).brightness;
+                            ref.read(themeModeProvider.notifier).setTheme(
+                                  currentBrightness == Brightness.dark
+                                      ? ThemeMode.dark
+                                      : ThemeMode.light,
+                                );
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
                       SegmentedButton<ThemeMode>(
+                        showSelectedIcon: false,
                         segments: [
                           ButtonSegment(
                             value: ThemeMode.dark,
