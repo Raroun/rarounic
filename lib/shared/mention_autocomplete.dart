@@ -321,9 +321,10 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
     bool loading = false,
     required List<Widget> children,
   }) {
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(10),
@@ -331,14 +332,28 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
       ),
       child: Row(
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: cs.primary,
+          if (!isNarrow)
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: cs.primary,
+              ),
+            )
+          else
+            Tooltip(
+              message: label,
+              child: Icon(
+                _trigger?.sigil == '!'
+                    ? Icons.forum_outlined
+                    : _trigger?.sigil == '#'
+                        ? Icons.tag_rounded
+                        : Icons.alternate_email_rounded,
+                size: 16,
+                color: cs.primary,
+              ),
             ),
-          ),
           if (loading) ...[
             const SizedBox(width: 6),
             const SizedBox(
