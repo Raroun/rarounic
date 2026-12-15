@@ -51,8 +51,8 @@ Bei jedem späteren Update erhöhst du in `pubspec.yaml` einfach `versionName` +
 ## 4. Einreichen
 
 ### Option A — Schnellstart: IzzyOnDroid (meist in 1–3 Tagen live)
-1. Voraussetzung: Schritt 2 (eigener Release-Keystore in GitHub Secrets) + mindestens ein GitHub-Release mit signierter `Rarounic-Android.apk`.
-2. Neues Issue unter https://gitlab.com/IzzyOnDroid/repo/-/issues mit dem Template **App Inclusion Request** anlegen und auf `https://github.com/Raroun/rarounic` verweisen.
+1. Voraussetzung: Schritt 2 (eigener Release-Keystore in GitHub Secrets) + mindestens ein GitHub-Release mit signierten Split-APKs (`Rarounic-Android-arm64-v8a.apk` ~15 MB, unter dem 30-MB-Limit).
+2. Neues Issue unter https://codeberg.org/IzzyOnDroid/repodata/issues mit dem Template **App Inclusion Request** anlegen und auf `https://github.com/Raroun/rarounic` verweisen.
 
 ### Option B — Offizielles F-Droid-Repository (2–6 Wochen Review)
 1. Repository https://gitlab.com/fdroid/fdroiddata auf GitLab forken.
