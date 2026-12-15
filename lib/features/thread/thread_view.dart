@@ -87,11 +87,35 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     });
 
     try {
-      final freshStatus = await client.getStatus(_focal.id);
-      final ctx = await client.getStatusContext(_focal.id, showAll: _showAll);
+      final focalUrl = _focal.url ?? '';
+      FriendicaStatus freshStatus;
+      if (_focal.id.startsWith('native:') && focalUrl.isNotEmpty) {
+        final resolved = await client.resolveStatusByUrl(focalUrl);
+        if (resolved == null) {
+          throw Exception('Beitrag konnte nicht geladen werden.');
+        }
+        freshStatus = resolved;
+      } else {
+        try {
+          freshStatus = await client.getStatus(_focal.id);
+        } catch (e) {
+          if (focalUrl.isNotEmpty) {
+            final resolved = await client.resolveStatusByUrl(focalUrl);
+            if (resolved != null) {
+              freshStatus = resolved;
+            } else {
+              rethrow;
+            }
+          } else {
+            rethrow;
+          }
+        }
+      }
+      final ctx = await client.getStatusContext(freshStatus.id, showAll: _showAll);
       if (mounted) {
         setState(() {
           _focal = freshStatus;
+          _replyTarget = freshStatus;
           _context = ctx;
         });
         // Sync updated counts (e.g. likes / comments after replying) back to Timeline & Deck columns.

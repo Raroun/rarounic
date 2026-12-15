@@ -22,6 +22,7 @@ class XmppState {
     this.pendingSubscriptions = const [],
     this.activeChatJid,
     this.isPanelOpen = false,
+    this.isSurfaceVisible = false,
     this.diagnosticLogs = const [],
     this.loadingMamChats = const {},
     this.mamFirstIdByChat = const {},
@@ -42,6 +43,7 @@ class XmppState {
   final List<String> pendingSubscriptions;
   final String? activeChatJid;
   final bool isPanelOpen;
+  final bool isSurfaceVisible;
   final List<String> diagnosticLogs;
   final Set<String> loadingMamChats;
   final Map<String, String?> mamFirstIdByChat;
@@ -85,6 +87,7 @@ class XmppState {
     String? activeChatJid,
     bool clearActiveChat = false,
     bool? isPanelOpen,
+    bool? isSurfaceVisible,
     List<String>? diagnosticLogs,
     Set<String>? loadingMamChats,
     Map<String, String?>? mamFirstIdByChat,
@@ -105,6 +108,7 @@ class XmppState {
         pendingSubscriptions: pendingSubscriptions ?? this.pendingSubscriptions,
         activeChatJid: clearActiveChat ? null : (activeChatJid ?? this.activeChatJid),
         isPanelOpen: isPanelOpen ?? this.isPanelOpen,
+        isSurfaceVisible: isSurfaceVisible ?? this.isSurfaceVisible,
         diagnosticLogs: diagnosticLogs ?? this.diagnosticLogs,
         loadingMamChats: loadingMamChats ?? this.loadingMamChats,
         mamFirstIdByChat: mamFirstIdByChat ?? this.mamFirstIdByChat,
@@ -129,6 +133,7 @@ class XmppNotifier extends Notifier<XmppState> {
   XmppClient? _client;
   OmemoManager? _omemo;
   bool _panelDirty = false;
+  bool _disposed = false;
   final Set<String> _fetchedDeviceListJids = {};
   final Set<String> _inFlightBundles = {};
   final Map<String, List<Completer<void>>> _deviceListWaiters = {};
@@ -138,6 +143,7 @@ class XmppNotifier extends Notifier<XmppState> {
   @override
   XmppState build() {
     ref.onDispose(() {
+      _disposed = true;
       _client?.disconnect(silent: true);
     });
     Future.microtask(_loadSavedConfig);
@@ -194,8 +200,35 @@ class XmppNotifier extends Notifier<XmppState> {
 
   Future<void> setPanelOpen(bool open) async {
     _panelDirty = true;
-    state = state.copyWith(isPanelOpen: open);
+    final updatedContacts = _contactsWithClearedUnread(open ? state.activeChatJid : null);
+    state = state.copyWith(
+      isPanelOpen: open,
+      contacts: updatedContacts,
+    );
     await ref.read(localDatabaseProvider).setPref(_prefPanelOpenKey, open ? '1' : '0');
+  }
+
+  /// Called by [XmppChatPanel] on mount/unmount so both the desktop docked panel
+  /// and the mobile modal bottom sheet accurately clear unread badges and suppress
+  /// unread increments for the currently visible chat.
+  void setSurfaceVisible(bool visible) {
+    if (_disposed) return;
+    final updatedContacts = _contactsWithClearedUnread(visible ? state.activeChatJid : null);
+    if (state.isSurfaceVisible == visible && updatedContacts == null) return;
+    state = state.copyWith(
+      isSurfaceVisible: visible,
+      contacts: updatedContacts,
+    );
+  }
+
+  Map<String, XmppContact>? _contactsWithClearedUnread(String? jid) {
+    if (jid == null || jid.isEmpty) return null;
+    final clean = jid.toLowerCase();
+    final existing = state.contacts[clean];
+    if (existing == null || existing.unreadCount == 0) return null;
+    final updated = Map<String, XmppContact>.from(state.contacts);
+    updated[clean] = existing.copyWith(unreadCount: 0);
+    return updated;
   }
 
   Future<void> connect(XmppConfig config, String password, {bool saveCredentials = true}) async {
@@ -1008,8 +1041,19 @@ class XmppNotifier extends Notifier<XmppState> {
   Future<void> _appendMessage(XmppChatMessage msg) async {
     final chatJid = msg.chatJid.toLowerCase();
     final accJid = state.config?.bareJid;
+
+    // If this chat's history hasn't been loaded into memory yet, hydrate from SQLite
+    // first so already-stored messages (e.g. MUC join history replays) are recognized
+    // as duplicates and don't spuriously increment unreadCount.
+    List<XmppChatMessage>? hydratedFromDb;
+    if (accJid != null && !state.messagesByChat.containsKey(chatJid)) {
+      hydratedFromDb = await ref.read(localDatabaseProvider).loadXmppMessages(accJid, chatJid);
+    }
+
     final map = Map<String, List<XmppChatMessage>>.from(state.messagesByChat);
-    final list = List<XmppChatMessage>.from(map[chatJid] ?? const []);
+    final list = List<XmppChatMessage>.from(
+      map[chatJid] ?? hydratedFromDb ?? const [],
+    );
 
     // XEP-0308 Last Message Correction: replace original message in-place when sender matches
     if (msg.replacesId != null && msg.replacesId!.isNotEmpty) {
@@ -1053,23 +1097,40 @@ class XmppNotifier extends Notifier<XmppState> {
       if (accJid != null) {
         await ref.read(localDatabaseProvider).saveXmppMessage(accJid, msg);
       }
-      list.add(msg);
-      list.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      // Re-read latest map after async DB write so concurrent appends aren't lost
+      final latestMap = Map<String, List<XmppChatMessage>>.from(state.messagesByChat);
+      final latestList = List<XmppChatMessage>.from(
+        latestMap[chatJid] ?? hydratedFromDb ?? const [],
+      );
+      latestList.add(msg);
+      latestList.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      latestMap[chatJid] = latestList;
+      map
+        ..clear()
+        ..addAll(latestMap);
+    } else {
+      map[chatJid] = list;
     }
-    map[chatJid] = list;
 
     final updatedContacts = Map<String, XmppContact>.from(state.contacts);
     final prev = updatedContacts[chatJid] ??
         XmppContact(bareJid: chatJid, isMuc: msg.isGroupchat);
-    final isViewing = state.isPanelOpen && state.activeChatJid == chatJid;
+    final isViewing =
+        (state.isPanelOpen || state.isSurfaceVisible) && state.activeChatJid == chatJid;
     final isNewerThanLast =
         prev.lastMessageAt == null || !msg.timestamp.isBefore(prev.lastMessageAt!);
+    final int nextUnread;
+    if (isViewing || msg.isOutgoing) {
+      nextUnread = 0;
+    } else if (!msg.isArchive && !isDuplicate) {
+      nextUnread = prev.unreadCount + 1;
+    } else {
+      nextUnread = prev.unreadCount;
+    }
     updatedContacts[chatJid] = prev.copyWith(
       lastMessage: isNewerThanLast ? msg.body : prev.lastMessage,
       lastMessageAt: isNewerThanLast ? msg.timestamp : prev.lastMessageAt,
-      unreadCount: (!msg.isArchive && !msg.isOutgoing && !isViewing && !isDuplicate)
-          ? prev.unreadCount + 1
-          : prev.unreadCount,
+      unreadCount: nextUnread,
       isMuc: prev.isMuc || msg.isGroupchat,
     );
 

@@ -40,11 +40,16 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   bool _obscurePass = true;
   bool _prefilled = false;
   Timer? _typingTimer;
+  late final XmppNotifier _xmppNotifier;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_prefillSaved);
+    _xmppNotifier = ref.read(xmppProvider.notifier);
+    Future.microtask(() {
+      _xmppNotifier.setSurfaceVisible(true);
+      _prefillSaved();
+    });
   }
 
   Future<void> _prefillSaved() async {
@@ -73,6 +78,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
 
   @override
   void dispose() {
+    Future.microtask(() => _xmppNotifier.setSurfaceVisible(false));
     _typingTimer?.cancel();
     _jidCtrl.dispose();
     _passCtrl.dispose();
@@ -559,7 +565,11 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   IconButton(
                     tooltip: context.tr('Zur Kontaktliste', 'Back to contact list'),
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                    icon: Badge(
+                      isLabelVisible: xmpp.totalUnread > 0,
+                      label: Text('${xmpp.totalUnread}'),
+                      child: const Icon(Icons.arrow_back_rounded, size: 20),
+                    ),
                     onPressed: () => ref.read(xmppProvider.notifier).selectChat(null),
                   )
                 else
