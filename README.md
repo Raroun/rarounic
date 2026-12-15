@@ -91,9 +91,11 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 
 ## Erste Schritte
 
-1. Starte Rarounic und gib die Adresse deiner Friendica-Instanz ein (z. B. `friendica.example.org`).
-2. Melde dich über **OAuth2** an — das funktioniert auch mit E-Mail-Login und Zwei-Faktor-Authentifizierung.
-3. Deine Streams, Kreise, Foren und Fotoalben werden automatisch geladen.
+1. Lade die passende Datei unter [Releases](https://github.com/Raroun/rarounic/releases) herunter.
+   > **Android-Hinweis:** Unklar, welche APK du brauchst? Nimm einfach **`Rarounic-Android.apk`** (Universal-Paket, läuft auf jedem Android-Gerät) — oder **`Rarounic-Android-arm64-v8a.apk`** (kleinerer Download für fast alle modernen Smartphones und Tablets).
+2. Starte Rarounic und gib die Adresse deiner Friendica-Instanz ein (z. B. `friendica.example.org`).
+3. Melde dich über **OAuth2** an — das funktioniert auch mit E-Mail-Login und Zwei-Faktor-Authentifizierung.
+4. Deine Streams, Kreise, Foren und Fotoalben werden automatisch geladen.
 
 ---
 
@@ -200,9 +202,11 @@ Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported a
 
 ## Getting Started
 
-1. Launch Rarounic and enter your Friendica instance address (e.g. `friendica.example.org`).
-2. Sign in via **OAuth2** — this also works with email login and two-factor authentication.
-3. Your streams, circles, forums, and photo albums are loaded automatically.
+1. Download the build for your platform from [Releases](https://github.com/Raroun/rarounic/releases).
+   > **Android note:** Not sure which APK to pick? Just use **`Rarounic-Android.apk`** (universal package, works on every Android device) — or **`Rarounic-Android-arm64-v8a.apk`** (smaller download for almost all modern phones and tablets).
+2. Launch Rarounic and enter your Friendica instance address (e.g. `friendica.example.org`).
+3. Sign in via **OAuth2** — this also works with email login and two-factor authentication.
+4. Your streams, circles, forums, and photo albums are loaded automatically.
 
 ---
 
