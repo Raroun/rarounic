@@ -43,19 +43,47 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
   Future<void> _load() async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
+    final caps = ref.read(serverCapabilitiesProvider);
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final results = await Future.wait([
-        client.getNotifications(includeAll: true, limit: 30),
-        client.getFollowRequests(),
+        client.getNotifications(includeAll: true, limit: 40),
+        client.getNotifications(includeAll: false, limit: 40).catchError(
+              (_) => const <FriendicaNotification>[],
+            ),
+        if (caps.isFriendica)
+          client.getUnseenNativeNotifications()
+        else
+          Future.value(const <FriendicaNotification>[]),
+        client.getFollowRequests().catchError((_) => const <FriendicaAccount>[]),
       ]);
+      final allNotifs = results[0] as List<FriendicaNotification>;
+      final unseenV1 = results[1] as List<FriendicaNotification>;
+      final unseenNative = results[2] as List<FriendicaNotification>;
+      final followReqs = results[3] as List<FriendicaAccount>;
+
+      // Merge all + unseen-only lists so older unseen items and Friendica-native
+      // unseen notifications always show up in the Unread tab and match the bell badge.
+      final byId = <String, FriendicaNotification>{};
+      for (final n in allNotifs) {
+        byId[n.id] = n;
+      }
+      for (final n in unseenV1) {
+        byId[n.id] = n;
+      }
+      for (final n in unseenNative) {
+        byId.putIfAbsent(n.id, () => n);
+      }
+      final merged = byId.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
       if (mounted) {
         setState(() {
-          _notifications = results[0] as List<FriendicaNotification>;
-          _followRequests = results[1] as List<FriendicaAccount>;
+          _notifications = merged;
+          _followRequests = followReqs;
         });
         ref.invalidate(unreadNotificationCountProvider);
       }

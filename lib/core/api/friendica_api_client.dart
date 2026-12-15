@@ -1140,8 +1140,9 @@ class FriendicaApiClient {
     return 0;
   }
 
-  /// Counts entries with `seen == 0 / false` from `/api/friendica/notification`.
-  static int countUnseenFriendicaNotifications(dynamic data) {
+  /// Extracts notification maps from `/api/friendica/notification` regardless of
+  /// whether the server returns a raw JSON array or `{notes: [...]}`.
+  static List<Map<String, dynamic>> extractFriendicaNotificationItems(dynamic data) {
     List<dynamic> list = const [];
     if (data is List) {
       list = data;
@@ -1153,8 +1154,13 @@ class FriendicaApiClient {
         list = notes['note'] as List<dynamic>;
       }
     }
+    return list.whereType<Map<String, dynamic>>().toList();
+  }
+
+  /// Counts entries with `seen == 0 / false` from `/api/friendica/notification`.
+  static int countUnseenFriendicaNotifications(dynamic data) {
     int unseen = 0;
-    for (final item in list.whereType<Map<String, dynamic>>()) {
+    for (final item in extractFriendicaNotificationItems(data)) {
       final rawSeen = item['seen'];
       final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
       if (!isSeen) unseen++;
@@ -1162,12 +1168,87 @@ class FriendicaApiClient {
     return unseen;
   }
 
+  /// Loads unseen (`seen == 0`) native Friendica notifications from `/api/friendica/notification`
+  /// so Friendica-specific or older unseen notifications always appear in the Unread tab.
+  Future<List<FriendicaNotification>> getUnseenNativeNotifications() async {
+    try {
+      final data = await _getJson('/api/friendica/notification');
+      final items = extractFriendicaNotificationItems(data);
+      final out = <FriendicaNotification>[];
+      for (final item in items) {
+        final rawSeen = item['seen'];
+        final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
+        if (isSeen) continue;
+        final id = item['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        final name = item['name']?.toString() ?? 'Friendica';
+        final photo = item['photo']?.toString() ?? '';
+        final msg = (item['msg']?.toString() ?? '').replaceAll(RegExp(r'<[^>]+>'), '').trim();
+        final url = item['url']?.toString() ?? '';
+        final rawType = (item['otype']?.toString() ?? item['type']?.toString() ?? '').toLowerCase();
+        final mappedType = rawType.contains('intro') || rawType.contains('follow')
+            ? 'follow'
+            : rawType.contains('like') || rawType.contains('fav')
+                ? 'favourite'
+                : rawType.contains('reshare') || rawType.contains('reblog')
+                    ? 'reblog'
+                    : 'mention';
+        final createdAt = DateTime.tryParse(item['created']?.toString() ?? '') ??
+            DateTime.tryParse(item['date']?.toString() ?? '') ??
+            DateTime.now().toUtc();
+        out.add(
+          FriendicaNotification(
+            id: id,
+            type: mappedType,
+            createdAt: createdAt,
+            account: FriendicaAccount(
+              id: item['uid']?.toString() ?? id,
+              username: name,
+              acct: name,
+              displayName: name,
+              avatar: photo,
+              url: url,
+            ),
+            status: msg.isNotEmpty
+                ? FriendicaStatus(
+                    id: item['parent']?.toString() ?? id,
+                    createdAt: createdAt,
+                    account: FriendicaAccount(
+                      id: item['uid']?.toString() ?? id,
+                      username: name,
+                      acct: name,
+                      displayName: name,
+                      avatar: photo,
+                      url: url,
+                    ),
+                    content: '<p>$msg</p>',
+                    url: url,
+                  )
+                : null,
+            dismissed: false,
+          ),
+        );
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> markFriendicaNotificationSeen(int id) async {
     await _postJson('/api/friendica/notification/seen', data: {'id': id});
   }
 
   Future<void> dismissNotification(String id) async {
-    await _postJson('/api/v1/notifications/$id/dismiss');
+    final intId = int.tryParse(id);
+    if (intId != null && intId > 0) {
+      try {
+        await markFriendicaNotificationSeen(intId);
+      } catch (_) {}
+    }
+    try {
+      await _postJson('/api/v1/notifications/$id/dismiss');
+    } catch (_) {}
   }
 
   /// Marks all unseen native Friendica notifications as seen in addition to
@@ -1175,20 +1256,22 @@ class FriendicaApiClient {
   Future<void> clearNotifications() async {
     try {
       final data = await _getJson('/api/friendica/notification');
-      if (data is List) {
-        final unseenIds = <int>[];
-        for (final item in data.whereType<Map<String, dynamic>>()) {
-          final rawSeen = item['seen'];
-          final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
-          final id = int.tryParse(item['id']?.toString() ?? '');
-          if (!isSeen && id != null && id > 0) unseenIds.add(id);
-        }
+      final unseenIds = <int>[];
+      for (final item in extractFriendicaNotificationItems(data)) {
+        final rawSeen = item['seen'];
+        final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (!isSeen && id != null && id > 0) unseenIds.add(id);
+      }
+      if (unseenIds.isNotEmpty) {
         await Future.wait(
-          unseenIds.take(50).map((id) => markFriendicaNotificationSeen(id).catchError((_) {})),
+          unseenIds.take(100).map((id) => markFriendicaNotificationSeen(id).catchError((_) {})),
         );
       }
     } catch (_) {}
-    await _postJson('/api/v1/notifications/clear');
+    try {
+      await _postJson('/api/v1/notifications/clear');
+    } catch (_) {}
   }
 
   Future<List<FriendicaAccount>> getFollowRequests() async {
