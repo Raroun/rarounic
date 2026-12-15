@@ -23,8 +23,6 @@ Builds:
       - macos
       - linux
       - windows
-    prebuild:
-      - sed -i -e '/signingConfig = /c\            signingConfig = null' android/app/build.gradle.kts
     build:
       - $$flutter$$/bin/flutter config --no-analytics
       - $$flutter$$/bin/flutter pub get
