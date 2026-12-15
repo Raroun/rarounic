@@ -40,16 +40,11 @@ Ab dem nächsten Tag-Release signiert GitHub Actions `Rarounic-Android.apk` und 
 
 ---
 
-## 3. Sauberes SemVer-Tag für F-Droid setzen
+## 3. Release-Tag (aktuell `v0.9-beta`)
 
-Wenn du bereit für die Einreichung bist, erstelle ein reguläres SemVer-Tag passend zu `pubspec.yaml` (`version: 0.9.1+2`):
+Das Rezept `fdroid/space.opensocial.rarounic.yml` zeigt bereits direkt auf das aktuelle Tag **`v0.9-beta`** (passend zu `version: 0.9.0-beta+2` in `pubspec.yaml`).
 
-```powershell
-git tag v0.9.1
-git push origin v0.9.1
-```
-
-Bei jedem späteren Update erhöhst du in `pubspec.yaml` einfach `versionName` + `versionCode` (z. B. `0.9.2+3`), legst `changelogs/3.txt` an und pushst `v0.9.2`.
+Bei jedem späteren Update erhöhst du in `pubspec.yaml` einfach `versionName` + `versionCode` (z. B. `0.9.1+3` oder `1.0.0+3`), legst `changelogs/3.txt` an und pushst das passende Tag (z. B. `v0.9.1` oder `v1.0.0`).
 
 ---
 
