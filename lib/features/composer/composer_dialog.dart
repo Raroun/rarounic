@@ -941,7 +941,12 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final compactHeight = constraints.maxHeight < 260;
+              // IMPORTANT: Never switch widget tree structure based on `constraints.maxHeight`!
+              // On Android/iOS (especially tablets in landscape), opening the virtual keyboard
+              // shrinks `constraints.maxHeight` mid-animation; swapping between `Padding/Column`
+              // and `SingleChildScrollView` unmounts the focused TextField, which dismisses the
+              // keyboard and causes an infinite bounce loop. Always use ONE stable tree per platform.
+              final useScrollLayout = isMobilePlatform;
 
               final headerFields = <Widget>[
                 // Native Friendica Post Title (strictly separate from CW!)
@@ -1123,14 +1128,21 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 ],
               ];
 
-              if (compactHeight) {
+              if (useScrollLayout) {
+                final editorHeight = (constraints.maxHeight - 130).clamp(130.0, 420.0);
                 return SingleChildScrollView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       ...headerFields,
-                      _buildEditorOrPreview(context, maxChars, expandToFill: false),
+                      _buildEditorOrPreview(
+                        context,
+                        maxChars,
+                        expandToFill: false,
+                        fixedHeight: editorHeight,
+                      ),
                       ...attachmentsAndStatus,
                     ],
                   ),
@@ -1479,16 +1491,14 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     BuildContext context,
     int maxChars, {
     required bool expandToFill,
+    double? fixedHeight,
   }) {
     final cs = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
     final canSplit = size.width >= 860;
     final effectiveMode =
         (!canSplit && _viewMode == _ComposerViewMode.split) ? _ComposerViewMode.preview : _viewMode;
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 80;
-    final fallbackHeight = keyboardOpen
-        ? (size.height * 0.22).clamp(110.0, 190.0)
-        : (size.height * 0.34).clamp(180.0, 320.0);
+    final fallbackHeight = fixedHeight ?? (size.height * 0.34).clamp(160.0, 320.0);
 
     final editor = TextField(
       controller: _bodyCtrl,
