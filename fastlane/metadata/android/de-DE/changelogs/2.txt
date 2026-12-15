@@ -1,0 +1,5 @@
+• Neue Mastodon-Unterstützung mit automatischer Server-Erkennung
+• Suche direkt pro Stream (#Hashtag, @Nutzer, -Ausschluss)
+• Autovervollständigung für @Kontakte, !Foren und #Hashtags beim Schreiben
+• 12 Farbschemata, Hell-/Dunkel-Modus inkl. Seitenleiste & Systemdesign-Schalter
+• Bugfixes: Benachrichtigungs- & DM-Zähler, Android-Tablet-Statusleiste & Tastatur im Querformat, XMPP-Gruppenchat, Foto-Verwendungs-Scan

@@ -1,0 +1,10 @@
+Rarounic is a free, independent, ad-free client for Friendica — built from the ground up for Friendica's rich feature set, with clean secondary support for Mastodon accounts.
+
+Features:
+• All Friendica streams: Network, Local Community, Global Fediverse, Personal, Bookmarks, Circles, Forums, Channels, and followed hashtags.
+• Per-stream search (text, #hashtags, @users, -exclude) plus global search and local mute filters.
+• Full composer with BBCode & Markdown, live preview, 4-way access control (allow/deny circles & contacts), content warnings, native post titles, drafts, scheduling, and @/!/# autocomplete.
+• Complete photo album management (upload, move, delete, and post-usage lookup).
+• Calendar & events, Private Messages (DMs) with background polling, and built-in XMPP chat (including MUC group chats and OMEMO end-to-end encryption).
+• Multi-account support with automatic server detection (Friendica & Mastodon), secure credential storage via Android KeyStore, Light/Dark/System theme, and 12 accent color schemes.
+• 100% Free & Open Source (AGPL-3.0-or-later) — no tracking, no ads, no Google Play Services.

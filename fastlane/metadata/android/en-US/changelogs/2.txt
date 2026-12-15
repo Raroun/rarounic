@@ -1,0 +1,5 @@
+• Secondary Mastodon account support with automatic server detection
+• Per-stream search (#hashtag, @user, -exclude)
+• Autocomplete for @contacts, !forums, and #hashtags while writing
+• 12 color schemes, full Light/Dark sidebar & Follow System Appearance toggle
+• Bugfixes: notification & DM counters, Android tablet status bar & landscape keyboard, XMPP group chat, photo usage scan

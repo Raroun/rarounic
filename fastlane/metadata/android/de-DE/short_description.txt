@@ -1,0 +1,1 @@
+Nativer Friendica-Client fürs Fediverse mit Kreisen, Fotos, Kalender & XMPP

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Ready-to-submit F-Droid metadata recipe for https://gitlab.com/fdroid/fdroiddata
+# Place as: metadata/space.opensocial.rarounic.yml in fdroiddata
+
+Categories:
+  - Internet
+License: AGPL-3.0-or-later
+AuthorName: Raroun
+SourceCode: https://github.com/Raroun/rarounic
+IssueTracker: https://github.com/Raroun/rarounic/issues
+Changelog: https://github.com/Raroun/rarounic/releases
+
+AutoName: Rarounic
+
+RepoType: git
+Repo: https://github.com/Raroun/rarounic.git
+
+Builds:
+  - versionName: 0.9.1
+    versionCode: 2
+    commit: v0.9.1
+    output: build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.50.2
+    rm:
+      - ios
+      - macos
+      - linux
+      - windows
+    prebuild:
+      - sed -i -e '/signingConfig = /c\            signingConfig = null' android/app/build.gradle.kts
+    build:
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get
+      - $$flutter$$/bin/flutter build apk --release --no-pub
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s([^\+]+)\+
+CurrentVersion: 0.9.1
+CurrentVersionCode: 2
