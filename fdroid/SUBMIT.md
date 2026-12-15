@@ -40,11 +40,11 @@ Ab dem nächsten Tag-Release signiert GitHub Actions `Rarounic-Android.apk` und 
 
 ---
 
-## 3. Release-Tag (aktuell `v0.9-beta`)
+## 3. Release-Tag (aktuell `v0.9.1`)
 
-Das Rezept `fdroid/space.opensocial.rarounic.yml` zeigt bereits direkt auf das aktuelle Tag **`v0.9-beta`** (passend zu `version: 0.9.0-beta+2` in `pubspec.yaml`).
+Das Rezept `fdroid/space.opensocial.rarounic.yml` zeigt direkt auf das SemVer-Tag **`v0.9.1`** (passend zu `version: 0.9.1+2` in `pubspec.yaml`).
 
-Bei jedem späteren Update erhöhst du in `pubspec.yaml` einfach `versionName` + `versionCode` (z. B. `0.9.1+3` oder `1.0.0+3`), legst `changelogs/3.txt` an und pushst das passende Tag (z. B. `v0.9.1` oder `v1.0.0`).
+Bei jedem späteren Update erhöhst du in `pubspec.yaml` einfach `versionName` + `versionCode` (z. B. `0.9.2+3` oder `1.0.0+3`), legst `changelogs/3.txt` an und pushst das passende Tag (z. B. `v0.9.2` oder `v1.0.0`).
 
 ---
 
