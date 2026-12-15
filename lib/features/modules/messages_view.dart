@@ -68,6 +68,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   bool _loadingThread = false;
   bool _sending = false;
   bool _uploadingImage = false;
+  bool _newMessageDialogOpen = false;
   String? _error;
 
   _DmGroupMode _groupMode = _DmGroupMode.conversation;
@@ -776,7 +777,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     if (!mounted) return;
-    CircleContact? selected = contacts.isNotEmpty ? contacts.first : null;
+    CircleContact? selected;
+    final recipientCtrl = TextEditingController();
+    final recipientFocus = FocusNode();
+    bool showRecipientList = false;
     final titleCtrl = TextEditingController();
     final bodyCtrl = TextEditingController();
     bool dialogUploading = false;
@@ -797,6 +801,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       },
     );
 
+    if (mounted) setState(() => _newMessageDialogOpen = true);
     bool? sent;
     try {
       sent = await showDialog<bool>(
@@ -807,6 +812,17 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
               if (ctx.mounted) setLocal(() => dialogUploading = v);
             };
             final isDesktop = isDesktopDialogViewport(ctx);
+            final csDialog = Theme.of(ctx).colorScheme;
+            final recipientQuery = recipientCtrl.text.trim().toLowerCase();
+            final matchingContacts = contacts.where((c) {
+              if (recipientQuery.isEmpty) return true;
+              final cleanQ = recipientQuery.startsWith('@')
+                  ? recipientQuery.substring(1)
+                  : recipientQuery;
+              return c.name.toLowerCase().contains(cleanQ) ||
+                  c.screenName.toLowerCase().contains(cleanQ);
+            }).toList();
+
             return AlertDialog(
               insetPadding: responsiveDialogInsetPadding(ctx),
               title: Text(ctx.tr('Neue private Nachricht', 'New private message')),
@@ -828,26 +844,137 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (contacts.isNotEmpty)
-                          DropdownButtonFormField<CircleContact>(
-                            initialValue: selected,
-                            isExpanded: true,
+                        if (contacts.isNotEmpty) ...[
+                          TextField(
+                            controller: recipientCtrl,
+                            focusNode: recipientFocus,
+                            onTap: () => setLocal(() => showRecipientList = true),
+                            onChanged: (val) => setLocal(() {
+                              showRecipientList = true;
+                              if (selected != null &&
+                                  val != '${selected!.name} (@${selected!.screenName})') {
+                                selected = null;
+                              }
+                            }),
                             decoration: InputDecoration(
-                              labelText: ctx.tr('Empfänger', 'Recipient'),
-                              prefixIcon: const Icon(Icons.person_outline),
-                            ),
-                            items: contacts
-                                .map(
-                                  (c) => DropdownMenuItem(
-                                    value: c,
-                                    child: Text('${c.name} (@${c.screenName})',
-                                        overflow: TextOverflow.ellipsis),
+                              labelText: ctx.tr(
+                                'Empfänger suchen (${contacts.length} Kontakte)',
+                                'Search recipient (${contacts.length} contacts)',
+                              ),
+                              hintText: ctx.tr(
+                                'Name oder @Handle eintippen…',
+                                'Type name or @handle…',
+                              ),
+                              prefixIcon: Icon(
+                                selected != null
+                                    ? Icons.check_circle_rounded
+                                    : Icons.person_search_outlined,
+                                color: selected != null ? csDialog.primary : null,
+                              ),
+                              suffixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (recipientCtrl.text.isNotEmpty || selected != null)
+                                    IconButton(
+                                      tooltip: ctx.tr('Auswahl löschen', 'Clear'),
+                                      icon: const Icon(Icons.clear_rounded, size: 18),
+                                      onPressed: () => setLocal(() {
+                                        selected = null;
+                                        recipientCtrl.clear();
+                                        showRecipientList = true;
+                                      }),
+                                    ),
+                                  IconButton(
+                                    tooltip: showRecipientList
+                                        ? ctx.tr('Liste zuklappen', 'Hide list')
+                                        : ctx.tr('Alle Kontakte anzeigen', 'Show all contacts'),
+                                    icon: Icon(
+                                      showRecipientList
+                                          ? Icons.keyboard_arrow_up_rounded
+                                          : Icons.keyboard_arrow_down_rounded,
+                                    ),
+                                    onPressed: () => setLocal(
+                                      () => showRecipientList = !showRecipientList,
+                                    ),
                                   ),
-                                )
-                                .toList(),
-                            onChanged: (v) => setLocal(() => selected = v),
-                          )
-                        else
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (showRecipientList)
+                            Container(
+                              margin: const EdgeInsets.only(top: 6),
+                              constraints: const BoxConstraints(maxHeight: 200),
+                              decoration: BoxDecoration(
+                                color: csDialog.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: csDialog.outlineVariant.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              child: matchingContacts.isEmpty
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Text(
+                                        ctx.tr(
+                                          'Kein passender Kontakt gefunden.',
+                                          'No matching contact found.',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: csDialog.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      shrinkWrap: true,
+                                      itemCount: matchingContacts.length,
+                                      itemBuilder: (_, i) {
+                                        final c = matchingContacts[i];
+                                        final isSel = selected?.cid == c.cid;
+                                        return ListTile(
+                                          dense: true,
+                                          selected: isSel,
+                                          leading: CircleAvatar(
+                                            radius: 14,
+                                            child: Text(
+                                              c.name.isNotEmpty
+                                                  ? c.name[0].toUpperCase()
+                                                  : '?',
+                                              style: const TextStyle(fontSize: 12),
+                                            ),
+                                          ),
+                                          title: Text(
+                                            c.name,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          subtitle: Text(
+                                            '@${c.screenName}',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 11.5),
+                                          ),
+                                          trailing: isSel
+                                              ? Icon(
+                                                  Icons.check_rounded,
+                                                  size: 18,
+                                                  color: csDialog.primary,
+                                                )
+                                              : null,
+                                          onTap: () => setLocal(() {
+                                            selected = c;
+                                            recipientCtrl.text =
+                                                '${c.name} (@${c.screenName})';
+                                            showRecipientList = false;
+                                          }),
+                                        );
+                                      },
+                                    ),
+                            ),
+                        ] else
                           Text(
                             ctx.tr(
                               'Keine Kontakte in deinen Kreisen gefunden.',
@@ -863,14 +990,27 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        TextField(
-                          controller: bodyCtrl,
-                          focusNode: dialogBodyFocus,
-                          minLines: isDesktop ? 8 : 4,
-                          maxLines: isDesktop ? 16 : 8,
-                          decoration: InputDecoration(
-                            labelText: ctx.tr('Nachricht', 'Message'),
-                            alignLabelWithHint: true,
+                        Actions(
+                          actions: <Type, Action<Intent>>{
+                            PasteTextIntent: CallbackAction<PasteTextIntent>(
+                              onInvoke: (_) {
+                                _handleClipboardPasteForController(
+                                  bodyCtrl,
+                                  onUploadingChanged: (v) => setDialogUploading?.call(v),
+                                );
+                                return null;
+                              },
+                            ),
+                          },
+                          child: TextField(
+                            controller: bodyCtrl,
+                            focusNode: dialogBodyFocus,
+                            minLines: isDesktop ? 8 : 4,
+                            maxLines: isDesktop ? 16 : 8,
+                            decoration: InputDecoration(
+                              labelText: ctx.tr('Nachricht', 'Message'),
+                              alignLabelWithHint: true,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -935,6 +1075,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       );
     } finally {
       setDialogUploading = null;
+      if (mounted) setState(() => _newMessageDialogOpen = false);
+      recipientCtrl.dispose();
+      recipientFocus.dispose();
       dialogBodyFocus.dispose();
       titleCtrl.dispose();
       bodyCtrl.dispose();
@@ -1375,7 +1518,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final cs = Theme.of(context).colorScheme;
     final myUser = ref.watch(accountsProvider).activeAccount?.username ?? '';
     return FileDropZone(
-      enabled: !_uploadingImage && !_sending,
+      enabled: !_uploadingImage && !_sending && !_newMessageDialogOpen,
       overlayText: context.tr(
         'Bilder hier ablegen zum Einfügen in die Antwort',
         'Drop images here to insert into reply',
