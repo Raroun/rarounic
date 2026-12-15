@@ -491,10 +491,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final buckets = <String, List<FriendicaDirectMessage>>{};
     for (final m in _messages) {
       final peer = m.peerFor(myUsername);
+      final tUri = m.threadUri;
       final key = _groupMode == _DmGroupMode.contact
           ? 'peer:${peer.id != 0 ? peer.id : peer.screenName.toLowerCase()}'
-          : (m.parentUri.isNotEmpty
-              ? 'uri:${m.parentUri}'
+          : (tUri.isNotEmpty
+              ? 'uri:$tUri'
               : 'subj:${peer.screenName.toLowerCase()}|${m.title.trim().toLowerCase()}');
       buckets.putIfAbsent(key, () => []).add(m);
     }
@@ -519,7 +520,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           peerScreenName: peer.screenName,
           peerAvatar: peer.avatar,
           peerId: peer.id,
-          parentUri: latest.parentUri,
+          parentUri: latest.threadUri,
           messages: msgs,
         ),
       );

@@ -1401,6 +1401,7 @@ class FriendicaDirectMessage {
     this.title = '',
     this.senderAvatar = '',
     this.recipientAvatar = '',
+    this.uri = '',
     this.parentUri = '',
     this.seen = true,
   });
@@ -1417,8 +1418,14 @@ class FriendicaDirectMessage {
   final String recipientName;
   final String recipientScreenName;
   final String recipientAvatar;
+  final String uri;
   final String parentUri;
   final bool seen;
+
+  /// Canonical conversation thread URI: replies carry `friendica_parent_uri`
+  /// pointing to the root message's `friendica_uri`; root messages have an empty
+  /// `parentUri` and identify the thread via their own `uri`.
+  String get threadUri => parentUri.isNotEmpty ? parentUri : uri;
 
   FriendicaDirectMessage copyWith({bool? seen}) => FriendicaDirectMessage(
         id: id,
@@ -1433,6 +1440,7 @@ class FriendicaDirectMessage {
         recipientName: recipientName,
         recipientScreenName: recipientScreenName,
         recipientAvatar: recipientAvatar,
+        uri: uri,
         parentUri: parentUri,
         seen: seen ?? this.seen,
       );
@@ -1476,6 +1484,7 @@ class FriendicaDirectMessage {
       recipientName: recipient['name']?.toString() ?? json['recipient_screen_name']?.toString() ?? '',
       recipientScreenName: json['recipient_screen_name']?.toString() ?? recipient['screen_name']?.toString() ?? '',
       recipientAvatar: recipient['profile_image_url_https']?.toString() ?? recipient['profile_image_url']?.toString() ?? '',
+      uri: json['friendica_uri']?.toString() ?? json['uri']?.toString() ?? '',
       parentUri: json['friendica_parent_uri']?.toString() ??
           json['friendica_parenturi']?.toString() ??
           '',
