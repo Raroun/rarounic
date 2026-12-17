@@ -1,0 +1,5 @@
+• Unified fullscreen lightbox, profile Media tab, album photo picker & lossless on-device EXIF/GPS stripping before upload
+• Per-conversation drafts (DMs, XMPP, threads), emoji picker with custom server emojis, remembered reading position & adjustable font size
+• XMPP image/file uploads (XEP-0363) with inline previews & improved history sync
+• Calendar ISO weeks, birthday deduplication, upcoming preview & .ics export
+• Bugfixes: XMPP/notification badges & single universal Android APK

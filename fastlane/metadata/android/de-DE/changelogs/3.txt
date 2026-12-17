@@ -1,0 +1,5 @@
+• Einheitliche Vollbild-Lightbox, neuer Profil-Medientab, Album-Foto-Picker & verlustfreie EXIF-/GPS-Bereinigung vor dem Upload
+• Entwürfe pro Konversation (DMs, XMPP, Threads), Emoji-Picker inkl. Server-Emojis, gemerkte Leseposition & anpassbare Schriftgröße
+• XMPP Bild-/Datei-Upload (XEP-0363) mit Inline-Vorschau & verbessertem Verlaufssync
+• Kalenderwochen, Geburtstags-Deduplizierung, Vorschau & .ics-Export
+• Bugfixes: XMPP-/Benachrichtigungs-Badges & universelle Android-APK
