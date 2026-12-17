@@ -2,10 +2,13 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/secure_token_store.dart';
+import '../media/exif_utils.dart';
 import '../state/app_providers.dart';
 import 'xmpp_client.dart';
 import 'xmpp_models.dart';
@@ -138,6 +141,7 @@ class XmppNotifier extends Notifier<XmppState> {
   final Set<String> _inFlightBundles = {};
   final Map<String, List<Completer<void>>> _deviceListWaiters = {};
   final Map<String, List<Completer<void>>> _bundleWaiters = {};
+  final Set<String> _latestSyncInFlight = {};
   Future<void> _decryptQueue = Future<void>.value();
 
   @override
@@ -166,7 +170,10 @@ class XmppNotifier extends Notifier<XmppState> {
       if (recentJids.isNotEmpty) {
         final updated = Map<String, XmppContact>.from(state.contacts);
         for (final jid in recentJids) {
-          updated.putIfAbsent(jid, () => XmppContact(bareJid: jid));
+          updated.putIfAbsent(
+            jid,
+            () => XmppContact(bareJid: jid, isMuc: _isLikelyMucJid(jid)),
+          );
         }
         state = state.copyWith(contacts: updated);
       }
@@ -356,7 +363,7 @@ class XmppNotifier extends Notifier<XmppState> {
 
     // Auto-sync recent XEP-0313 MAM server history the first time a chat is opened
     if (_client?.isConnected == true && !state.mamSyncedChats.contains(clean)) {
-      loadOlderHistory(clean);
+      syncLatestHistory(clean);
     }
 
     // Proactively prefetch OMEMO device lists for this chat (1:1 or MUC members)
@@ -446,16 +453,53 @@ class XmppNotifier extends Notifier<XmppState> {
     }
   }
 
-  /// Fetches archived messages for [bareJid] via XEP-0313 MAM v2.
-  /// The first call loads the latest 50 archived messages; subsequent calls page
-  /// backwards using the RSM `<first>` cursor from the previous `<fin>` response.
+  static bool _isLikelyMucJid(String bareJid) {
+    final lower = bareJid.toLowerCase();
+    return lower.contains('@conference.') ||
+        lower.contains('@muc.') ||
+        lower.contains('@rooms.') ||
+        lower.contains('@chat.') ||
+        lower.contains('@group.');
+  }
+
+  bool _resolveIsMuc(String clean, {bool? forceIsMuc}) {
+    if (forceIsMuc != null) return forceIsMuc;
+    if (state.contacts[clean]?.isMuc == true) return true;
+    if (_isLikelyMucJid(clean)) return true;
+    final msgs = state.messagesByChat[clean];
+    if (msgs != null && msgs.any((m) => m.isGroupchat)) return true;
+    return false;
+  }
+
+  /// Syncs the **latest** [max] messages from the XEP-0313 MAM v2 server archive
+  /// for [bareJid] (always `beforeId: null`), catching messages sent from other
+  /// clients (e.g. mobile Conversations / Rarounic Android) while offline or reconnecting.
+  void syncLatestHistory(String bareJid, {int max = 50, bool? forceIsMuc}) {
+    final clean = bareJid.trim().toLowerCase();
+    if (clean.isEmpty || _client == null || !_client!.isConnected) return;
+    if (state.loadingMamChats.contains(clean)) return;
+
+    final isMuc = _resolveIsMuc(clean, forceIsMuc: forceIsMuc);
+    _latestSyncInFlight.add(clean);
+    state = state.copyWith(
+      loadingMamChats: {...state.loadingMamChats, clean},
+    );
+    _client!.requestMamHistory(
+      chatJid: clean,
+      isMuc: isMuc,
+      beforeId: null,
+      max: max,
+    );
+  }
+
+  /// Fetches older archived messages for [bareJid] via XEP-0313 MAM v2.
+  /// Pages backwards using the RSM `<first>` cursor from the previous `<fin>` response.
   void loadOlderHistory(String bareJid, {int max = 50}) {
     final clean = bareJid.trim().toLowerCase();
     if (clean.isEmpty || _client == null || !_client!.isConnected) return;
     if (state.loadingMamChats.contains(clean) || state.mamCompleteChats.contains(clean)) return;
 
-    final contact = state.contacts[clean];
-    final isMuc = contact?.isMuc ?? clean.contains('@conference.');
+    final isMuc = _resolveIsMuc(clean);
     final beforeId = state.mamFirstIdByChat[clean];
 
     state = state.copyWith(
@@ -476,15 +520,25 @@ class XmppNotifier extends Notifier<XmppState> {
     bool failed = false,
   }) {
     final clean = chatJid.toLowerCase();
+    final wasLatestSync = _latestSyncInFlight.remove(clean);
     final loading = Set<String>.from(state.loadingMamChats)..remove(clean);
     final synced = {...state.mamSyncedChats, clean};
     final completeSet = Set<String>.from(state.mamCompleteChats);
-    if (complete || failed || firstId == null || firstId.isEmpty) {
-      completeSet.add(clean);
-    }
     final cursors = Map<String, String?>.from(state.mamFirstIdByChat);
-    if (firstId != null && firstId.isNotEmpty) {
-      cursors[clean] = firstId;
+    if (wasLatestSync) {
+      if (firstId != null && firstId.isNotEmpty && !cursors.containsKey(clean)) {
+        cursors[clean] = firstId;
+      }
+      if ((complete || firstId == null || firstId.isEmpty) && !cursors.containsKey(clean)) {
+        completeSet.add(clean);
+      }
+    } else {
+      if (complete || failed || firstId == null || firstId.isEmpty) {
+        completeSet.add(clean);
+      }
+      if (firstId != null && firstId.isNotEmpty) {
+        cursors[clean] = firstId;
+      }
     }
     state = state.copyWith(
       loadingMamChats: loading,
@@ -497,7 +551,7 @@ class XmppNotifier extends Notifier<XmppState> {
   /// Sends a chat message (plain or OMEMO-encrypted if OMEMO is active for [toBareJid]).
   /// Returns an error message string if OMEMO encryption could not be completed (never
   /// silently downgrades to plaintext!), or `null` on success.
-  Future<String?> sendMessage(String toBareJid, String body) async {
+  Future<String?> sendMessage(String toBareJid, String body, {String? oobUrl}) async {
     final text = body.trim();
     if (text.isEmpty) return null;
     if (_client == null || !_client!.isConnected) {
@@ -572,6 +626,7 @@ class XmppNotifier extends Notifier<XmppState> {
       toBareJid: clean,
       body: text,
       isGroupchat: isGroupchat,
+      oobUrl: oobUrl,
     );
 
     // Append immediately for BOTH 1:1 chats and MUC rooms so the sent message is
@@ -579,6 +634,84 @@ class XmppNotifier extends Notifier<XmppState> {
     // are deduplicated in _appendMessage.
     await _appendMessage(sent);
     return null;
+  }
+
+  /// Uploads [file] via XEP-0363 HTTP File Upload (stripping EXIF/GPS per user
+  /// preference) and sends its download URL + XEP-0066 OOB tag to [toBareJid].
+  Future<String?> uploadAndSendFile(String toBareJid, File file) async {
+    if (_client == null || !_client!.isConnected) {
+      return 'XMPP ist gerade nicht verbunden.';
+    }
+    final stripMode = ref.read(exifStripModeProvider);
+    final prepared = await ExifUtils.prepareFileForUpload(file, mode: stripMode);
+    try {
+      final bytes = await prepared.file.readAsBytes();
+      final filename = prepared.file.uri.pathSegments.isNotEmpty
+          ? prepared.file.uri.pathSegments.last
+          : 'upload.bin';
+      final contentType = _guessMimeType(filename);
+
+      final slot = await _client!.requestHttpUploadSlot(
+        filename: filename,
+        sizeBytes: bytes.length,
+        contentType: contentType,
+      );
+      if (slot == null) {
+        return 'Dein XMPP-Server unterstützt keinen HTTP-Datei-Upload (XEP-0363) oder hat keinen Upload-Slot vergeben.';
+      }
+      if (slot.putUrl.isEmpty && slot.maxFileSize != null) {
+        final maxMb = (slot.maxFileSize! / (1024 * 1024)).toStringAsFixed(1);
+        return 'Datei ist größer als das Server-Limit ($maxMb MB).';
+      }
+
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 20),
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 30),
+        ),
+      );
+      try {
+        final headers = <String, dynamic>{
+          'Content-Type': contentType,
+          ...slot.putHeaders,
+        };
+        await dio.put<dynamic>(
+          slot.putUrl,
+          data: Stream.fromIterable([bytes]),
+          options: Options(
+            headers: {
+              ...headers,
+              'Content-Length': bytes.length,
+            },
+            validateStatus: (s) => s != null && s >= 200 && s < 300,
+          ),
+        );
+      } finally {
+        dio.close();
+      }
+
+      return await sendMessage(toBareJid, slot.getUrl, oobUrl: slot.getUrl);
+    } catch (e) {
+      return 'Datei-Upload fehlgeschlagen: $e';
+    } finally {
+      if (prepared.isTemp) {
+        await ExifUtils.cleanupTempFile(prepared.file);
+      }
+    }
+  }
+
+  static String _guessMimeType(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.mp4')) return 'video/mp4';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.mp3')) return 'audio/mpeg';
+    if (lower.endsWith('.ogg') || lower.endsWith('.opus')) return 'audio/ogg';
+    return 'application/octet-stream';
   }
 
   Future<void> _waitForDeviceList(String bareJid) {
@@ -737,6 +870,22 @@ class XmppNotifier extends Notifier<XmppState> {
   // ---------------------------------------------------------------------------
 
   void _onStatusChanged(XmppConnectionStatus status, {String? error}) {
+    if (status == XmppConnectionStatus.disconnected || status == XmppConnectionStatus.error) {
+      // Reset presence to offline and clear MAM sync markers so reconnects always
+      // re-join MUC rooms and sync any messages sent from other clients while offline.
+      final offlineContacts = state.contacts.map(
+        (jid, c) => MapEntry(jid, c.copyWith(presence: XmppPresenceState.offline, isTyping: false)),
+      );
+      state = state.copyWith(
+        status: status,
+        error: error,
+        clearError: error == null,
+        contacts: offlineContacts,
+        mamSyncedChats: const {},
+        loadingMamChats: const {},
+      );
+      return;
+    }
     state = state.copyWith(
       status: status,
       error: error,
@@ -744,10 +893,8 @@ class XmppNotifier extends Notifier<XmppState> {
     );
     if (status == XmppConnectionStatus.connected) {
       Future.microtask(_publishOwnOmemoIdentity);
-      if (state.activeChatJid != null && !state.mamSyncedChats.contains(state.activeChatJid)) {
-        loadOlderHistory(state.activeChatJid!);
-      }
       if (state.activeChatJid != null) {
+        syncLatestHistory(state.activeChatJid!);
         _prefetchOmemoForChat(state.activeChatJid!);
       }
     }
@@ -988,6 +1135,13 @@ class XmppNotifier extends Notifier<XmppState> {
       if (b.autojoin) {
         if (!alreadyJoined) {
           _client?.joinMucRoom(clean, nick, password: b.password);
+          // Sync latest MUC MAM archive after joining so messages sent from mobile
+          // or while offline are pulled reliably (also clears any stale pre-bookmark state).
+          Future<void>.delayed(const Duration(milliseconds: 350), () {
+            if (!_disposed && _client?.isConnected == true) {
+              syncLatestHistory(clean, forceIsMuc: true);
+            }
+          });
         }
         updated[clean] = (prev ?? XmppContact(bareJid: clean)).copyWith(
           name: b.name.trim().isNotEmpty ? b.name.trim() : prev?.name,

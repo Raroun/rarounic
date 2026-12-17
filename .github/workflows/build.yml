@@ -191,17 +191,12 @@ jobs:
             echo "No release keystore secrets configured — using debug signing fallback."
           fi
       - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi
       - run: flutter build apk --release
       - run: flutter build appbundle --release
       - uses: actions/upload-artifact@v7
         with:
           name: rarounic-android-apk
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-            build/app/outputs/flutter-apk/app-x86_64-release.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
       - uses: actions/upload-artifact@v7
         with:
           name: rarounic-android-playstore-aab
@@ -245,9 +240,6 @@ jobs:
           cp artifacts/rarounic-macos/Rarounic-macOS.zip release-assets/Rarounic-macOS.zip
           (cd artifacts/rarounic-linux-x64 && tar -czf "${{ github.workspace }}/release-assets/Rarounic-Linux-x64.tar.gz" .)
           cp artifacts/rarounic-android-apk/app-release.apk release-assets/Rarounic-Android.apk
-          cp artifacts/rarounic-android-apk/app-arm64-v8a-release.apk release-assets/Rarounic-Android-arm64-v8a.apk
-          cp artifacts/rarounic-android-apk/app-armeabi-v7a-release.apk release-assets/Rarounic-Android-armeabi-v7a.apk
-          cp artifacts/rarounic-android-apk/app-x86_64-release.apk release-assets/Rarounic-Android-x86_64.apk
           cp artifacts/rarounic-android-playstore-aab/app-release.aab release-assets/Rarounic-Android-PlayStore.aab
           cp artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip release-assets/Rarounic-iOS-unsigned.zip
           ls -lh release-assets/

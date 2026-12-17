@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import '../../app/theme.dart';
 import '../api/friendica_api_client.dart';
 import '../auth/auth_service.dart';
 import '../db/local_database.dart';
+import '../media/exif_utils.dart';
 import '../models/friendica_models.dart';
 
 final localDatabaseProvider = Provider<LocalDatabase>((ref) => LocalDatabase());
@@ -670,6 +672,137 @@ class TimelineOrderNotifier extends Notifier<TimelineOrder> {
 final timelineOrderProvider =
     NotifierProvider<TimelineOrderNotifier, TimelineOrder>(TimelineOrderNotifier.new);
 
+/// Persisted photo upload metadata privacy mode (default: strip GPS while keeping
+/// photographic camera EXIF intact; works on Friendica & Mastodon uploads).
+class ExifStripModeNotifier extends Notifier<ExifStripMode> {
+  static const _prefKey = 'exif_strip_mode_v1';
+  bool _dirty = false;
+
+  @override
+  ExifStripMode build() {
+    Future.microtask(_load);
+    return ExifStripMode.gpsOnly;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (_dirty || raw == null || raw.isEmpty) return;
+    state = switch (raw) {
+      'none' => ExifStripMode.none,
+      'all' => ExifStripMode.all,
+      _ => ExifStripMode.gpsOnly,
+    };
+  }
+
+  Future<void> setMode(ExifStripMode mode) async {
+    _dirty = true;
+    state = mode;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, mode.name);
+  }
+}
+
+final exifStripModeProvider =
+    NotifierProvider<ExifStripModeNotifier, ExifStripMode>(ExifStripModeNotifier.new);
+
+/// Persisted preference: automatically append GPS-free camera EXIF summary
+/// (camera, lens, focal length, aperture, shutter, ISO) to photo descriptions on upload.
+class AppendCameraExifNotifier extends Notifier<bool> {
+  static const _prefKey = 'append_camera_exif_v1';
+  bool _dirty = false;
+
+  @override
+  bool build() {
+    Future.microtask(_load);
+    return false;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (_dirty || raw == null || raw.isEmpty) return;
+    state = raw == '1' || raw == 'true';
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    _dirty = true;
+    state = enabled;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, enabled ? '1' : '0');
+  }
+}
+
+final appendCameraExifProvider =
+    NotifierProvider<AppendCameraExifNotifier, bool>(AppendCameraExifNotifier.new);
+
+/// Persisted global UI text scale multiplier (0.85 .. 1.30, default 1.0).
+class TextScaleNotifier extends Notifier<double> {
+  static const _prefKey = 'text_scale_v1';
+  bool _dirty = false;
+
+  @override
+  double build() {
+    Future.microtask(_load);
+    return 1.0;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (_dirty || raw == null || raw.isEmpty) return;
+    final parsed = double.tryParse(raw);
+    if (parsed != null) {
+      state = parsed.clamp(0.85, 1.30);
+    }
+  }
+
+  Future<void> setScale(double scale) async {
+    _dirty = true;
+    final clamped = (scale.clamp(0.85, 1.30) * 20).round() / 20.0;
+    state = clamped;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, clamped.toStringAsFixed(2));
+  }
+}
+
+final textScaleProvider =
+    NotifierProvider<TextScaleNotifier, double>(TextScaleNotifier.new);
+
+/// Custom server emojis for the active Friendica/Mastodon instance.
+final customEmojisProvider =
+    FutureProvider<List<({String shortcode, String url, String category})>>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  if (client == null) return const [];
+  return client.getCustomEmojis();
+});
+
+/// Recently used emojis persisted in SQLite.
+class RecentEmojisNotifier extends Notifier<List<String>> {
+  static const _prefKey = 'recent_emojis_v1';
+  static const _maxItems = 24;
+
+  @override
+  List<String> build() {
+    Future.microtask(_load);
+    return const ['👍', '❤️', '😂', '🎉', '🙏', '🔥', '😍', '😊', '🤔', '👏', '😎', '🚀'];
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = (jsonDecode(raw) as List<dynamic>).map((e) => e.toString()).toList();
+      if (decoded.isNotEmpty) state = decoded;
+    } catch (_) {}
+  }
+
+  Future<void> record(String emoji) async {
+    final clean = emoji.trim();
+    if (clean.isEmpty) return;
+    final next = [clean, ...state.where((e) => e != clean)].take(_maxItems).toList();
+    state = next;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, jsonEncode(next));
+  }
+}
+
+final recentEmojisProvider =
+    NotifierProvider<RecentEmojisNotifier, List<String>>(RecentEmojisNotifier.new);
+
 /// Local client-side filter rules (closing Friendica's missing /api/v2/filters API).
 class LocalFiltersNotifier extends Notifier<List<LocalFilterRule>> {
   @override
@@ -828,6 +961,180 @@ class CachedDirectMessagesNotifier extends Notifier<List<FriendicaDirectMessage>
 final cachedDirectMessagesProvider =
     NotifierProvider<CachedDirectMessagesNotifier, List<FriendicaDirectMessage>>(
   CachedDirectMessagesNotifier.new,
+);
+
+/// Persistent per-conversation message drafts (Private Messages, XMPP chats,
+/// and Thread quick replies), backed by SQLite `app_prefs` so half-written
+/// messages survive switching conversations and restarting the app.
+class ConversationDraftsNotifier extends Notifier<Map<String, String>> {
+  static const _prefKey = 'conversation_drafts_v1';
+  static const _maxEntries = 200;
+
+  final Set<String> _dirtyKeys = {};
+  Future<void>? _loadFuture;
+  bool _loaded = false;
+  Timer? _saveTimer;
+  bool _pendingPersist = false;
+
+  static String dmKey(String accountId, String groupKey) => 'dm:$accountId:$groupKey';
+
+  static String xmppKey(String ownBareJid, String chatBareJid) =>
+      'xmpp:${ownBareJid.trim().toLowerCase()}:${chatBareJid.trim().toLowerCase()}';
+
+  static String threadKey(String accountId, String statusId) => 'thread:$accountId:$statusId';
+
+  static Map<String, String> decodeDraftsJson(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final result = <String, String>{};
+      for (final entry in decoded.entries) {
+        final k = entry.key.toString();
+        final v = entry.value?.toString() ?? '';
+        if (k.isNotEmpty && v.trim().isNotEmpty) {
+          result[k] = v;
+        }
+      }
+      return result;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static String encodeDraftsJson(Map<String, String> drafts) {
+    final cleaned = <String, String>{};
+    for (final entry in drafts.entries) {
+      if (entry.key.isNotEmpty && entry.value.trim().isNotEmpty) {
+        cleaned[entry.key] = entry.value;
+      }
+    }
+    return jsonEncode(cleaned);
+  }
+
+  /// Compact single-line preview for conversation lists (collapses BBCode image
+  /// tags and excess whitespace so drafts read cleanly next to the badge).
+  static String previewText(String raw, {bool isDe = true}) {
+    final photoTag = isDe ? '[Foto]' : '[Photo]';
+    var text = raw.replaceAll(
+      RegExp(
+        r'\[url=[^\]]*\]\[img[^\]]*\][^\[]*\[/img\]\[/url\]|\[img[^\]]*\][^\[]*\[/img\]',
+        caseSensitive: false,
+      ),
+      photoTag,
+    );
+    text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return text;
+  }
+
+  @override
+  Map<String, String> build() {
+    ref.onDispose(() {
+      _saveTimer?.cancel();
+      _saveTimer = null;
+      if (_pendingPersist) {
+        _pendingPersist = false;
+        _persistNow();
+      }
+    });
+    _loadFuture = _load();
+    return const {};
+  }
+
+  Future<void> _load() async {
+    try {
+      final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+      final fromDisk = decodeDraftsJson(raw);
+      _loaded = true;
+      if (fromDisk.isEmpty) return;
+
+      final merged = <String, String>{...fromDisk};
+      for (final k in _dirtyKeys) {
+        final cur = state[k];
+        if (cur == null || cur.trim().isEmpty) {
+          merged.remove(k);
+        } else {
+          merged.remove(k);
+          merged[k] = cur;
+        }
+      }
+      _trimOldest(merged);
+      state = Map.unmodifiable(merged);
+    } catch (_) {
+      _loaded = true;
+    }
+  }
+
+  void _trimOldest(Map<String, String> map) {
+    while (map.length > _maxEntries) {
+      map.remove(map.keys.first);
+    }
+  }
+
+  String draftFor(String key) => state[key] ?? '';
+
+  void setDraft(String key, String text, {bool immediate = false}) {
+    if (key.isEmpty) return;
+    final hasContent = text.trim().isNotEmpty;
+    final current = state[key];
+    if (!hasContent && current == null) return;
+    if (hasContent && current == text) {
+      if (immediate && _pendingPersist) flush();
+      return;
+    }
+
+    _dirtyKeys.add(key);
+    final next = <String, String>{...state};
+    next.remove(key);
+    if (hasContent) {
+      next[key] = text;
+      _trimOldest(next);
+    }
+    state = Map.unmodifiable(next);
+
+    if (immediate) {
+      _saveTimer?.cancel();
+      _saveTimer = null;
+      _pendingPersist = false;
+      _persistNow();
+    } else {
+      _pendingPersist = true;
+      _saveTimer?.cancel();
+      _saveTimer = Timer(const Duration(milliseconds: 350), () {
+        _saveTimer = null;
+        _pendingPersist = false;
+        _persistNow();
+      });
+    }
+  }
+
+  void clearDraft(String key) => setDraft(key, '', immediate: true);
+
+  void flush() {
+    if (_saveTimer != null || _pendingPersist) {
+      _saveTimer?.cancel();
+      _saveTimer = null;
+      _pendingPersist = false;
+      _persistNow();
+    }
+  }
+
+  Future<void> _persistNow() async {
+    if (!_loaded && _loadFuture != null) {
+      await _loadFuture;
+    }
+    try {
+      await ref.read(localDatabaseProvider).setPref(
+            _prefKey,
+            encodeDraftsJson(state),
+          );
+    } catch (_) {}
+  }
+}
+
+final conversationDraftsProvider =
+    NotifierProvider<ConversationDraftsNotifier, Map<String, String>>(
+  ConversationDraftsNotifier.new,
 );
 
 /// Selected status for desktop split-pane thread inspector.

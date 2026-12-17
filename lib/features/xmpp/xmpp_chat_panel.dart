@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pasteboard/pasteboard.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/l10n/app_l10n.dart';
 import '../../core/state/app_providers.dart';
@@ -13,6 +19,9 @@ import '../../app/theme.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_omemo.dart';
 import '../../core/xmpp/xmpp_provider.dart';
+import '../../shared/emoji_picker_sheet.dart';
+import '../../shared/file_drop_zone.dart';
+import '../../shared/photo_lightbox.dart';
 import '../../shared/responsive_dialog.dart';
 
 /// Toggleable XMPP Chat Panel that docks beside the Friendica timeline on Desktop
@@ -32,6 +41,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   final _hostCtrl = TextEditingController();
   final _portCtrl = TextEditingController(text: '5222');
   final _msgCtrl = TextEditingController();
+  late final FocusNode _msgFocusNode;
   final _chatScrollCtrl = ScrollController();
 
   bool _showAdvanced = false;
@@ -39,17 +49,154 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   bool _allowSelfSigned = false;
   bool _obscurePass = true;
   bool _prefilled = false;
+  bool _uploadingFile = false;
+  bool _showScrollToBottom = false;
   Timer? _typingTimer;
   late final XmppNotifier _xmppNotifier;
+  late final ConversationDraftsNotifier _draftsNotifier;
+  String? _activeDraftKey;
+  bool _suppressDraftListener = false;
+
+  static final _imageUrlRegex = RegExp(
+    r'https?://[^\s<>"]+\.(?:jpg|jpeg|png|gif|webp|avif)(?:\?[^\s<>"]*)?',
+    caseSensitive: false,
+  );
+  static final _anyUrlRegex = RegExp(
+    r'https?://[^\s<>"]+',
+    caseSensitive: false,
+  );
 
   @override
   void initState() {
     super.initState();
+    _msgFocusNode = FocusNode(onKeyEvent: _handleMsgKeyEvent);
+    _chatScrollCtrl.addListener(_onChatScroll);
     _xmppNotifier = ref.read(xmppProvider.notifier);
+    _draftsNotifier = ref.read(conversationDraftsProvider.notifier);
+    _msgCtrl.addListener(_onMsgTextChanged);
+    final initialXmpp = ref.read(xmppProvider);
+    final initialKey = _xmppDraftKeyFor(
+      initialXmpp.activeChatJid,
+      ownBareJid: initialXmpp.config?.bareJid,
+    );
+    if (initialKey != null) {
+      _activeDraftKey = initialKey;
+      final saved = ref.read(conversationDraftsProvider)[initialKey] ?? '';
+      if (saved.isNotEmpty) {
+        _setMsgTextSilently(saved);
+      }
+    }
     Future.microtask(() {
       _xmppNotifier.setSurfaceVisible(true);
       _prefillSaved();
     });
+  }
+
+  String? _xmppDraftKeyFor(String? chatJid, {String? ownBareJid}) {
+    if (chatJid == null || chatJid.isEmpty) return null;
+    final own = ownBareJid ?? ref.read(xmppProvider).config?.bareJid ?? '';
+    if (own.isEmpty) return null;
+    return ConversationDraftsNotifier.xmppKey(own, chatJid);
+  }
+
+  void _onMsgTextChanged() {
+    if (_suppressDraftListener) return;
+    final key = _activeDraftKey;
+    if (key == null) return;
+    _draftsNotifier.setDraft(key, _msgCtrl.text);
+  }
+
+  void _saveCurrentDraft({bool immediate = false}) {
+    final key = _activeDraftKey;
+    if (key == null) return;
+    _draftsNotifier.setDraft(key, _msgCtrl.text, immediate: immediate);
+  }
+
+  void _setMsgTextSilently(String text) {
+    _suppressDraftListener = true;
+    try {
+      _msgCtrl.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    } finally {
+      _suppressDraftListener = false;
+    }
+  }
+
+  void _applyDraftKey(String? nextKey) {
+    if (nextKey == _activeDraftKey) return;
+    _saveCurrentDraft(immediate: true);
+    _activeDraftKey = nextKey;
+    final saved = nextKey != null ? ref.read(conversationDraftsProvider)[nextKey] ?? '' : '';
+    _setMsgTextSilently(saved);
+  }
+
+  void _onChatScroll() {
+    if (!_chatScrollCtrl.hasClients) return;
+    final show = _chatScrollCtrl.offset > 220;
+    if (show != _showScrollToBottom && mounted) {
+      setState(() => _showScrollToBottom = show);
+    }
+  }
+
+  KeyEventResult _handleMsgKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyV &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed)) {
+      final activeJid = ref.read(xmppProvider).activeChatJid;
+      if (activeJid != null && !_uploadingFile) {
+        _tryPasteClipboardImage(activeJid);
+      }
+      // Return ignored so normal text Ctrl+V continues to work when clipboard has text
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _tryPasteClipboardImage(String chatJid) async {
+    try {
+      final bytes = await Pasteboard.image;
+      if (bytes == null || bytes.isEmpty || !mounted) return;
+      final tmpDir = await getTemporaryDirectory();
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final file = File('${tmpDir.path}${Platform.pathSeparator}xmpp_paste_$ts.png');
+      await file.writeAsBytes(bytes, flush: true);
+      try {
+        await _uploadAndSendFiles(chatJid, [file]);
+      } finally {
+        if (await file.exists()) await file.delete();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _pickAndUploadFile(String chatJid) async {
+    if (_uploadingFile) return;
+    final picked = await FilePicker.pickFiles(
+      dialogTitle: context.tr('Bilder oder Dateien per XMPP senden', 'Send images or files via XMPP'),
+    );
+    final files = picked.where((f) => f.path != null).map((f) => File(f.path!)).toList();
+    if (files.isEmpty || !mounted) return;
+    await _uploadAndSendFiles(chatJid, files);
+  }
+
+  Future<void> _uploadAndSendFiles(String chatJid, List<File> files) async {
+    if (files.isEmpty || _uploadingFile) return;
+    setState(() => _uploadingFile = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      for (final file in files) {
+        final err = await ref.read(xmppProvider.notifier).uploadAndSendFile(chatJid, file);
+        if (err != null && mounted) {
+          messenger.showSnackBar(SnackBar(content: Text(err)));
+          break;
+        }
+      }
+      _scrollToBottom();
+    } finally {
+      if (mounted) setState(() => _uploadingFile = false);
+    }
   }
 
   Future<void> _prefillSaved() async {
@@ -78,6 +225,9 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
 
   @override
   void dispose() {
+    _saveCurrentDraft(immediate: true);
+    _draftsNotifier.flush();
+    _msgCtrl.removeListener(_onMsgTextChanged);
     Future.microtask(() => _xmppNotifier.setSurfaceVisible(false));
     _typingTimer?.cancel();
     _jidCtrl.dispose();
@@ -85,15 +235,25 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _msgCtrl.dispose();
+    _msgFocusNode.dispose();
+    _chatScrollCtrl.removeListener(_onChatScroll);
     _chatScrollCtrl.dispose();
     super.dispose();
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool animate = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_chatScrollCtrl.hasClients) return;
       // Chat ListView uses `reverse: true`, so 0.0 is always the newest message at the bottom.
-      _chatScrollCtrl.jumpTo(0.0);
+      if (animate) {
+        _chatScrollCtrl.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        _chatScrollCtrl.jumpTo(0.0);
+      }
     });
   }
 
@@ -491,6 +651,14 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       ),
     );
     if (ok == true) {
+      final key = _xmppDraftKeyFor(muc.bareJid);
+      if (key != null) {
+        _draftsNotifier.clearDraft(key);
+        if (_activeDraftKey == key) {
+          _activeDraftKey = null;
+          _setMsgTextSilently('');
+        }
+      }
       await ref
           .read(xmppProvider.notifier)
           .leaveMucRoom(muc.bareJid, deleteHistory: deleteHistory);
@@ -527,6 +695,14 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       ),
     );
     if (ok == true) {
+      final key = _xmppDraftKeyFor(contact.bareJid);
+      if (key != null) {
+        _draftsNotifier.clearDraft(key);
+        if (_activeDraftKey == key) {
+          _activeDraftKey = null;
+          _setMsgTextSilently('');
+        }
+      }
       await ref.read(xmppProvider.notifier).removeContact(contact.bareJid, deleteHistory: true);
     }
   }
@@ -535,15 +711,32 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final xmpp = ref.watch(xmppProvider);
+    final drafts = ref.watch(conversationDraftsProvider);
     final connected = xmpp.status == XmppConnectionStatus.connected;
 
-    // Auto-scroll when messages arrive for active chat
+    // Auto-scroll when messages arrive & swap persisted drafts when active chat changes
     ref.listen<XmppState>(xmppProvider, (prev, next) {
+      final nextConnected = next.status == XmppConnectionStatus.connected;
+      final nextKey = nextConnected
+          ? _xmppDraftKeyFor(next.activeChatJid, ownBareJid: next.config?.bareJid)
+          : null;
+      if (nextKey != _activeDraftKey) {
+        _applyDraftKey(nextKey);
+      }
       final prevCount = prev?.messagesByChat[next.activeChatJid]?.length ?? 0;
       final nextCount = next.messagesByChat[next.activeChatJid]?.length ?? 0;
       if (next.activeChatJid != null &&
           (prev?.activeChatJid != next.activeChatJid || nextCount > prevCount)) {
         _scrollToBottom();
+      }
+    });
+
+    ref.listen<Map<String, String>>(conversationDraftsProvider, (prev, next) {
+      final key = _activeDraftKey;
+      if (key == null || _msgCtrl.text.isNotEmpty) return;
+      final loaded = next[key];
+      if (loaded != null && loaded.isNotEmpty && (prev?[key] ?? '').isEmpty) {
+        _setMsgTextSilently(loaded);
       }
     });
 
@@ -630,6 +823,26 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                   ),
                 ),
                 if (connected) ...[
+                  if (xmpp.activeChatJid != null)
+                    IconButton(
+                      tooltip: context.tr(
+                        'Verlauf mit Server synchronisieren (MAM)',
+                        'Sync chat history with server (MAM)',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      icon: xmpp.loadingMamChats.contains(xmpp.activeChatJid)
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.sync_rounded, size: 19),
+                      onPressed: xmpp.loadingMamChats.contains(xmpp.activeChatJid)
+                          ? null
+                          : () => ref
+                              .read(xmppProvider.notifier)
+                              .syncLatestHistory(xmpp.activeChatJid!),
+                    ),
                   if (xmpp.activeChatJid != null && xmpp.omemoReady)
                     Builder(
                       builder: (context) {
@@ -791,7 +1004,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             child: !connected
                 ? _buildLoginForm(context, xmpp)
                 : xmpp.activeChatJid == null
-                    ? _buildRosterView(context, xmpp)
+                    ? _buildRosterView(context, xmpp, drafts)
                     : _buildChatView(context, xmpp, xmpp.activeChatJid!),
           ),
         ],
@@ -964,8 +1177,11 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     );
   }
 
-  Widget _buildRosterView(BuildContext context, XmppState xmpp) {
+  Widget _buildRosterView(BuildContext context, XmppState xmpp, Map<String, String> drafts) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final draftAccent = isDark ? const Color(0xFFF59E0B) : const Color(0xFFB45309);
+    final ownBareJid = xmpp.config?.bareJid ?? '';
     final contacts = xmpp.sortedContacts;
 
     return Column(
@@ -1099,20 +1315,57 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    Text(
-                                      c.isTyping
-                                          ? context.tr('schreibt…', 'typing…')
-                                          : (c.lastMessage.isNotEmpty
-                                              ? c.lastMessage
-                                              : (c.statusText.isNotEmpty
-                                                  ? c.statusText
-                                                  : c.bareJid)),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: c.isTyping ? cs.primary : cs.onSurfaceVariant,
-                                      ),
+                                    Builder(
+                                      builder: (context) {
+                                        final rawDraft = ownBareJid.isNotEmpty
+                                            ? (drafts[ConversationDraftsNotifier.xmppKey(
+                                                  ownBareJid,
+                                                  c.bareJid,
+                                                )] ??
+                                                '')
+                                            : '';
+                                        if (!c.isTyping && rawDraft.trim().isNotEmpty) {
+                                          final preview = ConversationDraftsNotifier.previewText(
+                                            rawDraft,
+                                            isDe: context.isDe,
+                                          );
+                                          return Text.rich(
+                                            TextSpan(
+                                              children: [
+                                                TextSpan(
+                                                  text: context.tr('Entwurf: ', 'Draft: '),
+                                                  style: TextStyle(
+                                                    color: draftAccent,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                TextSpan(text: preview),
+                                              ],
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                          );
+                                        }
+                                        return Text(
+                                          c.isTyping
+                                              ? context.tr('schreibt…', 'typing…')
+                                              : (c.lastMessage.isNotEmpty
+                                                  ? c.lastMessage
+                                                  : (c.statusText.isNotEmpty
+                                                      ? c.statusText
+                                                      : c.bareJid)),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: c.isTyping ? cs.primary : cs.onSurfaceVariant,
+                                          ),
+                                        );
+                                      },
                                     ),
                                   ],
                                 ),
@@ -1217,10 +1470,17 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       final text = _msgCtrl.text.trim();
       if (text.isEmpty) return;
       final messenger = ScaffoldMessenger.of(context);
-      _msgCtrl.clear();
+      final draftKey = _xmppDraftKeyFor(chatJid);
+      _setMsgTextSilently('');
+      if (draftKey != null) {
+        _draftsNotifier.clearDraft(draftKey);
+      }
       final err = await ref.read(xmppProvider.notifier).sendMessage(chatJid, text);
       if (err != null && mounted) {
-        _msgCtrl.text = text;
+        _setMsgTextSilently(text);
+        if (draftKey != null) {
+          _draftsNotifier.setDraft(draftKey, text, immediate: true);
+        }
         messenger.showSnackBar(SnackBar(content: Text(err)));
       } else {
         _scrollToBottom();
@@ -1238,11 +1498,42 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       return DateFormat('dd.MM.yyyy').format(local);
     }
 
-    return Column(
-      children: [
-        Expanded(
-          child: msgs.isEmpty
-              ? Center(
+    // Collect all inline image URLs in this chat so tapping any thumbnail opens
+    // a swipeable Lightbox across all shared images in the conversation.
+    final chatImageItems = <LightboxItem>[];
+    for (final msg in msgs) {
+      if (msg.isOmemoUndecryptable) continue;
+      for (final match in _imageUrlRegex.allMatches(msg.body)) {
+        final u = match.group(0);
+        if (u != null && u.isNotEmpty) {
+          chatImageItems.add(
+            LightboxItem(
+              url: u,
+              thumbUrl: u,
+              title: msg.isOutgoing
+                  ? context.tr('Ich', 'Me')
+                  : (msg.senderName.isNotEmpty ? msg.senderName : chatJid),
+              openExternalUrl: u,
+            ),
+          );
+        }
+      }
+    }
+
+    return FileDropZone(
+      enabled: xmpp.status == XmppConnectionStatus.connected && !_uploadingFile,
+      overlayText: context.tr(
+        'Bild oder Datei hier ablegen zum Senden (XEP-0363)',
+        'Drop image or file here to send (XEP-0363)',
+      ),
+      onFilesDropped: (files) => _uploadAndSendFiles(chatJid, files),
+      child: Column(
+        children: [
+          Expanded(
+            child: Stack(
+              children: [
+                msgs.isEmpty
+                    ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1408,22 +1699,11 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                       ),
                                     ),
                                   ),
-                                SelectableText(
-                                  m.body,
-                                  style: TextStyle(
-                                    fontSize: m.isOmemoUndecryptable ? 12 : 13,
-                                    fontStyle: m.isOmemoUndecryptable
-                                        ? FontStyle.italic
-                                        : FontStyle.normal,
-                                    color: m.isOutgoing
-                                        ? cs.onPrimary.withValues(
-                                            alpha: m.isOmemoUndecryptable ? 0.8 : 1.0,
-                                          )
-                                        : (m.isOmemoUndecryptable
-                                            ? cs.onSurfaceVariant
-                                            : cs.onSurface),
-                                    height: 1.35,
-                                  ),
+                                _buildMessageBody(
+                                  context,
+                                  m,
+                                  cs: cs,
+                                  chatImageItems: chatImageItems,
                                 ),
                                 const SizedBox(height: 3),
                                 Row(
@@ -1485,50 +1765,239 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                     );
                   },
                 ),
-        ),
-        Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+                if (_showScrollToBottom && msgs.isNotEmpty)
+                  Positioned(
+                    right: 12,
+                    bottom: 10,
+                    child: Material(
+                      elevation: 4,
+                      shadowColor: Colors.black.withValues(alpha: 0.35),
+                      color: cs.primary,
+                      borderRadius: BorderRadius.circular(20),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => _scrollToBottom(animate: true),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 17,
+                                color: cs.onPrimary,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                context.tr('Neueste', 'Latest'),
+                                style: TextStyle(
+                                  color: cs.onPrimary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _msgCtrl,
-                  minLines: 1,
-                  maxLines: 3,
-                  textInputAction: TextInputAction.send,
-                  onChanged: (v) {
-                    ref.read(xmppProvider.notifier).sendTypingState(chatJid, v.isNotEmpty);
-                    _typingTimer?.cancel();
-                    _typingTimer = Timer(const Duration(seconds: 4), () {
-                      ref.read(xmppProvider.notifier).sendTypingState(chatJid, false);
-                    });
+          Container(
+            padding: const EdgeInsets.fromLTRB(6, 8, 8, 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: context.tr(
+                    'Bild oder Datei senden (XEP-0363)',
+                    'Send image or file (XEP-0363)',
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: (_uploadingFile || xmpp.status != XmppConnectionStatus.connected)
+                      ? null
+                      : () => _pickAndUploadFile(chatJid),
+                  icon: _uploadingFile
+                      ? const SizedBox(
+                          width: 17,
+                          height: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.attach_file_rounded, size: 20),
+                ),
+                IconButton(
+                  tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () async {
+                    final picked = await showEmojiPicker(
+                      context,
+                      includeCustomServerEmojis: false,
+                    );
+                    if (picked != null && mounted) {
+                      insertEmojiAtCursor(_msgCtrl, picked);
+                    }
                   },
-                  onSubmitted: (_) => sendNow(),
-                  decoration: InputDecoration(
-                    hintText: isOmemoActive
-                        ? context.tr('OMEMO-verschlüsselte Nachricht…', 'OMEMO encrypted message…')
-                        : context.tr('XMPP-Nachricht…', 'XMPP message…'),
-                    prefixIcon: isOmemoActive
-                        ? const Icon(Icons.lock_rounded, size: 17, color: Color(0xFF22C55E))
-                        : null,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _msgCtrl,
+                    focusNode: _msgFocusNode,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.send,
+                    onChanged: (v) {
+                      ref.read(xmppProvider.notifier).sendTypingState(chatJid, v.isNotEmpty);
+                      _typingTimer?.cancel();
+                      _typingTimer = Timer(const Duration(seconds: 4), () {
+                        ref.read(xmppProvider.notifier).sendTypingState(chatJid, false);
+                      });
+                    },
+                    onSubmitted: (_) => sendNow(),
+                    decoration: InputDecoration(
+                      hintText: isOmemoActive
+                          ? context.tr('OMEMO-verschlüsselte Nachricht…', 'OMEMO encrypted message…')
+                          : context.tr('XMPP-Nachricht…', 'XMPP message…'),
+                      prefixIcon: isOmemoActive
+                          ? const Icon(Icons.lock_rounded, size: 17, color: Color(0xFF22C55E))
+                          : null,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filled(
+                  tooltip: context.tr('Senden', 'Send'),
+                  onPressed: sendNow,
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMessageBody(
+    BuildContext context,
+    XmppChatMessage m, {
+    required ColorScheme cs,
+    required List<LightboxItem> chatImageItems,
+  }) {
+    final textStyle = TextStyle(
+      fontSize: m.isOmemoUndecryptable ? 12 : 13,
+      fontStyle: m.isOmemoUndecryptable ? FontStyle.italic : FontStyle.normal,
+      color: m.isOutgoing
+          ? cs.onPrimary.withValues(alpha: m.isOmemoUndecryptable ? 0.8 : 1.0)
+          : (m.isOmemoUndecryptable ? cs.onSurfaceVariant : cs.onSurface),
+      height: 1.35,
+    );
+
+    if (m.isOmemoUndecryptable) {
+      return SelectableText(m.body, style: textStyle);
+    }
+
+    final imgUrls = _imageUrlRegex
+        .allMatches(m.body)
+        .map((e) => e.group(0)!)
+        .toList();
+
+    if (imgUrls.isEmpty) {
+      final urls = _anyUrlRegex.allMatches(m.body).map((e) => e.group(0)!).toList();
+      if (urls.length == 1 && m.body.trim() == urls.first) {
+        return InkWell(
+          onTap: () {
+            final uri = Uri.tryParse(urls.first);
+            if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
+          },
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.open_in_new_rounded,
+                size: 14,
+                color: m.isOutgoing ? cs.onPrimary : cs.primary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  urls.first,
+                  style: textStyle.copyWith(
+                    decoration: TextDecoration.underline,
+                    decorationColor: m.isOutgoing ? cs.onPrimary : cs.primary,
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              IconButton.filled(
-                tooltip: context.tr('Senden', 'Send'),
-                onPressed: sendNow,
-                icon: const Icon(Icons.send_rounded, size: 18),
-              ),
             ],
           ),
-        ),
+        );
+      }
+      return SelectableText(m.body, style: textStyle);
+    }
+
+    var remainingText = m.body;
+    for (final u in imgUrls) {
+      remainingText = remainingText.replaceFirst(u, '').trim();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final url in imgUrls)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () {
+                  final idx = chatImageItems.indexWhere((it) => it.url == url);
+                  showPhotoLightbox(
+                    context,
+                    items: chatImageItems.isNotEmpty
+                        ? chatImageItems
+                        : [LightboxItem(url: url, thumbUrl: url, title: m.senderName)],
+                    initialIndex: idx >= 0 ? idx : 0,
+                  );
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 210, maxWidth: 256),
+                    child: CachedNetworkImage(
+                      imageUrl: url,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => Container(
+                        width: 180,
+                        height: 120,
+                        color: Colors.black26,
+                        child: const Center(
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      ),
+                      errorWidget: (_, _, _) => Container(
+                        padding: const EdgeInsets.all(8),
+                        color: Colors.black26,
+                        child: Text(url, style: textStyle),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (remainingText.isNotEmpty) SelectableText(remainingText, style: textStyle),
       ],
     );
   }

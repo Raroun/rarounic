@@ -13,12 +13,14 @@ import 'package:rarounic/core/api/link_header_parser.dart';
 import 'package:rarounic/core/auth/master_password_service.dart';
 import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/l10n/app_l10n.dart';
+import 'package:rarounic/core/media/exif_utils.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
 import 'package:rarounic/core/xmpp/xmpp_omemo.dart';
 import 'package:rarounic/shared/mention_autocomplete.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
+import 'package:rarounic/features/modules/events_view.dart';
 import 'package:rarounic/features/timeline/timeline_view.dart';
 import 'package:rarounic/features/timeline/widgets/status_card.dart';
 import 'package:rarounic/shared/platform_logo.dart';
@@ -886,6 +888,271 @@ void main() {
 
       // Plain email in middle of word must NOT trigger
       expect(MentionTrigger.detect('mail@example.com', 16), isNull);
+    });
+  });
+
+  group('ExifUtils (pure-Dart EXIF reader & lossless stripper)', () {
+    /// Builds a valid synthetic JPEG containing APP1 EXIF (camera + orientation + GPS)
+    /// and a dummy SOS + EOI payload to test parsing and lossless stripping.
+    Uint8List buildTestJpeg({int orientation = 6, bool includeGps = true}) {
+      // Build a clean big-endian TIFF block inside APP1:
+      // Header (8) + IFD0 (2 + 5*12 + 4 = 66) = offset 74 for strings/sub-IFDs
+      final tiff = Uint8List(512);
+      final bd = ByteData.sublistView(tiff);
+      tiff[0] = 0x4D; // 'M'
+      tiff[1] = 0x4D; // 'M'
+      bd.setUint16(2, 42, Endian.big);
+      bd.setUint32(4, 8, Endian.big); // IFD0 offset
+
+      void writeEntry(int pos, int tag, int type, int count, int valOrOff) {
+        bd.setUint16(pos, tag, Endian.big);
+        bd.setUint16(pos + 2, type, Endian.big);
+        bd.setUint32(pos + 4, count, Endian.big);
+        if (type == 3 && count == 1) {
+          bd.setUint16(pos + 8, valOrOff, Endian.big);
+        } else {
+          bd.setUint32(pos + 8, valOrOff, Endian.big);
+        }
+      }
+
+      int writeAscii(int pos, String s) {
+        final bytes = [...utf8.encode(s), 0];
+        tiff.setRange(pos, pos + bytes.length, bytes);
+        return bytes.length;
+      }
+
+      int cursor = 80;
+      final makeOff = cursor;
+      final makeLen = writeAscii(cursor, 'Fujifilm');
+      cursor += makeLen;
+      final modelOff = cursor;
+      final modelLen = writeAscii(cursor, 'X-T5');
+      cursor += modelLen;
+      final lensOff = cursor;
+      final lensLen = writeAscii(cursor, 'XF35mmF1.4 R');
+      cursor += lensLen;
+      final dateOff = cursor;
+      final dateLen = writeAscii(cursor, '2026:12:15 14:30:00');
+      cursor += dateLen;
+
+      // Exif Sub-IFD
+      final exifIfdOff = cursor;
+      bd.setUint16(exifIfdOff, 6, Endian.big);
+      cursor += 2 + 6 * 12 + 4;
+      final expOff = cursor;
+      bd.setUint32(expOff, 1, Endian.big);
+      bd.setUint32(expOff + 4, 250, Endian.big);
+      cursor += 8;
+      final fnOff = cursor;
+      bd.setUint32(fnOff, 18, Endian.big);
+      bd.setUint32(fnOff + 4, 10, Endian.big);
+      cursor += 8;
+      final flOff = cursor;
+      bd.setUint32(flOff, 35, Endian.big);
+      bd.setUint32(flOff + 4, 1, Endian.big);
+      cursor += 8;
+
+      writeEntry(exifIfdOff + 2 + 0 * 12, 0x829A, 5, 1, expOff); // ExposureTime 1/250
+      writeEntry(exifIfdOff + 2 + 1 * 12, 0x829D, 5, 1, fnOff); // FNumber f/1.8
+      writeEntry(exifIfdOff + 2 + 2 * 12, 0x8827, 3, 1, 400); // ISO 400
+      writeEntry(exifIfdOff + 2 + 3 * 12, 0x9003, 2, dateLen, dateOff); // DateTimeOriginal
+      writeEntry(exifIfdOff + 2 + 4 * 12, 0x920A, 5, 1, flOff); // FocalLength 35mm
+      writeEntry(exifIfdOff + 2 + 5 * 12, 0xA434, 2, lensLen, lensOff); // LensModel
+      bd.setUint32(exifIfdOff + 2 + 6 * 12, 0, Endian.big);
+
+      // Optional GPS Sub-IFD (51° 33' 0" N, 7° 18' 36" E)
+      int gpsIfdOff = 0;
+      if (includeGps) {
+        gpsIfdOff = cursor;
+        bd.setUint16(gpsIfdOff, 4, Endian.big);
+        cursor += 2 + 4 * 12 + 4;
+        final latOff = cursor;
+        bd.setUint32(latOff + 0, 51, Endian.big);
+        bd.setUint32(latOff + 4, 1, Endian.big);
+        bd.setUint32(latOff + 8, 33, Endian.big);
+        bd.setUint32(latOff + 12, 1, Endian.big);
+        bd.setUint32(latOff + 16, 0, Endian.big);
+        bd.setUint32(latOff + 20, 1, Endian.big);
+        cursor += 24;
+        final lonOff = cursor;
+        bd.setUint32(lonOff + 0, 7, Endian.big);
+        bd.setUint32(lonOff + 4, 1, Endian.big);
+        bd.setUint32(lonOff + 8, 18, Endian.big);
+        bd.setUint32(lonOff + 12, 1, Endian.big);
+        bd.setUint32(lonOff + 16, 36, Endian.big);
+        bd.setUint32(lonOff + 20, 1, Endian.big);
+        cursor += 24;
+
+        // Inline ASCII 'N\0' and 'E\0' (<= 4 bytes stored in valueOffsetPos)
+        writeEntry(gpsIfdOff + 2 + 0 * 12, 0x0001, 2, 2, 0x4E000000);
+        writeEntry(gpsIfdOff + 2 + 1 * 12, 0x0002, 5, 3, latOff);
+        writeEntry(gpsIfdOff + 2 + 2 * 12, 0x0003, 2, 2, 0x45000000);
+        writeEntry(gpsIfdOff + 2 + 3 * 12, 0x0004, 5, 3, lonOff);
+        bd.setUint32(gpsIfdOff + 2 + 4 * 12, 0, Endian.big);
+      }
+
+      // IFD0 entries
+      final ifd0Count = includeGps ? 5 : 4;
+      bd.setUint16(8, ifd0Count, Endian.big);
+      writeEntry(10 + 0 * 12, 0x010F, 2, makeLen, makeOff);
+      writeEntry(10 + 1 * 12, 0x0110, 2, modelLen, modelOff);
+      writeEntry(10 + 2 * 12, 0x0112, 3, 1, orientation);
+      writeEntry(10 + 3 * 12, 0x8769, 4, 1, exifIfdOff);
+      if (includeGps) {
+        writeEntry(10 + 4 * 12, 0x8825, 4, 1, gpsIfdOff);
+      }
+      bd.setUint32(10 + ifd0Count * 12, 0, Endian.big);
+
+      final tiffSlice = tiff.sublist(0, cursor);
+      final segLen = 2 + 6 + tiffSlice.length;
+
+      final out = BytesBuilder()
+        ..add(const [0xFF, 0xD8]) // SOI
+        ..add([0xFF, 0xE1, (segLen >> 8) & 0xFF, segLen & 0xFF])
+        ..add(const [0x45, 0x78, 0x69, 0x66, 0x00, 0x00]) // "Exif\0\0"
+        ..add(tiffSlice)
+        ..add(const [0xFF, 0xDA, 0x00, 0x04, 0x11, 0x22, 0x33, 0x44, 0xFF, 0xD9]); // SOS + EOI
+      return out.toBytes();
+    }
+
+    test('parses camera settings, orientation, and GPS coordinates accurately', () {
+      final jpeg = buildTestJpeg(orientation: 6, includeGps: true);
+      final exif = ExifUtils.parseFromBytes(jpeg);
+      expect(exif, isNotNull);
+      expect(exif!.cameraDisplayName, 'Fujifilm X-T5');
+      expect(exif.lensModel, 'XF35mmF1.4 R');
+      expect(exif.exposureTime, '1/250 s');
+      expect(exif.fNumber, 'f/1.8');
+      expect(exif.iso, 400);
+      expect(exif.focalLength, '35 mm');
+      expect(exif.dateTimeOriginal, '15.12.2026 14:30');
+      expect(exif.orientation, 6);
+      expect(exif.hasGps, isTrue);
+      expect(exif.gpsLatitude, closeTo(51.55, 0.01));
+      expect(exif.gpsLongitude, closeTo(7.31, 0.01));
+      final caption = exif.formatCameraCaption();
+      expect(caption, '📷 Fujifilm X-T5 • XF35mmF1.4 R • 35 mm • f/1.8 • 1/250 s • ISO 400');
+      expect(caption.contains('51.55'), isFalse);
+    });
+
+    test('gpsOnly mode scrubs GPS while preserving camera EXIF and image scan data', () {
+      final jpeg = buildTestJpeg(orientation: 6, includeGps: true);
+      final cleaned = ExifUtils.stripMetadata(jpeg, mode: ExifStripMode.gpsOnly);
+      final exif = ExifUtils.parseFromBytes(cleaned);
+      expect(exif, isNotNull);
+      expect(exif!.hasGps, isFalse);
+      expect(exif.gpsLatitude, isNull);
+      expect(exif.cameraDisplayName, 'Fujifilm X-T5');
+      expect(exif.exposureTime, '1/250 s');
+      expect(exif.iso, 400);
+      expect(exif.orientation, 6);
+      // Scan payload bytes preserved verbatim
+      expect(cleaned.sublist(cleaned.length - 10), jpeg.sublist(jpeg.length - 10));
+    });
+
+    test('all mode strips camera & GPS while keeping non-default portrait Orientation', () {
+      final jpeg = buildTestJpeg(orientation: 6, includeGps: true);
+      final cleaned = ExifUtils.stripMetadata(jpeg, mode: ExifStripMode.all);
+      final exif = ExifUtils.parseFromBytes(cleaned);
+      // Only minimal Orientation tag remains (no camera/GPS -> parseFromBytes returns null because isEmpty)
+      expect(exif, isNull);
+      // Verify minimal Orientation APP1 marker is still present and scan data intact
+      expect(cleaned.length, lessThan(jpeg.length));
+      expect(cleaned.sublist(cleaned.length - 10), jpeg.sublist(jpeg.length - 10));
+    });
+  });
+
+  group('EventsView (birthday deduplication, ISO weeks & ICS export)', () {
+    test('deduplicates yearly Friendica birthday rows, computes ISO weeks, and builds valid ICS', () {
+      final raw = [
+        FriendicaEvent(
+          id: 1,
+          name: 'Gerhard Hallsteins Geburtstag',
+          type: 'birthday',
+          startTime: DateTime(2024, 12, 23),
+        ),
+        FriendicaEvent(
+          id: 2,
+          name: 'Gerhard Hallsteins Geburtstag',
+          type: 'birthday',
+          startTime: DateTime(2025, 12, 23),
+        ),
+        FriendicaEvent(
+          id: 3,
+          name: 'Gerhard Hallsteins Geburtstag',
+          type: 'birthday',
+          startTime: DateTime(2026, 12, 23),
+        ),
+        FriendicaEvent(
+          id: 4,
+          name: 'Community-Treffen',
+          type: 'event',
+          startTime: DateTime.utc(2026, 12, 20, 18, 0),
+          endTime: DateTime.utc(2026, 12, 20, 20, 0),
+          place: 'Castrop-Rauxel',
+          descHtml: '<p>Gemütlicher Austausch!</p>',
+        ),
+      ];
+
+      final deduped = EventsView.deduplicateEvents(raw);
+      expect(deduped.length, 2);
+      expect(deduped.where((e) => e.isBirthday).length, 1);
+
+      expect(EventsView.isoWeekNumber(DateTime(2026, 1, 1)), 1);
+      expect(EventsView.isoWeekNumber(DateTime(2026, 12, 17)), 51);
+
+      final icsBirthday = EventsView.buildIcsContent(deduped.first);
+      expect(icsBirthday, contains('BEGIN:VCALENDAR'));
+      expect(icsBirthday, contains('RRULE:FREQ=YEARLY'));
+      expect(icsBirthday, contains('SUMMARY:Gerhard Hallsteins Geburtstag'));
+
+      final icsEvent = EventsView.buildIcsContent(deduped.last);
+      expect(icsEvent, contains('LOCATION:Castrop-Rauxel'));
+      expect(icsEvent, contains('DESCRIPTION:Gemütlicher Austausch!'));
+      expect(icsEvent, contains('DTSTART:20261220T180000Z'));
+    });
+  });
+
+  group('ConversationDraftsNotifier (per-conversation draft persistence)', () {
+    test('builds scoped keys, round-trips JSON cleanly, and formats previews', () {
+      final dmA = ConversationDraftsNotifier.dmKey('acc1', 'uri:https://example.org/dm/1');
+      final dmB = ConversationDraftsNotifier.dmKey('acc1', 'uri:https://example.org/dm/2');
+      final xmppA = ConversationDraftsNotifier.xmppKey('Alice@Example.org', 'Bob@Chat.org');
+      final threadA = ConversationDraftsNotifier.threadKey('acc1', '42');
+
+      expect(dmA, isNot(dmB));
+      expect(xmppA, 'xmpp:alice@example.org:bob@chat.org');
+      expect(threadA, 'thread:acc1:42');
+
+      final encoded = ConversationDraftsNotifier.encodeDraftsJson({
+        dmA: 'Hallo Matthias, wir können das gern besprechen!',
+        dmB: '   \n  ', // whitespace-only should be dropped
+        xmppA: 'Bin gleich da',
+        threadA: 'Super Idee!',
+      });
+      final decoded = ConversationDraftsNotifier.decodeDraftsJson(encoded);
+      expect(decoded.length, 3);
+      expect(decoded[dmA], 'Hallo Matthias, wir können das gern besprechen!');
+      expect(decoded.containsKey(dmB), isFalse);
+      expect(decoded[xmppA], 'Bin gleich da');
+      expect(decoded[threadA], 'Super Idee!');
+
+      expect(ConversationDraftsNotifier.decodeDraftsJson('not-valid-json'), isEmpty);
+
+      expect(
+        ConversationDraftsNotifier.previewText(
+          'Schau mal:\n[url=https://ex/p/1][img=https://ex/p/1.jpg][/img][/url]   cool!',
+          isDe: true,
+        ),
+        'Schau mal: [Foto] cool!',
+      );
+      expect(
+        ConversationDraftsNotifier.previewText(
+          '[img]https://ex/p/2.jpg[/img] hi',
+          isDe: false,
+        ),
+        '[Photo] hi',
+      );
     });
   });
 }

@@ -109,6 +109,14 @@ class XmppClient {
   final Map<String, ({String bareJid, int deviceId})> _pendingOmemoBundles = {};
   final Map<String, String> _pendingOmemoPublishFallbacks = {};
   final Map<String, String> _pendingMucMemberQueries = {};
+  final Map<String, Completer<List<String>>> _pendingDiscoItems = {};
+  final Map<String, Completer<({bool hasUpload, int? maxSize})>> _pendingDiscoInfo = {};
+  final Map<
+      String,
+      Completer<({String putUrl, String getUrl, Map<String, String> putHeaders})?>>
+      _pendingUploadSlots = {};
+  String? _httpUploadServiceJid;
+  int? _httpUploadMaxFileSize;
 
   /// Non-anonymous MUC member tracking: roomBareJid -> {nickLower -> realBareJid}
   final Map<String, Map<String, String>> _mucNickToBareJid = {};
@@ -131,6 +139,8 @@ class XmppClient {
     _authenticated = false;
     _bound = false;
     _scram = null;
+    _httpUploadServiceJid = null;
+    _httpUploadMaxFileSize = null;
     _framer.reset();
 
     if (config.domain.isEmpty || config.localPart.isEmpty) {
@@ -535,6 +545,91 @@ class XmppClient {
       return;
     }
 
+    // XEP-0363 HTTP File Upload: disco#items / disco#info / slot responses
+    if (_pendingDiscoItems.containsKey(id)) {
+      final completer = _pendingDiscoItems.remove(id)!;
+      if (type == 'result') {
+        final jids = iq.descendants
+            .whereType<XmlElement>()
+            .where((e) => e.name.local == 'item')
+            .map((e) => (e.getAttribute('jid') ?? '').trim())
+            .where((j) => j.isNotEmpty)
+            .toList();
+        if (!completer.isCompleted) completer.complete(jids);
+      } else if (!completer.isCompleted) {
+        completer.complete(const []);
+      }
+      return;
+    }
+
+    if (_pendingDiscoInfo.containsKey(id)) {
+      final completer = _pendingDiscoInfo.remove(id)!;
+      if (type == 'result') {
+        final hasUpload = iq.descendants.whereType<XmlElement>().any(
+              (e) =>
+                  e.name.local == 'feature' &&
+                  e.getAttribute('var') == 'urn:xmpp:http:upload:0',
+            );
+        int? maxSize;
+        if (hasUpload) {
+          final maxField = iq.descendants
+              .whereType<XmlElement>()
+              .where((e) => e.name.local == 'field' && e.getAttribute('var') == 'max-file-size')
+              .firstOrNull;
+          final rawMax = maxField?.childElements
+              .where((e) => e.name.local == 'value')
+              .map((e) => e.innerText.trim())
+              .firstOrNull;
+          if (rawMax != null) maxSize = int.tryParse(rawMax);
+        }
+        if (!completer.isCompleted) {
+          completer.complete((hasUpload: hasUpload, maxSize: maxSize));
+        }
+      } else if (!completer.isCompleted) {
+        completer.complete((hasUpload: false, maxSize: null));
+      }
+      return;
+    }
+
+    if (_pendingUploadSlots.containsKey(id)) {
+      final completer = _pendingUploadSlots.remove(id)!;
+      if (type == 'result') {
+        final slot = iq.childElements
+            .where(
+              (e) =>
+                  e.name.local == 'slot' &&
+                  (e.getAttribute('xmlns') == 'urn:xmpp:http:upload:0' ||
+                      (e.getAttribute('xmlns')?.contains('http:upload') ?? false)),
+            )
+            .firstOrNull;
+        final putEl = slot?.childElements.where((e) => e.name.local == 'put').firstOrNull;
+        final getEl = slot?.childElements.where((e) => e.name.local == 'get').firstOrNull;
+        final putUrl = (putEl?.getAttribute('url') ?? putEl?.innerText ?? '').trim();
+        final getUrl = (getEl?.getAttribute('url') ?? getEl?.innerText ?? '').trim();
+        final putHeaders = <String, String>{};
+        if (putEl != null) {
+          for (final h in putEl.childElements.where((e) => e.name.local == 'header')) {
+            final name = (h.getAttribute('name') ?? '').trim();
+            final val = h.innerText.trim();
+            if (name.isNotEmpty && val.isNotEmpty) {
+              putHeaders[name] = val;
+            }
+          }
+        }
+        if (!completer.isCompleted) {
+          completer.complete(
+            (putUrl.isNotEmpty && getUrl.isNotEmpty)
+                ? (putUrl: putUrl, getUrl: getUrl, putHeaders: putHeaders)
+                : null,
+          );
+        }
+      } else {
+        onDiagnosticLog?.call('XEP-0363 Slot Fehler ($id): ${iq.toXmlString()}');
+        if (!completer.isCompleted) completer.complete(null);
+      }
+      return;
+    }
+
     // XEP-0313 MAM query completion (<fin xmlns="urn:xmpp:mam:2" complete="true|false">)
     if (_pendingMamQueries.containsKey(id)) {
       final meta = _pendingMamQueries.remove(id)!;
@@ -864,7 +959,26 @@ class XmppClient {
     final fromBare = _bareJid(from);
     final toBare = _bareJid(to);
     final isGroupchat = archiveIsMuc ?? (type == 'groupchat');
-    final isOutgoing = forceOutgoing || (!isGroupchat && ownBareJid.isNotEmpty && fromBare == ownBareJid);
+    // For non-anonymous MUCs (Prosody/ejabberd live + MAM), detect own messages even when
+    // another device joined with a different nickname via <x xmlns="...muc#user"><item jid="..."/>.
+    String? mucRealSenderBare;
+    if (isGroupchat) {
+      mucRealSenderBare = msg.childElements
+          .where(
+            (e) =>
+                e.name.local == 'x' &&
+                (e.getAttribute('xmlns')?.startsWith('http://jabber.org/protocol/muc') ?? false),
+          )
+          .expand((x) => x.childElements)
+          .where((i) => i.name.local == 'item')
+          .map((i) => _bareJid(i.getAttribute('jid') ?? ''))
+          .where((j) => j.isNotEmpty && j.contains('@'))
+          .firstOrNull;
+    }
+    final isOutgoing = forceOutgoing ||
+        (ownBareJid.isNotEmpty &&
+            ((!isGroupchat && fromBare == ownBareJid) ||
+                (isGroupchat && mucRealSenderBare == ownBareJid)));
     final chatJid = archiveChatJid ?? (isGroupchat ? fromBare : (isOutgoing ? toBare : fromBare));
     if (chatJid.isEmpty) return null;
 
@@ -1145,16 +1259,141 @@ class XmppClient {
   // Outgoing Actions
   // ---------------------------------------------------------------------------
 
+  /// Discovers the server's XEP-0363 HTTP File Upload component (`urn:xmpp:http:upload:0`)
+  /// and requests an upload slot for [filename] ([sizeBytes], [contentType]).
+  Future<({String putUrl, String getUrl, Map<String, String> putHeaders, int? maxFileSize})?>
+      requestHttpUploadSlot({
+    required String filename,
+    required int sizeBytes,
+    required String contentType,
+  }) async {
+    if (!isConnected || _config == null) return null;
+
+    if (_httpUploadServiceJid == null) {
+      final domain = _config!.domain;
+      // 1. Check domain itself first
+      final rootInfo = await _queryUploadInfo(domain);
+      if (rootInfo.hasUpload) {
+        _httpUploadServiceJid = domain;
+        _httpUploadMaxFileSize = rootInfo.maxSize;
+      } else {
+        // 2. Discover domain items (e.g. upload.opensocial.space)
+        final items = await _queryDiscoItems(domain);
+        // Prefer items whose JID contains 'upload' first for speed
+        items.sort((a, b) {
+          final aUp = a.toLowerCase().contains('upload') ? 0 : 1;
+          final bUp = b.toLowerCase().contains('upload') ? 0 : 1;
+          return aUp.compareTo(bUp);
+        });
+        for (final itemJid in items) {
+          final info = await _queryUploadInfo(itemJid);
+          if (info.hasUpload) {
+            _httpUploadServiceJid = itemJid;
+            _httpUploadMaxFileSize = info.maxSize;
+            onDiagnosticLog?.call(
+              'XEP-0363 Upload-Dienst gefunden: $itemJid (max=${info.maxSize ?? "?"} B)',
+            );
+            break;
+          }
+        }
+      }
+    }
+
+    final service = _httpUploadServiceJid;
+    if (service == null) {
+      onDiagnosticLog?.call('XEP-0363: Server bietet keinen HTTP-Upload-Dienst an.');
+      return null;
+    }
+    if (_httpUploadMaxFileSize != null &&
+        _httpUploadMaxFileSize! > 0 &&
+        sizeBytes > _httpUploadMaxFileSize!) {
+      return (
+        putUrl: '',
+        getUrl: '',
+        putHeaders: const <String, String>{},
+        maxFileSize: _httpUploadMaxFileSize,
+      );
+    }
+
+    final id = 'up_slot_${_iqSeq++}';
+    final completer =
+        Completer<({String putUrl, String getUrl, Map<String, String> putHeaders})?>();
+    _pendingUploadSlots[id] = completer;
+    _sendRaw(
+      '<iq type="get" to="${_xmlEscape(service)}" id="$id">'
+      '<request xmlns="urn:xmpp:http:upload:0" '
+      'filename="${_xmlEscape(filename)}" '
+      'size="$sizeBytes" '
+      'content-type="${_xmlEscape(contentType)}"/>'
+      '</iq>',
+    );
+    final slot = await completer.future.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        _pendingUploadSlots.remove(id);
+        return null;
+      },
+    );
+    if (slot == null) return null;
+    return (
+      putUrl: slot.putUrl,
+      getUrl: slot.getUrl,
+      putHeaders: slot.putHeaders,
+      maxFileSize: _httpUploadMaxFileSize,
+    );
+  }
+
+  Future<List<String>> _queryDiscoItems(String toJid) {
+    final id = 'disco_items_${_iqSeq++}';
+    final c = Completer<List<String>>();
+    _pendingDiscoItems[id] = c;
+    _sendRaw(
+      '<iq type="get" to="${_xmlEscape(toJid)}" id="$id">'
+      '<query xmlns="http://jabber.org/protocol/disco#items"/>'
+      '</iq>',
+    );
+    return c.future.timeout(
+      const Duration(seconds: 6),
+      onTimeout: () {
+        _pendingDiscoItems.remove(id);
+        return const [];
+      },
+    );
+  }
+
+  Future<({bool hasUpload, int? maxSize})> _queryUploadInfo(String toJid) {
+    final id = 'disco_info_${_iqSeq++}';
+    final c = Completer<({bool hasUpload, int? maxSize})>();
+    _pendingDiscoInfo[id] = c;
+    _sendRaw(
+      '<iq type="get" to="${_xmlEscape(toJid)}" id="$id">'
+      '<query xmlns="http://jabber.org/protocol/disco#info"/>'
+      '</iq>',
+    );
+    return c.future.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {
+        _pendingDiscoInfo.remove(id);
+        return (hasUpload: false, maxSize: null);
+      },
+    );
+  }
+
   XmppChatMessage sendMessage({
     required String toBareJid,
     required String body,
     bool isGroupchat = false,
+    String? oobUrl,
   }) {
     final id = 'fv_${DateTime.now().millisecondsSinceEpoch}_${_iqSeq++}';
     final type = isGroupchat ? 'groupchat' : 'chat';
+    final oobTag = (oobUrl != null && oobUrl.isNotEmpty)
+        ? '<x xmlns="jabber:x:oob"><url>${_xmlEscape(oobUrl)}</url></x>'
+        : '';
     _sendRaw(
       '<message to="${_xmlEscape(toBareJid)}" type="$type" id="$id">'
       '<body>${_xmlEscape(body)}</body>'
+      '$oobTag'
       '<active xmlns="http://jabber.org/protocol/chatstates"/>'
       '${isGroupchat ? "" : '<request xmlns="urn:xmpp:receipts"/>'}'
       '</message>',

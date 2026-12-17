@@ -72,6 +72,31 @@ class FriendicaApiClient {
     return FriendicaInstance.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Fetches custom emojis registered on the Friendica or Mastodon instance
+  /// (`GET /api/v1/custom_emojis`).
+  Future<List<({String shortcode, String url, String category})>> getCustomEmojis() async {
+    try {
+      final data = await _getJson('/api/v1/custom_emojis');
+      if (data is! List) return const [];
+      final out = <({String shortcode, String url, String category})>[];
+      for (final item in data.whereType<Map<String, dynamic>>()) {
+        final code = item['shortcode']?.toString().trim() ?? '';
+        final url = (item['static_url'] ?? item['url'])?.toString().trim() ?? '';
+        final visible = item['visible_in_picker'] != false;
+        if (code.isNotEmpty && url.isNotEmpty && visible) {
+          out.add((
+            shortcode: code,
+            url: url,
+            category: item['category']?.toString().trim() ?? '',
+          ));
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Returns the registered OAuth application name on the Friendica server
   /// (`GET /api/v1/apps/verify_credentials`), or `null` for Basic Auth / errors.
   /// Used to detect legacy pre-rename OAuth tokens still registered as "Friendiverse".
@@ -1078,6 +1103,61 @@ class FriendicaApiClient {
     } on DioException catch (e) {
       throw _wrapDioError(e);
     }
+  }
+
+  /// Fetches the leading bytes (default 128 KB) of an image using an HTTP
+  /// `Range` header so EXIF camera metadata can be parsed quickly without
+  /// downloading multi-megabyte originals. Never forwards our Authorization
+  /// header to third-party hosts, and falls back transparently if `Range` is rejected.
+  Future<Uint8List?> downloadImageHeaderBytes(
+    String url, {
+    int maxBytes = 131072,
+  }) async {
+    final uri = Uri.tryParse(url);
+    final baseUri = Uri.tryParse(_dio.options.baseUrl);
+    final sameHost = uri != null &&
+        baseUri != null &&
+        uri.host.isNotEmpty &&
+        uri.host.toLowerCase() == baseUri.host.toLowerCase();
+
+    final client = sameHost
+        ? _dio
+        : Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 12),
+              receiveTimeout: const Duration(seconds: 15),
+              headers: {'User-Agent': 'Rarounic/0.9.1'},
+            ),
+          );
+
+    try {
+      final resp = await client.get<List<int>>(
+        url,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {'Range': 'bytes=0-${maxBytes - 1}'},
+          validateStatus: (s) => s != null && (s == 200 || s == 206),
+        ),
+      );
+      final data = resp.data;
+      if (data != null && data.isNotEmpty) return Uint8List.fromList(data);
+    } catch (_) {
+      // Some servers (or files smaller than maxBytes) reject Range with 416/400 -> retry plain GET
+      try {
+        final resp = await client.get<List<int>>(
+          url,
+          options: Options(
+            responseType: ResponseType.bytes,
+            validateStatus: (s) => s != null && s == 200,
+          ),
+        );
+        final data = resp.data;
+        if (data != null && data.isNotEmpty) return Uint8List.fromList(data);
+      } catch (_) {}
+    } finally {
+      if (!sameHost) client.close();
+    }
+    return null;
   }
 
   Future<void> deletePhoto(String photoId) async {

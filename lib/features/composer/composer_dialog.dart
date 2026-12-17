@@ -12,9 +12,13 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/api/friendica_api_client.dart';
 import '../../core/l10n/app_l10n.dart';
+import '../../core/media/exif_utils.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/album_photo_picker.dart';
+import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/file_drop_zone.dart';
 import '../../shared/mention_autocomplete.dart';
 import '../../shared/responsive_dialog.dart';
@@ -114,6 +118,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   bool _previewCwExpanded = true;
   String? _legacyOAuthAppName;
   bool _reauthorizingApp = false;
+  late String _initialBody;
+  late String _initialTitle;
+  bool _allowPop = false;
+  bool _confirmingClose = false;
 
   // Memoized auth header map for private inline image previews
   String? _cachedAuthHeader;
@@ -137,6 +145,8 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     _bodyCtrl = TextEditingController(
       text: widget.editStatus?.plainText ?? widget.draft?.body ?? widget.initialText,
     );
+    _initialTitle = _titleCtrl.text;
+    _initialBody = _bodyCtrl.text;
     _bodyFocusNode = FocusNode(onKeyEvent: _handleBodyKeyEvent);
     if (widget.editStatus != null) {
       _visibility = widget.editStatus!.visibility;
@@ -343,7 +353,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     int insertedCount = 0;
     try {
       for (final item in filesToUpload) {
-        final media = await client.uploadMedia(item.file);
+        final media = await _uploadMediaWithExifPolicy(client, item.file);
         if (media.url.isNotEmpty) {
           final needsLeadingSpace =
               _bodyCtrl.text.isNotEmpty && !_bodyCtrl.text.endsWith('\n') && !_bodyCtrl.text.endsWith(' ');
@@ -425,7 +435,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       for (final file in files) {
         final ext = p.extension(file.path).toLowerCase();
         final isImage = FileDropZone.imageExtensions.contains(ext);
-        final media = await client.uploadMedia(file);
+        final media = await _uploadMediaWithExifPolicy(client, file);
         if (isImage && media.url.isNotEmpty) {
           final needsLeadingSpace = _bodyCtrl.text.isNotEmpty &&
               !_bodyCtrl.text.endsWith('\n') &&
@@ -516,6 +526,49 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     if (mounted) setState(() {});
   }
 
+  Future<MediaAttachment> _uploadMediaWithExifPolicy(
+    FriendicaApiClient client,
+    File file, {
+    String description = '',
+  }) async {
+    final mode = ref.read(exifStripModeProvider);
+    final prepared = await ExifUtils.prepareFileForUpload(file, mode: mode);
+    try {
+      return await client.uploadMedia(prepared.file, description: description);
+    } finally {
+      if (prepared.isTemp) {
+        await ExifUtils.cleanupTempFile(prepared.file);
+      }
+    }
+  }
+
+  void _cycleExifStripMode() {
+    final current = ref.read(exifStripModeProvider);
+    final next = switch (current) {
+      ExifStripMode.gpsOnly => ExifStripMode.all,
+      ExifStripMode.all => ExifStripMode.none,
+      ExifStripMode.none => ExifStripMode.gpsOnly,
+    };
+    ref.read(exifStripModeProvider.notifier).setMode(next);
+    final label = switch (next) {
+      ExifStripMode.gpsOnly => context.tr(
+          'Foto-Upload: GPS-Daten entfernen (Kameradaten behalten)',
+          'Photo upload: Strip GPS (keep camera EXIF)',
+        ),
+      ExifStripMode.all => context.tr(
+          'Foto-Upload: Alle EXIF-Metadaten verlustfrei entfernen',
+          'Photo upload: Losslessly strip all EXIF metadata',
+        ),
+      ExifStripMode.none => context.tr(
+          'Foto-Upload: Original-EXIF unverändert behalten',
+          'Photo upload: Keep original EXIF metadata',
+        ),
+    };
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(label)));
+  }
+
   Future<void> _pickAndUploadMedia() async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
@@ -528,8 +581,17 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     try {
       for (final f in picked) {
         if (f.path == null) continue;
-        final alt = await _askAltText(f.name);
-        final media = await client.uploadMedia(File(f.path!), description: alt ?? '');
+        final file = File(f.path!);
+        final localExif = await ExifUtils.parseFromFile(file);
+        final alt = await _askAltText(
+          f.name,
+          cameraCaption: localExif?.formatCameraCaption(),
+        );
+        final media = await _uploadMediaWithExifPolicy(
+          client,
+          file,
+          description: alt ?? '',
+        );
         if (mounted) setState(() => _uploadedMedia.add(media));
       }
     } catch (e) {
@@ -543,8 +605,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     }
   }
 
-  Future<String?> _askAltText(String filename) async {
+  Future<String?> _askAltText(String filename, {String? cameraCaption}) async {
     final ctrl = TextEditingController();
+    final camText = cameraCaption?.trim() ?? '';
     try {
       return await showDialog<String>(
         context: context,
@@ -552,6 +615,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           builder: (ctx, setLocal) {
             final isDesktop = isDesktopDialogViewport(ctx);
             final cs = Theme.of(ctx).colorScheme;
+            final camAlreadyAdded = camText.isNotEmpty && ctrl.text.contains(camText);
             return AlertDialog(
               insetPadding: responsiveDialogInsetPadding(ctx),
               title: Row(
@@ -602,6 +666,33 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                           .bodySmall
                           ?.copyWith(color: cs.onSurfaceVariant),
                     ),
+                    if (camText.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ActionChip(
+                        avatar: Icon(
+                          camAlreadyAdded ? Icons.check_rounded : Icons.camera_outlined,
+                          size: 16,
+                          color: cs.primary,
+                        ),
+                        label: Text(
+                          camAlreadyAdded
+                              ? ctx.tr('Kameradaten eingefügt', 'Camera info added')
+                              : ctx.tr(
+                                  'Kameradaten anhängen: $camText',
+                                  'Append camera info: $camText',
+                                ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onPressed: camAlreadyAdded
+                            ? null
+                            : () {
+                                final cur = ctrl.text.trimRight();
+                                ctrl.text = cur.isEmpty ? camText : '$cur\n\n$camText';
+                                ctrl.selection = TextSelection.collapsed(offset: ctrl.text.length);
+                                setLocal(() {});
+                              },
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -647,7 +738,66 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.tr('Entwurf lokal gespeichert.', 'Draft saved locally.'))),
       );
+      _allowPop = true;
       Navigator.of(context).pop();
+    }
+  }
+
+  bool get _hasUnsavedChanges {
+    final bodyChanged = _bodyCtrl.text.trim() != _initialBody.trim() && _bodyCtrl.text.trim().isNotEmpty;
+    final titleChanged = _titleCtrl.text.trim() != _initialTitle.trim() && _titleCtrl.text.trim().isNotEmpty;
+    return bodyChanged || titleChanged || _uploadedMedia.isNotEmpty;
+  }
+
+  Future<void> _requestClose() async {
+    if (_posting) return;
+    if (!_hasUnsavedChanges) {
+      _allowPop = true;
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    if (_confirmingClose) return;
+    _confirmingClose = true;
+    try {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
+          title: Text(ctx.tr('Ungespeicherter Beitrag', 'Unsaved post')),
+          content: Text(
+            ctx.tr(
+              'Du hast bereits Text oder Medien eingegeben. Möchtest du deinen Beitrag als Entwurf sichern oder verwerfen?',
+              'You have entered text or attached media. Would you like to save your post as a draft or discard it?',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'stay'),
+              child: Text(ctx.tr('Weiter schreiben', 'Keep editing')),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, 'discard'),
+              child: Text(ctx.tr('Verwerfen', 'Discard')),
+            ),
+            if (widget.editStatus == null)
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'draft'),
+                icon: const Icon(Icons.save_outlined, size: 17),
+                label: Text(ctx.tr('Als Entwurf sichern', 'Save draft')),
+              ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (choice == 'draft') {
+        await _saveDraft();
+      } else if (choice == 'discard') {
+        _allowPop = true;
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _confirmingClose = false;
     }
   }
 
@@ -722,7 +872,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     try {
       final src = await client.getStatusSource(edit.id);
       if (mounted && src.text.isNotEmpty) {
-        setState(() => _bodyCtrl.text = src.text);
+        setState(() {
+          _bodyCtrl.text = src.text;
+          _initialBody = src.text;
+        });
       }
     } catch (_) {}
   }
@@ -788,6 +941,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
             ),
           );
         }
+        _allowPop = true;
         Navigator.of(context).pop(result);
       }
     } catch (e) {
@@ -813,15 +967,20 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     final presets = ref.watch(privacyPresetsProvider);
     final maxChars = ref.watch(accountsProvider).activeAccount?.maxCharacters ?? 200000;
 
-    return FileDropZone(
-      enabled: !_uploading && !_posting,
-      allowedExtensions: FileDropZone.mediaExtensions,
-      overlayText: context.tr(
-        'Bilder oder Medien hier ablegen zum Hochladen',
-        'Drop images or media here to upload',
-      ),
-      onFilesDropped: _handleDroppedFiles,
-      child: Column(
+    return PopScope(
+      canPop: _allowPop || !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _requestClose();
+      },
+      child: FileDropZone(
+        enabled: !_uploading && !_posting,
+        allowedExtensions: FileDropZone.mediaExtensions,
+        overlayText: context.tr(
+          'Bilder oder Medien hier ablegen zum Hochladen',
+          'Drop images or media here to upload',
+        ),
+        onFilesDropped: _handleDroppedFiles,
+        child: Column(
         children: [
         // Header
         Padding(
@@ -896,7 +1055,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 ),
               ),
               IconButton(
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: _requestClose,
                 icon: const Icon(Icons.close),
               ),
             ],
@@ -1037,6 +1196,26 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       tip: context.tr('Bild/Video/Audio anhängen', 'Attach image/video/audio'),
                       onTap: _uploading ? () {} : _pickAndUploadMedia,
                     ),
+                    if (caps.supportsPhotoAlbums)
+                      _FmtBtn(
+                        icon: Icons.photo_library_outlined,
+                        tip: context.tr(
+                          'Foto(s) aus Friendica-Alben einfügen',
+                          'Insert photo(s) from Friendica albums',
+                        ),
+                        onTap: _uploading
+                            ? () {}
+                            : () async {
+                                final photos = await showAlbumPhotoPicker(context);
+                                if (photos == null || photos.isEmpty || !mounted) return;
+                                final needsNewline = _bodyCtrl.text.isNotEmpty &&
+                                    !_bodyCtrl.text.endsWith('\n') &&
+                                    !_bodyCtrl.text.endsWith(' ');
+                                final snippet = photos.map((p) => p.bbcode).join('\n');
+                                _insertTextAtCursor('${needsNewline ? '\n' : ''}$snippet\n');
+                                setState(() {});
+                              },
+                      ),
                     _FmtBtn(
                       icon: Icons.content_paste_go_rounded,
                       tip: isMobilePlatform
@@ -1049,6 +1228,47 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                               'Paste image from clipboard (Ctrl+V)',
                             ),
                       onTap: _uploading ? () {} : () => _pasteImageFromClipboard(),
+                    ),
+                    Builder(
+                      builder: (ctx) {
+                        final stripMode = ref.watch(exifStripModeProvider);
+                        final icon = switch (stripMode) {
+                          ExifStripMode.gpsOnly => Icons.location_off_outlined,
+                          ExifStripMode.all => Icons.shield_outlined,
+                          ExifStripMode.none => Icons.camera_outlined,
+                        };
+                        final tip = switch (stripMode) {
+                          ExifStripMode.gpsOnly => ctx.tr(
+                              'EXIF-Schutz: GPS entfernen (Klick zum Wechseln)',
+                              'EXIF privacy: Strip GPS (click to cycle)',
+                            ),
+                          ExifStripMode.all => ctx.tr(
+                              'EXIF-Schutz: Alle Metadaten entfernen (Klick zum Wechseln)',
+                              'EXIF privacy: Strip all metadata (click to cycle)',
+                            ),
+                          ExifStripMode.none => ctx.tr(
+                              'EXIF-Schutz: Aus — Original behalten (Klick zum Wechseln)',
+                              'EXIF privacy: Off — keep original (click to cycle)',
+                            ),
+                        };
+                        return _FmtBtn(
+                          icon: icon,
+                          tip: tip,
+                          active: stripMode != ExifStripMode.none,
+                          onTap: _cycleExifStripMode,
+                        );
+                      },
+                    ),
+                    _FmtBtn(
+                      icon: Icons.emoji_emotions_outlined,
+                      tip: context.tr('Emoji einfügen', 'Insert emoji'),
+                      onTap: () async {
+                        final picked = await showEmojiPicker(context);
+                        if (picked != null && mounted) {
+                          insertEmojiAtCursor(_bodyCtrl, picked);
+                          setState(() {});
+                        }
+                      },
                     ),
                     _FmtBtn(
                       icon: Icons.warning_amber_rounded,
@@ -1435,6 +1655,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           ),
         ),
       ],
+    ),
     ),
     );
   }
