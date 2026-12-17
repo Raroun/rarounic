@@ -16,6 +16,8 @@ import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/album_photo_picker.dart';
+import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/file_drop_zone.dart';
 import '../../shared/responsive_dialog.dart';
 import '../composer/bbcode_preview.dart';
@@ -73,6 +75,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   _DmGroupMode _groupMode = _DmGroupMode.conversation;
   String? _selectedGroupKey;
+  String? _activeDraftKey;
+  bool _suppressDraftListener = false;
+  late final ConversationDraftsNotifier _draftsNotifier;
   final _searchCtrl = TextEditingController();
   final _replyCtrl = TextEditingController();
   late final FocusNode _replyFocusNode;
@@ -86,6 +91,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   @override
   void initState() {
     super.initState();
+    _draftsNotifier = ref.read(conversationDraftsProvider.notifier);
+    _replyCtrl.addListener(_onReplyTextChanged);
     _replyFocusNode = FocusNode(onKeyEvent: _handleReplyKeyEvent);
     final cached = ref.read(cachedDirectMessagesProvider);
     if (cached.isNotEmpty) {
@@ -97,11 +104,54 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   @override
   void dispose() {
+    _saveCurrentDraft(immediate: true);
+    _draftsNotifier.flush();
+    _replyCtrl.removeListener(_onReplyTextChanged);
     _searchCtrl.dispose();
     _replyCtrl.dispose();
     _replyFocusNode.dispose();
     _chatScrollCtrl.dispose();
     super.dispose();
+  }
+
+  String? _dmDraftKeyFor(String? groupKey) {
+    if (groupKey == null || groupKey.isEmpty) return null;
+    final accountId = ref.read(accountsProvider).activeAccount?.id ?? '';
+    if (accountId.isEmpty) return null;
+    return ConversationDraftsNotifier.dmKey(accountId, groupKey);
+  }
+
+  void _onReplyTextChanged() {
+    if (_suppressDraftListener) return;
+    final key = _activeDraftKey;
+    if (key == null) return;
+    _draftsNotifier.setDraft(key, _replyCtrl.text);
+  }
+
+  void _saveCurrentDraft({bool immediate = false}) {
+    final key = _activeDraftKey;
+    if (key == null) return;
+    _draftsNotifier.setDraft(key, _replyCtrl.text, immediate: immediate);
+  }
+
+  void _setReplyTextSilently(String text) {
+    _suppressDraftListener = true;
+    try {
+      _replyCtrl.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    } finally {
+      _suppressDraftListener = false;
+    }
+  }
+
+  void _applyDraftKey(String? nextKey) {
+    if (nextKey == _activeDraftKey) return;
+    _saveCurrentDraft(immediate: true);
+    _activeDraftKey = nextKey;
+    final saved = nextKey != null ? ref.read(conversationDraftsProvider)[nextKey] ?? '' : '';
+    _setReplyTextSilently(saved);
   }
 
   Map<String, String>? _authHeaders() {
@@ -270,6 +320,27 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       setBusy(false);
     }
     return true;
+  }
+
+  Future<void> _pickAndInsertAlbumPhotosInto(TextEditingController ctrl) async {
+    final photos = await showAlbumPhotoPicker(context, showDmVisibilityHint: true);
+    if (photos == null || photos.isEmpty || !mounted) return;
+    final needsNewline =
+        ctrl.text.isNotEmpty && !ctrl.text.endsWith('\n') && !ctrl.text.endsWith(' ');
+    final bbcode = photos.map((p) => p.bbcode).join('\n');
+    _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}$bbcode\n');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          photos.length == 1
+              ? context.tr('Foto aus Album eingefügt.', 'Photo inserted from album.')
+              : context.tr(
+                  '${photos.length} Fotos aus Alben eingefügt.',
+                  '${photos.length} photos inserted from albums.',
+                ),
+        ),
+      ),
+    );
   }
 
   Future<void> _pickAndInsertImageInto(
@@ -532,6 +603,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   }
 
   Future<void> _selectGroup(_DmGroup group) async {
+    _applyDraftKey(_dmDraftKeyFor(group.key));
     setState(() {
       _selectedGroupKey = group.key;
       _expandedConversationMessages = null;
@@ -713,6 +785,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         }
       }
       if (mounted) {
+        final delKey = _dmDraftKeyFor(group.key);
+        if (delKey != null) {
+          _draftsNotifier.clearDraft(delKey);
+        }
+        if (_activeDraftKey == delKey) {
+          _activeDraftKey = null;
+          _setReplyTextSilently('');
+        }
         setState(() {
           _messages.removeWhere((m) => deletedIds.contains(m.id));
           _expandedConversationMessages = null;
@@ -752,7 +832,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         title: group.latest.title,
         replyToId: msgs.last.id,
       );
-      _replyCtrl.clear();
+      final sentKey = _dmDraftKeyFor(group.key);
+      _setReplyTextSilently('');
+      if (sentKey != null) {
+        _draftsNotifier.clearDraft(sentKey);
+      }
       await _load();
       await _selectGroup(group);
     } catch (e) {
@@ -1031,6 +1115,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                             TextButton.icon(
                               onPressed: dialogUploading
                                   ? null
+                                  : () => _pickAndInsertAlbumPhotosInto(bodyCtrl),
+                              icon: const Icon(Icons.photo_library_outlined, size: 17),
+                              label: Text(ctx.tr('Aus Fotoalben', 'From albums')),
+                            ),
+                            TextButton.icon(
+                              onPressed: dialogUploading
+                                  ? null
                                   : () => _pasteImagesFromClipboardInto(
                                         bodyCtrl,
                                         showEmptyMessage: true,
@@ -1089,7 +1180,18 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final myUser = ref.watch(accountsProvider).activeAccount?.username ?? '';
+    final activeAccount = ref.watch(accountsProvider).activeAccount;
+    final myUser = activeAccount?.username ?? '';
+    final accountId = activeAccount?.id ?? '';
+    final drafts = ref.watch(conversationDraftsProvider);
+    ref.listen<Map<String, String>>(conversationDraftsProvider, (prev, next) {
+      final key = _activeDraftKey;
+      if (key == null || _replyCtrl.text.isNotEmpty) return;
+      final loaded = next[key];
+      if (loaded != null && loaded.isNotEmpty && (prev?[key] ?? '').isEmpty) {
+        _setReplyTextSilently(loaded);
+      }
+    });
     final groups = _buildGroups(myUser);
     final activeGroup = groups.isEmpty
         ? null
@@ -1097,6 +1199,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             (g) => g.key == _selectedGroupKey,
             orElse: () => groups.first,
           );
+    final desiredDraftKey = (activeGroup != null && accountId.isNotEmpty)
+        ? ConversationDraftsNotifier.dmKey(accountId, activeGroup.key)
+        : null;
+    if (desiredDraftKey != _activeDraftKey) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyDraftKey(desiredDraftKey);
+      });
+    }
     final activeMsgs = (_selectedGroupKey == activeGroup?.key &&
             _expandedConversationMessages != null)
         ? _expandedConversationMessages!
@@ -1180,11 +1290,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         ),
                       ],
                       selected: {_groupMode},
-                      onSelectionChanged: (s) => setState(() {
-                        _groupMode = s.first;
-                        _selectedGroupKey = null;
-                        _expandedConversationMessages = null;
-                      }),
+                      onSelectionChanged: (s) {
+                        _saveCurrentDraft(immediate: true);
+                        setState(() {
+                          _groupMode = s.first;
+                          _selectedGroupKey = null;
+                          _expandedConversationMessages = null;
+                        });
+                      },
                     ),
                     SizedBox(
                       width: 240,
@@ -1242,11 +1355,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                               ),
                             ],
                             selected: {_groupMode},
-                            onSelectionChanged: (s) => setState(() {
-                              _groupMode = s.first;
-                              _selectedGroupKey = null;
-                              _expandedConversationMessages = null;
-                            }),
+                            onSelectionChanged: (s) {
+                              _saveCurrentDraft(immediate: true);
+                              setState(() {
+                                _groupMode = s.first;
+                                _selectedGroupKey = null;
+                                _expandedConversationMessages = null;
+                              });
+                            },
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1315,7 +1431,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           children: [
                             SizedBox(
                               width: 340,
-                              child: _buildGroupList(groups, activeGroup?.key),
+                              child: _buildGroupList(
+                                groups,
+                                activeGroup?.key,
+                                accountId: accountId,
+                                drafts: drafts,
+                              ),
                             ),
                             const VerticalDivider(width: 1),
                             Expanded(
@@ -1325,7 +1446,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                             ),
                           ],
                         )
-                      : _buildGroupList(groups, activeGroup?.key, openPageOnTap: true),
+                      : _buildGroupList(
+                          groups,
+                          activeGroup?.key,
+                          accountId: accountId,
+                          drafts: drafts,
+                          openPageOnTap: true,
+                        ),
         ),
       ],
     );
@@ -1334,9 +1461,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   Widget _buildGroupList(
     List<_DmGroup> groups,
     String? activeKey, {
+    required String accountId,
+    required Map<String, String> drafts,
     bool openPageOnTap = false,
   }) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final draftAccent = isDark ? const Color(0xFFF59E0B) : const Color(0xFFB45309);
     final showLoadMore = _hasMore && _searchCtrl.text.trim().isEmpty;
     return ListView.separated(
       padding: const EdgeInsets.all(10),
@@ -1473,14 +1604,51 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                g.latest.previewPlainText,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: cs.onSurfaceVariant),
+                              child: Builder(
+                                builder: (context) {
+                                  final rawDraft = accountId.isNotEmpty
+                                      ? (drafts[ConversationDraftsNotifier.dmKey(
+                                            accountId,
+                                            g.key,
+                                          )] ??
+                                          '')
+                                      : '';
+                                  if (rawDraft.trim().isNotEmpty) {
+                                    final preview = ConversationDraftsNotifier.previewText(
+                                      rawDraft,
+                                      isDe: context.isDe,
+                                    );
+                                    return Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: context.tr('Entwurf: ', 'Draft: '),
+                                            style: TextStyle(
+                                              color: draftAccent,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          TextSpan(text: preview),
+                                        ],
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: cs.onSurfaceVariant),
+                                    );
+                                  }
+                                  return Text(
+                                    g.latest.previewPlainText,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(color: cs.onSurfaceVariant),
+                                  );
+                                },
                               ),
                             ),
                             if (g.unreadCount > 0) ...[
@@ -1727,11 +1895,18 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton(
-                    tooltip: context.tr('Bild anhängen', 'Attach image'),
+                    tooltip: context.tr('Bild hochladen', 'Upload image'),
                     visualDensity: VisualDensity.compact,
                     onPressed:
                         _uploadingImage ? null : () => _pickAndInsertImageInto(_replyCtrl),
                     icon: const Icon(Icons.image_outlined, size: 21),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Aus Fotoalben auswählen', 'Pick from photo albums'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed:
+                        _uploadingImage ? null : () => _pickAndInsertAlbumPhotosInto(_replyCtrl),
+                    icon: const Icon(Icons.photo_library_outlined, size: 20),
                   ),
                   IconButton(
                     tooltip: isMobilePlatform
@@ -1748,6 +1923,17 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         ? null
                         : () => _pasteImagesFromClipboardInto(_replyCtrl, showEmptyMessage: true),
                     icon: const Icon(Icons.content_paste_go_rounded, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final picked = await showEmojiPicker(context);
+                      if (picked != null && mounted) {
+                        insertEmojiAtCursor(_replyCtrl, picked);
+                      }
+                    },
+                    icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
                   ),
                   const SizedBox(width: 4),
                   Expanded(

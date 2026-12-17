@@ -7,6 +7,8 @@ import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/album_photo_picker.dart';
+import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/mention_autocomplete.dart';
 import '../composer/composer_dialog.dart';
 import '../profile/account_profile_dialog.dart';
@@ -51,13 +53,59 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   FriendicaStatus? _replyTarget;
   final _quickReplyController = TextEditingController();
   final Set<String> _collapsedBranches = {};
+  late final ConversationDraftsNotifier _draftsNotifier;
+  String? _activeDraftKey;
+  bool _suppressDraftListener = false;
 
   @override
   void initState() {
     super.initState();
+    _draftsNotifier = ref.read(conversationDraftsProvider.notifier);
+    _quickReplyController.addListener(_onQuickReplyChanged);
     _focal = widget.rootStatus.displayStatus;
     _replyTarget = _focal;
+    _applyDraftKey(_threadDraftKeyFor(_focal.id));
     _loadThread();
+  }
+
+  String? _threadDraftKeyFor(String statusId) {
+    if (statusId.isEmpty) return null;
+    final accountId = ref.read(accountsProvider).activeAccount?.id ?? '';
+    if (accountId.isEmpty) return null;
+    return ConversationDraftsNotifier.threadKey(accountId, statusId);
+  }
+
+  void _onQuickReplyChanged() {
+    if (_suppressDraftListener) return;
+    final key = _activeDraftKey;
+    if (key == null) return;
+    _draftsNotifier.setDraft(key, _quickReplyController.text);
+  }
+
+  void _saveCurrentDraft({bool immediate = false}) {
+    final key = _activeDraftKey;
+    if (key == null) return;
+    _draftsNotifier.setDraft(key, _quickReplyController.text, immediate: immediate);
+  }
+
+  void _setQuickReplySilently(String text) {
+    _suppressDraftListener = true;
+    try {
+      _quickReplyController.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    } finally {
+      _suppressDraftListener = false;
+    }
+  }
+
+  void _applyDraftKey(String? nextKey) {
+    if (nextKey == _activeDraftKey) return;
+    _saveCurrentDraft(immediate: true);
+    _activeDraftKey = nextKey;
+    final saved = nextKey != null ? ref.read(conversationDraftsProvider)[nextKey] ?? '' : '';
+    _setQuickReplySilently(saved);
   }
 
   @override
@@ -67,12 +115,16 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
       _focal = widget.rootStatus.displayStatus;
       _replyTarget = _focal;
       _collapsedBranches.clear();
+      _applyDraftKey(_threadDraftKeyFor(_focal.id));
       _loadThread();
     }
   }
 
   @override
   void dispose() {
+    _saveCurrentDraft(immediate: true);
+    _draftsNotifier.flush();
+    _quickReplyController.removeListener(_onQuickReplyChanged);
     _quickReplyController.dispose();
     super.dispose();
   }
@@ -87,11 +139,48 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     });
 
     try {
-      final freshStatus = await client.getStatus(_focal.id);
-      final ctx = await client.getStatusContext(_focal.id, showAll: _showAll);
+      final focalUrl = _focal.url ?? '';
+      FriendicaStatus freshStatus;
+      if (_focal.id.startsWith('native:') && focalUrl.isNotEmpty) {
+        final resolved = await client.resolveStatusByUrl(focalUrl);
+        if (resolved == null) {
+          throw Exception('Beitrag konnte nicht geladen werden.');
+        }
+        freshStatus = resolved;
+      } else {
+        try {
+          freshStatus = await client.getStatus(_focal.id);
+        } catch (e) {
+          if (focalUrl.isNotEmpty) {
+            final resolved = await client.resolveStatusByUrl(focalUrl);
+            if (resolved != null) {
+              freshStatus = resolved;
+            } else {
+              rethrow;
+            }
+          } else {
+            rethrow;
+          }
+        }
+      }
+      final ctx = await client.getStatusContext(freshStatus.id, showAll: _showAll);
       if (mounted) {
+        final resolvedKey = _threadDraftKeyFor(freshStatus.id);
+        if (resolvedKey != null && resolvedKey != _activeDraftKey) {
+          final currentTyped = _quickReplyController.text;
+          final oldKey = _activeDraftKey;
+          _activeDraftKey = resolvedKey;
+          if (currentTyped.trim().isNotEmpty) {
+            if (oldKey != null) _draftsNotifier.clearDraft(oldKey);
+            _draftsNotifier.setDraft(resolvedKey, currentTyped, immediate: true);
+          } else {
+            final saved = ref.read(conversationDraftsProvider)[resolvedKey] ?? '';
+            if (saved.isNotEmpty) _setQuickReplySilently(saved);
+          }
+        }
         setState(() {
           _focal = freshStatus;
+          _replyTarget = freshStatus;
           _context = ctx;
         });
         // Sync updated counts (e.g. likes / comments after replying) back to Timeline & Deck columns.
@@ -117,7 +206,11 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         visibility: target.visibility,
         inReplyToId: target.id,
       );
-      _quickReplyController.clear();
+      final sentKey = _activeDraftKey;
+      _setQuickReplySilently('');
+      if (sentKey != null) {
+        _draftsNotifier.clearDraft(sentKey);
+      }
       await _loadThread();
     } catch (e) {
       if (mounted) {
@@ -192,6 +285,14 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<Map<String, String>>(conversationDraftsProvider, (prev, next) {
+      final key = _activeDraftKey;
+      if (key == null || _quickReplyController.text.isNotEmpty) return;
+      final loaded = next[key];
+      if (loaded != null && loaded.isNotEmpty && (prev?[key] ?? '').isEmpty) {
+        _setQuickReplySilently(loaded);
+      }
+    });
     ref.listen<StatusSyncEvent?>(statusSyncProvider, (_, event) {
       if (event == null || !mounted) return;
       if (event.updatedStatus != null) {
@@ -405,6 +506,35 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
               ),
               Row(
                 children: [
+                  IconButton(
+                    tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final picked = await showEmojiPicker(context);
+                      if (picked != null && mounted) {
+                        insertEmojiAtCursor(_quickReplyController, picked);
+                      }
+                    },
+                    icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                  ),
+                  if (ref.watch(serverCapabilitiesProvider).supportsPhotoAlbums)
+                    IconButton(
+                      tooltip: context.tr('Foto aus Alben einfügen', 'Insert photo from albums'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        final photos = await showAlbumPhotoPicker(context);
+                        if (photos == null || photos.isEmpty || !mounted) return;
+                        final cur = _quickReplyController.text;
+                        final needsNl =
+                            cur.isNotEmpty && !cur.endsWith('\n') && !cur.endsWith(' ');
+                        final snippet = photos.map((p) => p.bbcode).join('\n');
+                        insertEmojiAtCursor(
+                          _quickReplyController,
+                          '${needsNl ? '\n' : ''}$snippet\n',
+                        );
+                      },
+                      icon: const Icon(Icons.photo_library_outlined, size: 20),
+                    ),
                   Expanded(
                     child: TextField(
                       controller: _quickReplyController,

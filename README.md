@@ -32,8 +32,9 @@ Auf dem Rechner nutzt Rarounic den Platz, den ein großer Bildschirm bietet:
 - **Multi-Deck (Mehrspalten-Ansicht):** Zeige mehrere Streams gleichzeitig nebeneinander an — zum Beispiel *Netzwerk*, *Lokale Community*, einzelne *Kreise*, *Foren* oder *#Hashtags*. Jeder Stream lässt sich mit einem Klick als Spalte anheften.
 - **Thread direkt neben der Timeline:** Öffne Unterhaltungen in einer eigenen Spalte rechts, ohne deine Timeline zu verlassen.
 - **Schreiben mit Split-Vorschau:** Im Beitrags- und Profil-Editor tippst du links BBCode oder Markdown und siehst rechts live die fertige Darstellung.
-- **Bilder direkt einfügen:** Füge Screenshots oder Bilder einfach per `Strg+V` (bzw. `Cmd+V`) aus der Zwischenablage oder per Drag & Drop in Beiträge, Kommentare, private Nachrichten, dein Profil oder direkt in ein Fotoalbum ein.
-- **Tastaturkürzel für den Alltag:** Schnellstart & Suche (`Strg+K`), neuer Beitrag (`Strg+N`), XMPP-Chat ein-/ausblenden (`Strg+M`), Deck-Modus (`Strg+D`) und Einstellungen (`Strg+,`).
+- **Bilder direkt einfügen:** Füge Screenshots oder Bilder einfach per `Strg+V` (bzw. `Cmd+V`) aus der Zwischenablage oder per Drag & Drop in Beiträge, Kommentare, private Nachrichten, den XMPP-Chat (XEP-0363), dein Profil oder direkt in ein Fotoalbum ein.
+- **Tastaturkürzel & Timeline-Navigation:** Schnellstart & Suche (`Strg+K`), neuer Beitrag (`Strg+N`), XMPP-Chat ein-/ausblenden (`Strg+M`), Deck-Modus (`Strg+D`), Einstellungen (`Strg+,`) sowie schnelle Timeline-Navigation per Tastatur (`J`/`K` navigieren, `Enter`/`O` Thread öffnen, `L` gefällt mir, `R` antworten, `B` Lesezeichen).
+- **Vollbild-Lightbox mit Diashow:** Blättere durch Bilder aus Beiträgen, Alben, Profilen und XMPP-Chats per `←`/`→`, starte eine Diashow mit der `Leertaste` und springe über den Filmstreifen direkt zu jedem Foto.
 - **Angedockter XMPP-Chat:** Blende deinen Chat direkt neben den Streams ein und aus.
 - **Großzügige Eingabemasken:** Dialoge für Events, private Nachrichten, Alt-Texte (mit Zoom-Vorschau neben dem Textfeld) und Kreise nutzen die Fensterbreite sinnvoll aus.
 - **Portable Windows-Version:** Eine einzelne `.exe` ohne Installation für den USB-Stick. Alle Daten bleiben im Ordner `RarounicData` daneben und lassen sich mit einem Master-Kennwort schützen, falls der Stick einmal verloren geht.
@@ -45,7 +46,8 @@ Auf dem Rechner nutzt Rarounic den Platz, den ein großer Bildschirm bietet:
 Auf dem Smartphone ist die Oberfläche bewusst schlank, aufgeräumt und gut mit einer Hand bedienbar:
 
 - **Vollbild-Editoren:** Neue Beiträge und das eigene Profil öffnen als übersichtliche Vollbild-Ansicht, die auch bei geöffneter Bildschirmtastatur genügend Platz zum Schreiben lässt.
-- **Bequeme Mehrfachauswahl ohne Platzverlust:** In der Kreis- und Fotoverwaltung markierst du mehrere Einträge einfach durch Antippen (bei Fotos per langem Druck oder über das Auswahl-Symbol). Die Aktionen erscheinen in einer schmalen Leiste am unteren Rand, sodass die Liste darüber frei scrollbar bleibt.
+- **Vollbild-Lightbox mit Gesten:** Wische flüssig durch Bildergalerien, zoome per Pinch oder Doppeltipp und blende Bedienelemente mit einem Tipp aus.
+- **Bequeme Mehrfachauswahl ohne Platzverlust:** In der Kreis- und Fotoverwaltung markierst du mehrere Einträge einfach durch Antippen (bei Fotos per langem Druck oder über die Mehrfachauswahl). Die Aktionen erscheinen in einer schmalen Leiste am unteren Rand, sodass die Liste darüber frei scrollbar bleibt.
 - **Menü nach Wunsch sortieren:** Die Reihenfolge von Menügruppen und Einträgen lässt sich direkt im Seitenmenü über Pfeile (`↑`/`↓`) oder Ziehen anpassen.
 - **Kompakte Ansichten:** Einzeilige Tabs, gestapelte Kontaktanfragen und ein ausklappbarer XMPP-Chat sorgen dafür, dass auf kleinen Displays nichts gequetscht wirkt.
 
@@ -55,15 +57,21 @@ Auf dem Smartphone ist die Oberfläche bewusst schlank, aufgeräumt und gut mit 
 
 Einige Dinge machen den Alltag mit Friendica überall spürbar ruhiger:
 
-- **Kein Springen beim Lesen:** Wenn sich eine Timeline im Hintergrund aktualisiert, bleibt deine aktuelle Leseposition stehen. Neue Beiträge melden sich oben als dezenter Hinweis (*„↑ N neue Beiträge“*), und du entscheidest selbst, wann du nach oben gehst.
+- **Kein Springen & gemerkte Leseposition:** Wenn sich eine Timeline im Hintergrund aktualisiert, bleibt deine Position stehen (*„↑ N neue Beiträge“*). Zusätzlich merkt sich Rarounic pro Stream, bis wohin du zuletzt gelesen hast — inklusive dezenter Trennlinie und Sprung-Button (*„↓ Zuletzt gelesen“*).
 - **Live-Aktualisierung über alle Ansichten:** Ein Like, Dislike, Lesezeichen oder Kommentar im Thread wird sofort auch in der Timeline (und am Desktop in allen offenen Deck-Spalten) sichtbar.
 - **Kreise in einem Rutsch pflegen:** Markiere mehrere Kontakte gleichzeitig, um sie einem Kreis hinzuzufügen, zu entfernen, zu kopieren oder in einen anderen Kreis zu verschieben. Ein eigener Filter zeigt dir alle gefolgten Kontakte, die noch in keinem Kreis sind.
-- **Foto-Verwaltung mit Überblick:** Lege Alben auch leer an, sieh auf einen Blick, in welchen Beiträgen ein Foto verwendet wird (oder welche Bilder ungenutzt sind), durchsuche Fotos nach Dateiname, Beschreibung und verknüpften Beitragstexten und bearbeite mehrere Fotos gemeinsam.
-- **Integrierter XMPP-Chat mit OMEMO:** Führe Einzel- und Gruppenchats (MUC) direkt in der App — inklusive Server-Verlauf (MAM) und Ende-zu-Ende-Verschlüsselung nach OMEMO (kompatibel mit Clients wie *Conversations*).
-- **Private Nachrichten verwalten:** Gruppiert nach Konversation oder Kontakt, mit Suche, Bild-Upload und der Möglichkeit, einzelne Nachrichten oder ganze Konversationen zu löschen.
-- **Sichtbarkeit immer im Blick:** Im Beitrags-Editor bleibt die Berechtigungsleiste fest am unteren Rand sichtbar. Häufig genutzte Kreis-Kombinationen lassen sich lokal als Vorlage speichern, angefangene Texte als Offline-Entwurf.
+- **Foto-Studio, Profil-Galerien & Album-Auswahl:**
+  - Sieh auf einen Blick, in welchen Beiträgen ein Foto verwendet wird (oder welche Bilder ungenutzt oder noch ohne Alt-Text sind), und bearbeite mehrere Fotos gemeinsam (inkl. Sammel-Post als Galerie und Sammel-Sichtbarkeit).
+  - Stöbere im eigenen **Medien-Tab** von Profilen durch alle Fotos eines Kontos und betrachte Bilder überall in der einheitlichen Vollbild-Lightbox.
+  - Füge vorhandene Fotos aus deinen Friendica-Alben direkt in **Beiträge**, **Thread-Antworten** und **Private Nachrichten** ein.
+  - **EXIF-Schutz vor dem Upload:** Entferne GPS-Daten (oder alle EXIF-Metadaten) verlustfrei direkt auf deinem Gerät und hänge auf Wunsch Kameradaten (Kamera, Objektiv, Blende, Belichtungszeit, ISO — ohne GPS) per Klick an die Bildbeschreibung an.
+- **Integrierter XMPP-Chat mit OMEMO & Datei-Upload:** Führe Einzel- und Gruppenchats (MUC) direkt in der App — inklusive Server-Verlauf (MAM) mit manuellem Sync, Bild- und Datei-Upload (XEP-0363) mit Inline-Vorschau, `↓ Neueste`-Button und Ende-zu-Ende-Verschlüsselung nach OMEMO (kompatibel mit Clients wie *Conversations*).
+- **Private Nachrichten & Entwürfe pro Konversation:** Gruppiert nach Konversation oder Kontakt, mit Suche, Bild-Upload, Foto-Auswahl aus deinen Alben und Löschen einzelner Nachrichten oder ganzer Konversationen. Angefangene Nachrichten werden automatisch **pro Konversation** lokal gespeichert (in Privaten Nachrichten, XMPP-Chats und Thread-Schnellantworten) — mit *„Entwurf:“*-Vorschau in der Liste.
+- **Emoji-Auswahl inkl. Server-Emojis:** Durchsuchbarer Emoji-Picker mit zuletzt genutzten Emojis und den eigenen Custom-Emojis deiner Instanz — direkt in Beiträgen, Threads, Privaten Nachrichten und im XMPP-Chat.
+- **Kalender & Events:** Monatsansicht mit Kalenderwochen (KW), automatischer Deduplizierung wiederkehrender Geburtstage, Vorschau *„Als Nächstes“* mit Countdown, durchsuchbarer Agenda und **`.ics`-Export**.
+- **Sichtbarkeit & Entwurf-Schutz immer im Blick:** Im Beitrags-Editor bleibt die Berechtigungsleiste fest am unteren Rand sichtbar, ungespeicherte Texte werden beim Schließen vor versehentlichem Verlust geschützt, und häufig genutzte Kreis-Kombinationen lassen sich lokal als Vorlage speichern.
 - **Offline-Cache, lokale Suche & eigene Filter:** Bereits geladene Beiträge bleiben lokal zwischengespeichert und lassen sich auch ohne Verbindung durchsuchen. Eigene Filterregeln (nach Stichwort, Regex, Autor oder Netzwerk) ergänzen deine Friendica-Einstellungen.
-- **Dein eigener Arbeitsbereich:** Dark Mode (und helles Design), wählbare Akzentfarben, Multi-Account-Wechsel sowie ein gemerkter Zustand — beim nächsten Start sind deine Menü-Reihenfolge, dein Design und dein letzter Bereich (am Desktop auch deine Deck-Spalten und der Chat-Zustand) wieder genau so da.
+- **Dein eigener Arbeitsbereich:** Dark Mode (und helles Design), wählbare Akzentfarben, **anpassbare Schriftgröße (85 % – 130 %)**, Multi-Account-Wechsel sowie ein gemerkter Zustand — beim nächsten Start sind deine Menü-Reihenfolge, dein Design und dein letzter Bereich (am Desktop auch deine Deck-Spalten und der Chat-Zustand) wieder genau so da.
 - **Deutsch & Englisch:** Die App erkennt beim Start automatisch die Sprache deines Betriebssystems (Deutsch oder Englisch) und lässt sich in den Einstellungen jederzeit direkt umschalten.
 
 ---
@@ -85,14 +93,14 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 ## Datenschutz & Sicherheit
 
 - **Nur deine Server:** Rarounic kommuniziert ausschließlich mit deiner Friendica-Instanz (und optional deinem XMPP-Server). Es gibt keine Telemetrie, keine Werbung und keine Drittanbieter-Dienste.
+- **EXIF- & GPS-Bereinigung auf deinem Gerät:** Standardmäßig entfernt Rarounic GPS-Standortdaten (oder auf Wunsch sämtliche EXIF-Metadaten) verlustfrei lokal, bevor ein Foto an deinen Server gesendet wird.
 - **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Windows-Portable-Modus über dein Master-Kennwort (AES-256-GCM) geschützt.
 
 ---
 
 ## Erste Schritte
 
-1. Lade die passende Datei unter [Releases](https://github.com/Raroun/rarounic/releases) herunter.
-   > **Android-Hinweis:** Unklar, welche APK du brauchst? Nimm einfach **`Rarounic-Android.apk`** (Universal-Paket, läuft auf jedem Android-Gerät) — oder **`Rarounic-Android-arm64-v8a.apk`** (kleinerer Download für fast alle modernen Smartphones und Tablets).
+1. Lade die passende Datei unter [Releases](https://github.com/Raroun/rarounic/releases) herunter (für Android einfach **`Rarounic-Android.apk`**).
 2. Starte Rarounic und gib die Adresse deiner Friendica-Instanz ein (z. B. `friendica.example.org`).
 3. Melde dich über **OAuth2** an — das funktioniert auch mit E-Mail-Login und Zwei-Faktor-Authentifizierung.
 4. Deine Streams, Kreise, Foren und Fotoalben werden automatisch geladen.
@@ -143,8 +151,9 @@ On your computer, Rarounic makes good use of the space a larger screen provides:
 - **Multi-Deck (Multi-Column View):** View several streams side by side at the same time — for example *Network*, *Local Community*, individual *Circles*, *Forums*, or *#Hashtags*. Any stream can be pinned as a column with a single click.
 - **Threads right next to your timeline:** Open conversations in a dedicated pane on the right without losing your place in the timeline.
 - **Writing with live split preview:** In the post and profile editors, write BBCode or Markdown on the left and see the rendered result live on the right.
-- **Quickly insert images:** Paste screenshots or images directly from your clipboard with `Ctrl+V` (or `Cmd+V`), or drag and drop files into posts, comments, direct messages, your profile, or straight into a photo album.
-- **Everyday keyboard shortcuts:** Quick launch & search (`Ctrl+K`), new post (`Ctrl+N`), toggle XMPP chat (`Ctrl+M`), Deck mode (`Ctrl+D`), and settings (`Ctrl+,`).
+- **Quickly insert images:** Paste screenshots or images directly from your clipboard with `Ctrl+V` (or `Cmd+V`), or drag and drop files into posts, comments, direct messages, XMPP chat (XEP-0363), your profile, or straight into a photo album.
+- **Keyboard shortcuts & timeline navigation:** Quick launch & search (`Ctrl+K`), new post (`Ctrl+N`), toggle XMPP chat (`Ctrl+M`), Deck mode (`Ctrl+D`), settings (`Ctrl+,`), plus fast keyboard navigation in timelines (`J`/`K` move between posts, `Enter`/`O` open thread, `L` like, `R` reply, `B` bookmark).
+- **Fullscreen lightbox & slideshow:** Flip through photos from posts, albums, profiles, and XMPP chats with `←`/`→`, start a slideshow with `Space`, and jump directly to any photo via the bottom filmstrip.
 - **Docked XMPP chat:** Show or hide your chat panel right beside your streams.
 - **Spacious input dialogs:** Dialogs for events, direct messages, alt text (with a zoom preview next to the text field), and circles make full use of the window width.
 - **Portable Windows edition:** A single `.exe` requiring no installation, ideal for a USB drive. All data stays in a `RarounicData` folder next to it and can be protected with a master password in case the drive is ever lost.
@@ -156,7 +165,8 @@ On your computer, Rarounic makes good use of the space a larger screen provides:
 On smartphones, the interface is intentionally lean, tidy, and comfortable to use with one hand:
 
 - **Full-screen editors:** New posts and your own profile open in clean full-screen views that leave plenty of room for writing even when the on-screen keyboard is open.
-- **Comfortable multi-selection without losing screen space:** In Circles and Photos, select multiple items with a tap (long-press or the selection button in Photos). Actions appear in a slim bar at the bottom so the list above stays easy to scroll.
+- **Gesture-friendly fullscreen lightbox:** Swipe smoothly across photo galleries, pinch or double-tap to zoom, and tap to hide the overlay chrome.
+- **Comfortable multi-selection without losing screen space:** In Circles and Photos, select multiple items with a tap (long-press or the multi-select button in Photos). Actions appear in a slim bar at the bottom so the list above stays easy to scroll.
 - **Reorder the menu your way:** Adjust the order of menu groups and items right inside the sidebar using arrows (`↑`/`↓`) or dragging.
 - **Compact layouts:** Single-row tabs, stacked follow requests, and a slide-up XMPP chat keep everything uncluttered on smaller displays.
 
@@ -166,15 +176,21 @@ On smartphones, the interface is intentionally lean, tidy, and comfortable to us
 
 A few thoughtful details make daily life on Friendica noticeably calmer everywhere:
 
-- **No jumping while reading:** When a timeline refreshes in the background, your current reading position stays put. New posts appear as a subtle pill at the top (*"↑ N new posts"*), and you decide when to jump up.
+- **No jumping & remembered reading position:** When a timeline refreshes in the background, your reading position stays put (*"↑ N new posts"*). Rarounic also remembers how far you read in each stream — complete with a subtle divider and a jump button (*"↓ Last read"*).
 - **Live sync across views:** Likes, dislikes, bookmarks, or comments made inside a thread immediately reflect in your timeline (and across all open Deck columns on desktop).
 - **Manage circles in one go:** Select multiple contacts at once to add, remove, copy, or move them between circles. A dedicated filter shows all followed contacts who aren't in any circle yet.
-- **Photo management with clarity:** Create empty albums too, see at a glance which posts use a photo (or which images are unused), search photos by filename, description, and linked post text, and edit or move multiple photos together.
-- **Built-in XMPP chat with OMEMO:** Have one-on-one and group chats (MUC) right inside the app — including server-side history (MAM) and OMEMO end-to-end encryption (compatible with clients like *Conversations*).
-- **Manage direct messages:** Grouped by conversation or contact, with search, image uploads, and the ability to delete single messages or entire conversations.
-- **Visibility always in view:** In the post composer, the permissions bar stays pinned at the bottom. Frequently used circle combinations can be saved locally as presets, and unfinished posts as offline drafts.
+- **Photo Studio, profile galleries & album picker:**
+  - See at a glance which posts use a photo (or which images are unused or missing alt text), and edit multiple photos together (including bulk *"Post as gallery"* and bulk visibility updates).
+  - Browse every account's photos in the dedicated **Media tab** inside profiles and view images everywhere in a unified fullscreen lightbox.
+  - Pick existing photos from your Friendica albums right inside **posts**, **thread quick replies**, and **direct messages**.
+  - **Pre-upload EXIF protection:** Losslessly strip GPS coordinates (or all EXIF metadata) right on your device before uploading, and optionally append GPS-free camera info (camera, lens, aperture, shutter speed, ISO) to the image description with one click.
+- **Built-in XMPP chat with OMEMO & file uploads:** Have one-on-one and group chats (MUC) right inside the app — including server-side history (MAM) with manual sync, image & file uploads (XEP-0363) with inline previews, a `↓ Latest` jump button, and OMEMO end-to-end encryption (compatible with clients like *Conversations*).
+- **Direct messages & per-conversation drafts:** Grouped by conversation or contact, with search, image uploads, album photo picking, and deletion of single messages or entire conversations. Unfinished messages are automatically saved **per conversation** locally (across direct messages, XMPP chats, and thread quick replies) — with a *"Draft:"* preview right in the list.
+- **Emoji picker with custom server emojis:** Searchable emoji picker with recently used emojis and your instance's custom emojis — available in posts, threads, direct messages, and XMPP chat.
+- **Calendar & events:** Month view with ISO calendar weeks, automatic deduplication of recurring birthdays, an *"Up next"* preview with countdowns, searchable agenda, and **`.ics` export**.
+- **Visibility & unsaved-draft protection:** In the post composer, the permissions bar stays pinned at the bottom, closing with unsaved text asks before discarding, and frequently used circle combinations can be saved locally as presets.
 - **Offline cache, local search & custom filters:** Previously loaded posts remain cached locally and can be searched offline. Custom filter rules (by keyword, regex, author, or network) complement your Friendica settings.
-- **Your own workspace:** Dark mode (and light mode), selectable accent colors, multi-account switching, and remembered state — next time you open the app, your menu order, theme, and last view (plus Deck columns and chat state on desktop) are right where you left them.
+- **Your own workspace:** Dark mode (and light mode), selectable accent colors, **adjustable font size (85% – 130%)**, multi-account switching, and remembered state — next time you open the app, your menu order, theme, and last view (plus Deck columns and chat state on desktop) are right where you left them.
 - **English & German:** Rarounic automatically detects your operating system language on startup (German or English) and lets you switch languages anytime in Settings.
 
 ---
@@ -196,14 +212,14 @@ Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported a
 ## Privacy & Security
 
 - **Only your servers:** Rarounic talks exclusively to your Friendica instance (and optionally your XMPP server). There is no telemetry, no ads, and no third-party services.
+- **On-device EXIF & GPS stripping:** By default, Rarounic losslessly removes GPS location data (or optionally all EXIF metadata) locally on your device before any photo is uploaded to your server.
 - **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (AES-256-GCM) in Windows Portable mode.
 
 ---
 
 ## Getting Started
 
-1. Download the build for your platform from [Releases](https://github.com/Raroun/rarounic/releases).
-   > **Android note:** Not sure which APK to pick? Just use **`Rarounic-Android.apk`** (universal package, works on every Android device) — or **`Rarounic-Android-arm64-v8a.apk`** (smaller download for almost all modern phones and tablets).
+1. Download the build for your platform from [Releases](https://github.com/Raroun/rarounic/releases) (on Android, simply use **`Rarounic-Android.apk`**).
 2. Launch Rarounic and enter your Friendica instance address (e.g. `friendica.example.org`).
 3. Sign in via **OAuth2** — this also works with email login and two-factor authentication.
 4. Your streams, circles, forums, and photo albums are loaded automatically.

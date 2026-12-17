@@ -1548,6 +1548,95 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
               ),
               const SizedBox(height: 16),
 
+              // Font Size Slider (85% - 130%)
+              Builder(
+                builder: (ctx) {
+                  final textScale = ref.watch(textScaleProvider);
+                  final pct = (textScale * 100).round();
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.format_size_rounded, color: cs.primary, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  ctx.tr('Schriftgröße', 'Font size'),
+                                  style: Theme.of(ctx)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: cs.primary.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '$pct %',
+                                  style: TextStyle(
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                              if (pct != 100) ...[
+                                const SizedBox(width: 6),
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () =>
+                                      ref.read(textScaleProvider.notifier).setScale(1.0),
+                                  child: Text(ctx.tr('Standard', 'Reset')),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            ctx.tr(
+                              'Skaliert Texte in der gesamten App (85 % – 130 %) für angenehmes Lesen auf Desktop, Tablet und Smartphone.',
+                              'Scales text across the entire app (85% – 130%) for comfortable reading on desktop, tablet, and phone.',
+                            ),
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Text('A', style: TextStyle(fontSize: 12)),
+                              Expanded(
+                                child: Slider(
+                                  value: textScale,
+                                  min: 0.85,
+                                  max: 1.30,
+                                  divisions: 9,
+                                  label: '$pct %',
+                                  onChanged: (v) =>
+                                      ref.read(textScaleProvider.notifier).setScale(v),
+                                ),
+                              ),
+                              const Text('A', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+
               // Default Timeline Order
               Card(
                 child: Padding(

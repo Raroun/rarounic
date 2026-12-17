@@ -1,6 +1,6 @@
-# Rarounic auf F-Droid & IzzyOnDroid veröffentlichen
+# Rarounic auf F-Droid & über GitHub Releases veröffentlichen
 
-Alles im Repository ist bereits für **F-Droid** und **IzzyOnDroid** vorbereitet:
+Alles im Repository ist bereits für **F-Droid** und signierte **GitHub-Release-APKs** (z. B. für direkten Download oder **Obtainium**) vorbereitet:
 - **Fastlane-Metadaten (DE & EN):** `fastlane/metadata/android/de-DE/` und `en-US/` (Titel, Kurz-/Langbeschreibung, 512×512-Icon, Changelog für `versionCode 2`).
 - **F-Droid-Build-Rezept:** `fdroid/space.opensocial.rarounic.yml` (100 % FOSS, `AGPL-3.0-or-later`, App-ID `space.opensocial.rarounic`).
 - **Optionales Android-Release-Signing in CI:** bereits fertig in `.github/workflows/build.yml`.
@@ -17,7 +17,7 @@ Lege 2 bis 4 Screenshots (PNG/JPG) aus der Android-App in beide Ordner:
 
 ---
 
-## 2. Einmalig: Eigenen Android-Release-Keystore anlegen (für IzzyOnDroid & eigene signierte APKs)
+## 2. Einmalig: Eigenen Android-Release-Keystore anlegen (für eigene signierte APKs)
 
 > **Wichtig:** Bewahre die `.jks`-Datei und Passwörter sicher auf (z. B. im Passwortmanager) und committe sie **niemals** ins Git-Repo!
 
@@ -48,13 +48,12 @@ Bei jedem späteren Update erhöhst du in `pubspec.yaml` einfach `versionName` +
 
 ---
 
-## 4. Einreichen
+## 4. Veröffentlichen
 
-### Option A — Schnellstart: IzzyOnDroid (meist in 1–3 Tagen live)
-1. Voraussetzung: Schritt 2 (eigener Release-Keystore in GitHub Secrets) + mindestens ein GitHub-Release mit signierten Split-APKs (`Rarounic-Android-arm64-v8a.apk` ~15 MB, unter dem 30-MB-Limit).
-2. Neues Issue unter https://codeberg.org/IzzyOnDroid/repodata/issues mit dem Template **App Inclusion Request** anlegen und auf `https://github.com/Raroun/rarounic` verweisen.
+### Option A — Direkte Verteilung über GitHub Releases & Obtainium
+Android-Nutzer können die signierten APKs direkt über GitHub Releases laden oder mit **Obtainium** automatisch aktuell halten (einfach `https://github.com/Raroun/rarounic` hinzufügen).
 
-### Option B — Offizielles F-Droid-Repository (2–6 Wochen Review)
+### Option B — Offizielles F-Droid-Repository (nach 6 Monaten öffentlicher Entwicklung / ausreichender Nutzerbasis)
 1. Repository https://gitlab.com/fdroid/fdroiddata auf GitLab forken.
 2. Unsere fertige Datei `fdroid/space.opensocial.rarounic.yml` als `metadata/space.opensocial.rarounic.yml` in deinen Fork kopieren (und ggf. `versionName`, `versionCode`, `commit` auf deinen aktuellen Tag anpassen).
 3. Merge Request auf `fdroid/fdroiddata` öffnen — die CI dort prüft den Build automatisch.

@@ -10,17 +10,18 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
+import '../../core/media/exif_utils.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
+import '../../shared/photo_lightbox.dart';
 import '../../shared/responsive_dialog.dart';
 import '../composer/composer_dialog.dart';
 
-enum _PhotoFilter { all, used, unused, restricted }
+enum _PhotoFilter { all, used, unused, restricted, missingAlt }
 
 enum _PhotoSort { newest, oldest, largest, name }
 
@@ -86,6 +87,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   final _descCtrl = TextEditingController();
   bool _savingMeta = false;
   bool _mobileFiltersExpanded = false;
+  final ValueNotifier<int> _inspectorTick = ValueNotifier<int>(0);
 
   static const _pageSize = 60;
 
@@ -100,6 +102,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   void dispose() {
     _searchCtrl.dispose();
     _descCtrl.dispose();
+    _inspectorTick.dispose();
     super.dispose();
   }
 
@@ -465,7 +468,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         name,
         limit: _pageSize,
         offset: 0,
-        latestFirst: true,
+        latestFirst: _sort != _PhotoSort.oldest,
       );
       if (!mounted) return;
       setState(() {
@@ -499,7 +502,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         album,
         limit: _pageSize,
         offset: _photos.length,
-        latestFirst: true,
+        latestFirst: _sort != _PhotoSort.oldest,
       );
       if (mounted) {
         setState(() {
@@ -544,7 +547,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           album,
           limit: _pageSize,
           offset: _photos.length,
-          latestFirst: true,
+          latestFirst: _sort != _PhotoSort.oldest,
         );
         if (!mounted || _selectedAlbum != album) break;
         if (more.isEmpty) {
@@ -585,8 +588,9 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         useSafeArea: true,
         builder: (ctx) => SizedBox(
           height: MediaQuery.sizeOf(ctx).height * 0.88,
-          child: StatefulBuilder(
-            builder: (_, _) => _buildInspectorPane(ctx, isSheet: true),
+          child: ValueListenableBuilder<int>(
+            valueListenable: _inspectorTick,
+            builder: (_, _, _) => _buildInspectorPane(ctx, isSheet: true),
           ),
         ),
       );
@@ -609,10 +613,12 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           }
           _loadingDetail = false;
         });
+        _inspectorTick.value++;
       }
     } catch (_) {
       if (mounted && _selectedPhoto?.id == photo.id) {
         setState(() => _loadingDetail = false);
+        _inspectorTick.value++;
       }
     }
   }
@@ -765,10 +771,22 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     }
     if (files.isEmpty || !mounted) return;
 
-    // Show quick upload options dialog (description + optional circle restriction)
+    // Read local EXIF headers fast (<128 KB per file) BEFORE Friendica strips them on upload
+    final localExifs = await Future.wait(files.map((f) => ExifUtils.parseFromFile(f)));
+    if (!mounted) return;
+    final sampleCameraCaption = localExifs
+        .map((e) => e?.formatCameraCaption() ?? '')
+        .firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    final detectedCameraCount =
+        localExifs.where((e) => (e?.formatCameraCaption() ?? '').isNotEmpty).length;
+    final detectedGpsCount = localExifs.where((e) => e?.hasGps == true).length;
+
+    // Show quick upload options dialog (description, camera EXIF caption, privacy + circles)
     final descCtrl = TextEditingController();
     final circles = ref.read(circlesWithMembersProvider).asData?.value ?? const <FriendicaCircle>[];
     final selectedGids = <int>{};
+    var stripMode = ref.read(exifStripModeProvider);
+    var appendCameraExif = ref.read(appendCameraExifProvider);
 
     final proceed = await showDialog<bool>(
       context: context,
@@ -845,6 +863,112 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                         }).toList(),
                       ),
                     ],
+                    if (detectedCameraCount > 0) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(ctx).colorScheme.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Theme.of(ctx).colorScheme.primary.withValues(alpha: 0.28),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CheckboxListTile(
+                              value: appendCameraExif,
+                              onChanged: (v) => setDialogState(() => appendCameraExif = v ?? false),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: Text(
+                                ctx.tr(
+                                  'Kameradaten automatisch an Bildbeschreibung anhängen (ohne GPS)',
+                                  'Automatically append camera info to description (no GPS)',
+                                ),
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                files.length == 1
+                                    ? sampleCameraCaption
+                                    : ctx.tr(
+                                        'Bei $detectedCameraCount/${files.length} Fotos erkannt, z. B.: $sampleCameraCaption',
+                                        'Detected on $detectedCameraCount/${files.length} photos, e.g.: $sampleCameraCaption',
+                                      ),
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                            if (detectedGpsCount > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  ctx.tr(
+                                    'Hinweis: $detectedGpsCount Datei(en) enthalten GPS-Daten (werden nie in den Text übernommen).',
+                                    'Note: $detectedGpsCount file(s) contain GPS data (never copied into text).',
+                                  ),
+                                  style: const TextStyle(fontSize: 11, color: Colors.amber),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Text(
+                      ctx.tr(
+                        'EXIF- / Metadaten-Datenschutz (verlustfrei):',
+                        'EXIF / metadata privacy (lossless):',
+                      ),
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .labelMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          avatar: const Icon(Icons.location_off_outlined, size: 15),
+                          label: Text(ctx.tr('GPS entfernen', 'Strip GPS')),
+                          selected: stripMode == ExifStripMode.gpsOnly,
+                          onSelected: (_) => setDialogState(() => stripMode = ExifStripMode.gpsOnly),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.shield_outlined, size: 15),
+                          label: Text(ctx.tr('Alle EXIF entfernen', 'Strip all EXIF')),
+                          selected: stripMode == ExifStripMode.all,
+                          onSelected: (_) => setDialogState(() => stripMode = ExifStripMode.all),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.camera_outlined, size: 15),
+                          label: Text(ctx.tr('Original behalten', 'Keep all EXIF')),
+                          selected: stripMode == ExifStripMode.none,
+                          onSelected: (_) => setDialogState(() => stripMode = ExifStripMode.none),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      switch (stripMode) {
+                        ExifStripMode.gpsOnly => ctx.tr(
+                            'Entfernt GPS-Koordinaten verlustfrei — Kamera, Objektiv & Belichtung bleiben erhalten.',
+                            'Losslessly removes GPS coordinates while keeping camera, lens & exposure info.',
+                          ),
+                        ExifStripMode.all => ctx.tr(
+                            'Entfernt alle EXIF/XMP/IPTC-Daten verlustfrei (Hochformat & Farbprofil bleiben erhalten).',
+                            'Losslessly strips all EXIF/XMP/IPTC data (orientation & color profile stay intact).',
+                          ),
+                        ExifStripMode.none => ctx.tr(
+                            'Lädt die unveränderte Originaldatei inklusive aller Metadaten hoch.',
+                            'Uploads the unmodified original file including all metadata.',
+                          ),
+                      },
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                    ),
                   ],
                 ),
               ),
@@ -866,9 +990,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     );
 
     if (proceed != true) return;
+    ref.read(exifStripModeProvider.notifier).setMode(stripMode);
+    if (detectedCameraCount > 0) {
+      ref.read(appendCameraExifProvider.notifier).setEnabled(appendCameraExif);
+    }
 
     int uploaded = 0;
+    int strippedCount = 0;
     String? lastError;
+    final baseDesc = descCtrl.text.trim();
     for (int i = 0; i < files.length; i++) {
       if (mounted) {
         setState(
@@ -878,28 +1008,43 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
           ),
         );
       }
+      final camCaption = appendCameraExif ? (localExifs[i]?.formatCameraCaption() ?? '') : '';
+      final finalDesc = camCaption.isEmpty
+          ? baseDesc
+          : (baseDesc.isEmpty ? camCaption : '$baseDesc\n\n$camCaption');
+      final prepared = await ExifUtils.prepareFileForUpload(files[i], mode: stripMode);
       try {
         await client.uploadPhotoToAlbum(
-          file: files[i],
+          file: prepared.file,
           album: album,
-          description: descCtrl.text.trim(),
+          description: finalDesc,
           allowGids: selectedGids.toList(),
         );
         uploaded++;
+        if (prepared.stripped) strippedCount++;
       } catch (e) {
         lastError = '$e';
+      } finally {
+        if (prepared.isTemp) {
+          await ExifUtils.cleanupTempFile(prepared.file);
+        }
       }
     }
 
     if (mounted) {
       setState(() => _uploadProgress = null);
+      final stripNote = strippedCount > 0
+          ? (stripMode == ExifStripMode.gpsOnly
+              ? context.tr(' (GPS bereinigt)', ' (GPS stripped)')
+              : context.tr(' (EXIF bereinigt)', ' (EXIF stripped)'))
+          : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             lastError == null
                 ? context.tr(
-                    '$uploaded Foto(s) in „$album“ hochgeladen.',
-                    '$uploaded photo(s) uploaded to "$album".',
+                    '$uploaded Foto(s) in „$album“ hochgeladen$stripNote.',
+                    '$uploaded photo(s) uploaded to "$album"$stripNote.',
                   )
                 : context.tr(
                     '$uploaded/${files.length} hochgeladen. Fehler: $lastError',
@@ -1409,6 +1554,157 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     }
   }
 
+  Future<void> _editBulkVisibility(List<FriendicaPhoto> selected) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || selected.isEmpty) return;
+    final circles = ref.read(circlesWithMembersProvider).asData?.value ?? const <FriendicaCircle>[];
+    final selectedGids = selected.first.allowGidList.toSet();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
+          title: Text(
+            ctx.tr(
+              'Sichtbarkeit für ${selected.length} Foto(s) ändern',
+              'Change visibility for ${selected.length} photo(s)',
+            ),
+          ),
+          content: ResponsiveDialogContent(
+            size: DialogSize.medium,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  selectedGids.isEmpty
+                      ? ctx.tr(
+                          'Neu: Öffentlich (alle dürfen die Fotos sehen)',
+                          'New: Public (everyone can view these photos)',
+                        )
+                      : ctx.tr(
+                          'Neu: Nur ausgewählte Kreise (${selectedGids.length})',
+                          'New: Selected circles only (${selectedGids.length})',
+                        ),
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                if (circles.isEmpty)
+                  Text(ctx.tr('Keine Kreise gefunden.', 'No circles found.'))
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: circles.map((c) {
+                      final active = selectedGids.contains(c.gid);
+                      return FilterChip(
+                        label: Text('${c.name} (${c.members.length})'),
+                        selected: active,
+                        onSelected: (v) => setDialogState(() {
+                          if (v) {
+                            selectedGids.add(c.gid);
+                          } else {
+                            selectedGids.remove(c.gid);
+                          }
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () => setDialogState(() => selectedGids.clear()),
+                  child: Text(ctx.tr('Auf „Öffentlich“ setzen', 'Set to "Public"')),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ctx.tr('Für alle übernehmen', 'Apply to all')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+
+    int updated = 0;
+    String? lastError;
+    for (int i = 0; i < selected.length; i++) {
+      final ph = selected[i];
+      if (mounted) {
+        setState(
+          () => _uploadProgress = context.tr(
+            'Aktualisiere Rechte (${i + 1}/${selected.length})…',
+            'Updating permissions (${i + 1}/${selected.length})…',
+          ),
+        );
+      }
+      try {
+        await client.updatePhoto(
+          photoId: ph.id,
+          album: ph.album,
+          allowGids: selectedGids.toList(),
+          allowCids: const [],
+          denyGids: const [],
+          denyCids: const [],
+        );
+        updated++;
+      } catch (e) {
+        lastError = '$e';
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _uploadProgress = null;
+        _selectionMode = false;
+        _selectedIds.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            lastError == null
+                ? context.tr(
+                    'Zugriffsrechte für $updated Foto(s) aktualisiert.',
+                    'Access permissions updated for $updated photo(s).',
+                  )
+                : context.tr(
+                    '$updated/${selected.length} aktualisiert. Fehler: $lastError',
+                    '$updated/${selected.length} updated. Error: $lastError',
+                  ),
+          ),
+        ),
+      );
+      if (_selectedAlbum != null) {
+        await _selectAlbum(_selectedAlbum!);
+      }
+    }
+  }
+
+  void _postSelectedPhotosAsGallery(List<FriendicaPhoto> selected) {
+    if (selected.isEmpty) return;
+    final parts = <String>[];
+    for (final photo in selected) {
+      if (photo.desc.trim().isNotEmpty) {
+        parts.add('${photo.bbcode}\n${photo.desc.trim()}');
+      } else {
+        parts.add(photo.bbcode);
+      }
+    }
+    setState(() {
+      _selectionMode = false;
+      _selectedIds.clear();
+    });
+    showComposerDialog(context, initialText: parts.join('\n\n'));
+  }
+
   Future<void> _deletePhotos(List<FriendicaPhoto> toDelete) async {
     final client = ref.read(apiClientProvider);
     if (client == null || toDelete.isEmpty) return;
@@ -1670,6 +1966,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         _PhotoFilter.used => _postsUsingPhoto(photo).isNotEmpty,
         _PhotoFilter.unused => _postsUsingPhoto(photo).isEmpty,
         _PhotoFilter.restricted => photo.isPrivate,
+        _PhotoFilter.missingAlt => photo.desc.trim().isEmpty,
       };
     }).toList();
 
@@ -1700,6 +1997,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     final visible = _visiblePhotos();
     final usedTotal = _photos.where((p) => _postsUsingPhoto(p).isNotEmpty).length;
     final unusedTotal = _photos.length - usedTotal;
+    final missingAltTotal = _photos.where((p) => p.desc.trim().isEmpty).length;
     final hasActivePhotoFilter = _filter != _PhotoFilter.all ||
         _searchCtrl.text.trim().isNotEmpty ||
         _sort != _PhotoSort.newest;
@@ -1902,22 +2200,25 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                     ),
                   ),
                   if (_photos.isNotEmpty)
-                    FilterChip(
-                      avatar: Icon(
-                        _selectionMode ? Icons.check_box_rounded : Icons.check_box_outline_blank,
-                        size: 16,
-                      ),
-                      label: Text(
-                        _selectionMode
-                            ? context.tr('Auswahl (${_selectedIds.length})', 'Selected (${_selectedIds.length})')
-                            : context.tr('Auswählen', 'Select'),
-                      ),
-                      selected: _selectionMode,
-                      onSelected: (v) => setState(() {
-                        _selectionMode = v;
-                        if (!v) _selectedIds.clear();
-                      }),
-                    ),
+                    _selectionMode
+                        ? FilledButton.tonalIcon(
+                            onPressed: () => setState(() {
+                              _selectionMode = false;
+                              _selectedIds.clear();
+                            }),
+                            icon: const Icon(Icons.close_rounded, size: 17),
+                            label: Text(
+                              context.tr(
+                                'Auswahl beenden (${_selectedIds.length})',
+                                'Exit selection (${_selectedIds.length})',
+                              ),
+                            ),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => setState(() => _selectionMode = true),
+                            icon: const Icon(Icons.checklist_rounded, size: 17),
+                            label: Text(context.tr('Mehrfachauswahl', 'Multi-select')),
+                          ),
                   PopupMenuButton<String>(
                     tooltip: context.tr('Album-Optionen', 'Album options'),
                     icon: const Icon(Icons.more_vert_rounded),
@@ -1992,8 +2293,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
           ),
 
-        // Desktop Bulk selection bar (on Mobile, shown as a compact sticky bottom bar below the grid!)
-        if (isWide && _selectionMode && _selectedIds.isNotEmpty)
+        // Desktop Bulk selection bar (visible immediately when multi-select mode is active!)
+        if (isWide && _selectionMode)
           Container(
             width: double.infinity,
             alignment: Alignment.centerLeft,
@@ -2008,26 +2309,55 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  context.tr(
-                    '${_selectedIds.length} Foto(s) ausgewählt',
-                    '${_selectedIds.length} photo(s) selected',
-                  ),
+                  _selectedIds.isEmpty
+                      ? context.tr(
+                          'Fotos anklicken zum Auswählen',
+                          'Click photos to select',
+                        )
+                      : context.tr(
+                          '${_selectedIds.length} Foto(s) ausgewählt',
+                          '${_selectedIds.length} photo(s) selected',
+                        ),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
+                FilledButton.icon(
+                  onPressed: _selectedIds.isEmpty
+                      ? null
+                      : () {
+                          final sel = visible.where((p) => _selectedIds.contains(p.id)).toList();
+                          _postSelectedPhotosAsGallery(sel);
+                        },
+                  icon: const Icon(Icons.collections_outlined, size: 17),
+                  label: Text(context.tr('Als Galerie posten', 'Post as gallery')),
+                ),
                 FilledButton.tonalIcon(
-                  onPressed: () {
-                    final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
-                    _promptMovePhotos(sel);
-                  },
+                  onPressed: _selectedIds.isEmpty
+                      ? null
+                      : () {
+                          final sel = visible.where((p) => _selectedIds.contains(p.id)).toList();
+                          _editBulkVisibility(sel);
+                        },
+                  icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                  label: Text(context.tr('Sichtbarkeit', 'Visibility')),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _selectedIds.isEmpty
+                      ? null
+                      : () {
+                          final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
+                          _promptMovePhotos(sel);
+                        },
                   icon: const Icon(Icons.drive_file_move_outlined, size: 17),
                   label: Text(context.tr('In Album verschieben', 'Move to album')),
                 ),
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(foregroundColor: cs.error),
-                  onPressed: () {
-                    final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
-                    _deletePhotos(sel);
-                  },
+                  onPressed: _selectedIds.isEmpty
+                      ? null
+                      : () {
+                          final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
+                          _deletePhotos(sel);
+                        },
                   icon: const Icon(Icons.delete_outline_rounded, size: 17),
                   label: Text(context.tr('Löschen', 'Delete')),
                 ),
@@ -2264,6 +2594,18 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                             visualDensity: VisualDensity.compact,
                             onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
                           ),
+                          ChoiceChip(
+                            avatar: const Icon(Icons.subtitles_off_outlined, size: 15),
+                            label: Text(
+                              context.tr(
+                                'Ohne Alt-Text ($missingAltTotal)',
+                                'Missing alt ($missingAltTotal)',
+                              ),
+                            ),
+                            selected: _filter == _PhotoFilter.missingAlt,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _filter = _PhotoFilter.missingAlt),
+                          ),
                         ];
 
                         final sortControl = Container(
@@ -2301,7 +2643,13 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                 const DropdownMenuItem(value: _PhotoSort.name, child: Text('Name A–Z')),
                               ],
                               onChanged: (v) {
-                                if (v != null) setState(() => _sort = v);
+                                if (v == null || v == _sort) return;
+                                final directionChanged = (_sort == _PhotoSort.oldest) !=
+                                    (v == _PhotoSort.oldest);
+                                setState(() => _sort = v);
+                                if (directionChanged && _hasMore && _selectedAlbum != null) {
+                                  _selectAlbum(_selectedAlbum!);
+                                }
                               },
                             ),
                           ),
@@ -2395,7 +2743,13 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                 const DropdownMenuItem(value: _PhotoSort.name, child: Text('Name')),
                               ],
                               onChanged: (v) {
-                                if (v != null) setState(() => _sort = v);
+                                if (v == null || v == _sort) return;
+                                final directionChanged = (_sort == _PhotoSort.oldest) !=
+                                    (v == _PhotoSort.oldest);
+                                setState(() => _sort = v);
+                                if (directionChanged && _hasMore && _selectedAlbum != null) {
+                                  _selectAlbum(_selectedAlbum!);
+                                }
                               },
                             ),
                           ],
@@ -2443,6 +2797,19 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                 ),
                                 selected: _filter == _PhotoFilter.restricted,
                                 onSelected: (_) => setState(() => _filter = _PhotoFilter.restricted),
+                              ),
+                              const SizedBox(width: 6),
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  context.tr(
+                                    'Ohne Alt-Text ($missingAltTotal)',
+                                    'No alt ($missingAltTotal)',
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                selected: _filter == _PhotoFilter.missingAlt,
+                                onSelected: (_) => setState(() => _filter = _PhotoFilter.missingAlt),
                               ),
                             ],
                           ),
@@ -2575,8 +2942,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
           ),
 
-          // Mobile Sticky Single-Row Bottom Selection Bar (keeps photo grid tall & scrollable!)
-          if (!isWide && _selectionMode && _selectedIds.isNotEmpty)
+          // Mobile Sticky Single-Row Bottom Selection Bar (visible immediately in multi-select mode!)
+          if (!isWide && _selectionMode)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               decoration: BoxDecoration(
@@ -2636,38 +3003,56 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                       ),
                     ),
                     const Spacer(),
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      ),
-                      onPressed: () {
-                        final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
-                        _promptMovePhotos(sel);
-                      },
-                      icon: const Icon(Icons.drive_file_move_outlined, size: 16),
-                      label: Text(
-                        context.tr('Verschieben', 'Move'),
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                    IconButton.filledTonal(
+                      tooltip: context.tr('Als Galerie posten', 'Post as gallery'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _selectedIds.isEmpty
+                          ? null
+                          : () {
+                              final sel = visible.where((p) => _selectedIds.contains(p.id)).toList();
+                              _postSelectedPhotosAsGallery(sel);
+                            },
+                      icon: const Icon(Icons.collections_outlined, size: 18),
                     ),
-                    const SizedBox(width: 6),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
+                      tooltip: context.tr('Sichtbarkeit ändern', 'Change visibility'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _selectedIds.isEmpty
+                          ? null
+                          : () {
+                              final sel = visible.where((p) => _selectedIds.contains(p.id)).toList();
+                              _editBulkVisibility(sel);
+                            },
+                      icon: const Icon(Icons.lock_outline_rounded, size: 18),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
+                      tooltip: context.tr('In Album verschieben', 'Move to album'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _selectedIds.isEmpty
+                          ? null
+                          : () {
+                              final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
+                              _promptMovePhotos(sel);
+                            },
+                      icon: const Icon(Icons.drive_file_move_outlined, size: 18),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filled(
+                      tooltip: context.tr('Löschen', 'Delete'),
+                      style: IconButton.styleFrom(
                         backgroundColor: cs.error,
                         foregroundColor: cs.onError,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       ),
-                      onPressed: () {
-                        final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
-                        _deletePhotos(sel);
-                      },
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: Text(
-                        context.tr('Löschen', 'Delete'),
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _selectedIds.isEmpty
+                          ? null
+                          : () {
+                              final sel = _photos.where((p) => _selectedIds.contains(p.id)).toList();
+                              _deletePhotos(sel);
+                            },
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
                     ),
                   ],
                 ),
@@ -3587,98 +3972,32 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   }
 
   // ---------------------------------------------------------------------------
-  // Fullscreen Lightbox with Keyboard / Next / Prev Navigation
+  // Fullscreen Lightbox with Swipe, Keyboard, Slideshow & Filmstrip
   // ---------------------------------------------------------------------------
 
   void _openLightbox(List<FriendicaPhoto> list, int initialIndex) {
     if (list.isEmpty) return;
     final headers = _authHeaders();
-    int currentIdx = initialIndex.clamp(0, list.length - 1);
 
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black87,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLbState) {
-          final photo = list[currentIdx];
-          return Dialog(
-            backgroundColor: Colors.black,
-            insetPadding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${photo.filename} (${currentIdx + 1}/${list.length})'
-                          '${photo.effectiveWidth > 0 ? ' • ${photo.effectiveWidth}×${photo.effectiveHeight}' : ''}',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: ctx.tr('Im Browser öffnen', 'Open in browser'),
-                        icon: const Icon(Icons.open_in_new, color: Colors.white),
-                        onPressed: () {
-                          final uri = Uri.tryParse(photo.fullUrl);
-                          if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
-                        },
-                      ),
-                      IconButton(
-                        tooltip: ctx.tr('Schließen', 'Close'),
-                        icon: const Icon(Icons.close, color: Colors.white),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      InteractiveViewer(
-                        minScale: 0.5,
-                        maxScale: 5.0,
-                        child: CachedNetworkImage(
-                          key: ValueKey('lb_${photo.id}_${photo.fullUrl}'),
-                          imageUrl: photo.fullUrl,
-                          httpHeaders: headers,
-                          fit: BoxFit.contain,
-                          fadeInDuration: Duration.zero,
-                          fadeOutDuration: Duration.zero,
-                          useOldImageOnUrlChange: true,
-                        ),
-                      ),
-                      if (currentIdx > 0)
-                        Positioned(
-                          left: 12,
-                          child: IconButton.filled(
-                            style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                            onPressed: () => setLbState(() => currentIdx--),
-                            icon: const Icon(Icons.chevron_left_rounded,
-                                color: Colors.white, size: 28),
-                          ),
-                        ),
-                      if (currentIdx < list.length - 1)
-                        Positioned(
-                          right: 12,
-                          child: IconButton.filled(
-                            style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                            onPressed: () => setLbState(() => currentIdx++),
-                            icon: const Icon(Icons.chevron_right_rounded,
-                                color: Colors.white, size: 28),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+    showPhotoLightbox(
+      context,
+      items: list
+          .map(
+            (photo) => LightboxItem(
+              url: photo.fullUrl,
+              thumbUrl: photo.thumbUrl,
+              title: photo.filename,
+              description: photo.desc.trim().isNotEmpty ? photo.desc.trim() : null,
+              dimensions: photo.effectiveWidth > 0
+                  ? '${photo.effectiveWidth}×${photo.effectiveHeight}'
+                  : null,
+              openExternalUrl: photo.fullUrl,
+              onDownload: () => _downloadPhoto(photo),
             ),
-          );
-        },
-      ),
+          )
+          .toList(),
+      initialIndex: initialIndex,
+      httpHeaders: headers,
     );
   }
 }

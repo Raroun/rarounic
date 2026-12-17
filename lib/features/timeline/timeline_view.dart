@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -148,6 +149,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   List<String> _serverSearchHashtags = const [];
   String _serverSearchedFor = '';
 
+  // Remembered reading position & Desktop J/K keyboard focus
+  String? _savedReadMarkerId;
+  bool _readMarkerDismissed = false;
+  Timer? _readPosSaveTimer;
+  String? _focusedStatusId;
+  final Map<String, GlobalKey> _statusCardKeys = {};
+  List<FriendicaStatus> _lastRenderedAll = const [];
+
   bool get _isScrolledDown =>
       _scrollController.hasClients &&
       _scrollController.position.pixels > _scrollController.position.minScrollExtent + 24;
@@ -156,6 +165,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    if (!widget.isDeckColumn && !isMobilePlatform) {
+      HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    }
     _loadInitial();
     _startAutoRefreshTimer();
   }
@@ -191,6 +203,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _serverSearchAccounts = const [];
       _serverSearchHashtags = const [];
       _serverSearchedFor = '';
+      _savedReadMarkerId = null;
+      _readMarkerDismissed = false;
+      _focusedStatusId = null;
+      _statusCardKeys.clear();
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -200,11 +216,167 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   @override
   void dispose() {
+    if (!widget.isDeckColumn && !isMobilePlatform) {
+      HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    }
+    _readPosSaveTimer?.cancel();
     _autoRefreshTimer?.cancel();
     _scrollController.dispose();
     _streamSearchCtrl.dispose();
     _streamSearchFocus.dispose();
     super.dispose();
+  }
+
+  String _readPosPrefKey(String accountId, String streamKey) =>
+      'last_read_pos_v1_${accountId}_$streamKey';
+
+  void _scheduleSaveReadingPosition(String statusId) {
+    if (statusId.isEmpty) return;
+    final acc = ref.read(accountsProvider).activeAccount;
+    if (acc == null) return;
+    final key = _readPosPrefKey(acc.id, widget.spec.cacheKey);
+    _readPosSaveTimer?.cancel();
+    _readPosSaveTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      ref.read(localDatabaseProvider).setPref(key, statusId);
+    });
+  }
+
+  void _captureTopVisibleReadingPosition() {
+    if (!mounted || _lastRenderedAll.isEmpty) return;
+    final viewportObj = _viewportKey.currentContext?.findRenderObject();
+    if (viewportObj is! RenderBox || !viewportObj.hasSize) {
+      _scheduleSaveReadingPosition(_lastRenderedAll.first.id);
+      return;
+    }
+    final viewportTop = viewportObj.localToGlobal(Offset.zero).dy;
+    for (final s in _lastRenderedAll) {
+      final box = _statusCardKeys[s.id]?.currentContext?.findRenderObject();
+      if (box is RenderBox && box.hasSize) {
+        final bottom = box.localToGlobal(Offset.zero).dy + box.size.height;
+        if (bottom >= viewportTop + 40) {
+          _scheduleSaveReadingPosition(s.id);
+          return;
+        }
+      }
+    }
+    _scheduleSaveReadingPosition(_lastRenderedAll.first.id);
+  }
+
+  Future<void> _jumpToSavedReadMarker(List<FriendicaStatus> visibleStatuses) async {
+    final targetId = _savedReadMarkerId;
+    if (targetId == null) return;
+    final idx = visibleStatuses.indexWhere((s) => s.id == targetId);
+    if (idx < 0) return;
+
+    setState(() {
+      _focusedStatusId = targetId;
+      _readMarkerDismissed = true;
+    });
+
+    final ctx = _statusCardKeys[targetId]?.currentContext;
+    if (ctx != null) {
+      await Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.12,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+    if (_scrollController.hasClients) {
+      final estOffset = (idx * 240.0).clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
+      await _scrollController.animateTo(
+        estOffset,
+        duration: const Duration(milliseconds: 340),
+        curve: Curves.easeOutCubic,
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final afterCtx = _statusCardKeys[targetId]?.currentContext;
+        if (afterCtx != null && mounted) {
+          Scrollable.ensureVisible(
+            afterCtx,
+            alignment: 0.12,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
+  }
+
+  bool _isTextInputFocused() {
+    final focus = FocusManager.instance.primaryFocus;
+    final ctx = focus?.context;
+    if (ctx == null) return false;
+    if (ctx.widget is EditableText) return true;
+    return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    if (_isTextInputFocused()) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    if (HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isAltPressed) {
+      return false;
+    }
+    if (_lastRenderedAll.isEmpty) return false;
+
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.keyJ || key == LogicalKeyboardKey.keyK) {
+      final curIdx = _focusedStatusId == null
+          ? -1
+          : _lastRenderedAll.indexWhere((s) => s.id == _focusedStatusId);
+      final nextIdx = key == LogicalKeyboardKey.keyJ
+          ? (curIdx < 0 ? 0 : (curIdx + 1).clamp(0, _lastRenderedAll.length - 1))
+          : (curIdx <= 0 ? 0 : curIdx - 1);
+      final target = _lastRenderedAll[nextIdx];
+      setState(() => _focusedStatusId = target.id);
+      _scheduleSaveReadingPosition(target.id);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _statusCardKeys[target.id]?.currentContext;
+        if (ctx != null && mounted) {
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 0.15,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+      return true;
+    }
+
+    if (_focusedStatusId == null) return false;
+    final focused = _lastRenderedAll.where((s) => s.id == _focusedStatusId).firstOrNull;
+    if (focused == null) return false;
+    final display = focused.displayStatus;
+
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.keyO) {
+      widget.onSelectStatus(display);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyL) {
+      _toggleFavourite(focused);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyB) {
+      _toggleBookmark(focused);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyR) {
+      showComposerDialog(context, replyTo: display).then((posted) {
+        if (posted != null && mounted) _refreshFromServer();
+      });
+      return true;
+    }
+    return false;
   }
 
   void _toggleStreamSearch() {
@@ -386,6 +558,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         _nextCursor != null) {
       _loadMore();
     }
+    _captureTopVisibleReadingPosition();
   }
 
   Future<void> _loadInitial() async {
@@ -394,11 +567,15 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final account = ref.read(accountsProvider).activeAccount;
     final db = ref.read(localDatabaseProvider);
     if (account != null) {
+      final savedPos = await db.getPref(_readPosPrefKey(account.id, requestedSpec.cacheKey));
       final cached = await db.loadCachedStatuses(
         accountId: account.id,
         streamKey: requestedSpec.cacheKey,
       );
       if (!mounted || gen != _loadGeneration || widget.spec != requestedSpec) return;
+      if (savedPos != null && savedPos.isNotEmpty) {
+        _savedReadMarkerId = savedPos;
+      }
       if (cached.isNotEmpty) {
         setState(() {
           _statuses = cached;
@@ -407,6 +584,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       }
     }
     await _refreshFromServer(expectedGeneration: gen);
+    if (mounted && gen == _loadGeneration && _statuses.isNotEmpty && _savedReadMarkerId == null) {
+      _scheduleSaveReadingPosition(_statuses.first.id);
+    }
   }
 
   Future<void> _refreshFromServer({
@@ -959,18 +1139,30 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         .clamp(0, totalCount);
     final badgeCount =
         visiblePrepended.where((s) => _unseenNewIds.contains(s.id)).length;
+    _lastRenderedAll = [...visiblePrepended, ...visibleStatuses];
+    final savedReadIdx = (_savedReadMarkerId != null && _streamSearchQuery.trim().isEmpty)
+        ? visibleStatuses.indexWhere((s) => s.id == _savedReadMarkerId)
+        : -1;
+    final showJumpToLastRead = !_readMarkerDismissed && savedReadIdx >= 2;
 
     Widget buildStatusCard(FriendicaStatus status) {
       final display = status.displayStatus;
       final isOwn = activeAcc != null && display.account.id == activeAcc.accountId;
+      final cardKey = _statusCardKeys.putIfAbsent(status.id, GlobalKey.new);
 
-      return StatusCard(
-        key: ValueKey('status_${status.id}'),
-        status: status,
-        isCompact: widget.isDeckColumn,
-        showDislike: caps.supportsDislikes,
-        isSelected: widget.selectedStatusId == display.id,
-        onTap: () => widget.onSelectStatus(display),
+      return KeyedSubtree(
+        key: cardKey,
+        child: StatusCard(
+          key: ValueKey('status_${status.id}'),
+          status: status,
+          isCompact: widget.isDeckColumn,
+          showDislike: caps.supportsDislikes,
+          isSelected: widget.selectedStatusId == display.id || _focusedStatusId == status.id,
+          onTap: () {
+            _focusedStatusId = status.id;
+            _scheduleSaveReadingPosition(status.id);
+            widget.onSelectStatus(display);
+          },
         onReply: () async {
           final posted = await showComposerDialog(context, replyTo: display);
           if (posted != null) _refreshFromServer();
@@ -998,6 +1190,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         onHashtagTap: widget.onOpenHashtag,
         onAccountTap: _handleAccountTap,
         onDelete: isOwn ? () => _deleteStatus(status) : null,
+      ),
       );
     }
 
@@ -1087,12 +1280,32 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       onPressed: () async {
                         final client = ref.read(apiClientProvider);
                         if (client == null) return;
-                        if (isFollowingTag) {
-                          await client.unfollowTag(widget.spec.param!);
-                        } else {
-                          await client.followTag(widget.spec.param!);
+                        final tag = widget.spec.param!;
+                        try {
+                          if (isFollowingTag) {
+                            await client.unfollowTag(tag);
+                          } else {
+                            await client.followTag(tag);
+                          }
+                          ref.invalidate(followedTagsProvider);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  isFollowingTag
+                                      ? context.tr('#$tag entfolgt.', 'Unfollowed #$tag.')
+                                      : context.tr('#$tag wird jetzt gefolgt.', 'Now following #$tag.'),
+                                ),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+                            );
+                          }
                         }
-                        ref.invalidate(followedTagsProvider);
                       },
                       icon: Icon(
                         isFollowingTag ? Icons.check_rounded : Icons.add_rounded,
@@ -1723,7 +1936,51 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                                         child: Center(child: CircularProgressIndicator()),
                                       );
                                     }
-                                    return buildStatusCard(visibleStatuses[index]);
+                                    final card = buildStatusCard(visibleStatuses[index]);
+                                    if (savedReadIdx > 0 && index == savedReadIdx) {
+                                      return Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 20,
+                                              vertical: 6,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Divider(
+                                                    color: cs.primary.withValues(alpha: 0.45),
+                                                  ),
+                                                ),
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(horizontal: 10),
+                                                  child: Text(
+                                                    context.tr(
+                                                      'Zuletzt bis hier gelesen',
+                                                      'Last read position',
+                                                    ),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: cs.primary,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Expanded(
+                                                  child: Divider(
+                                                    color: cs.primary.withValues(alpha: 0.45),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          card,
+                                        ],
+                                      );
+                                    }
+                                    return card;
                                   },
                                 ),
                               ),
@@ -1773,6 +2030,66 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                             ],
                           ),
                         ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (showJumpToLastRead && badgeCount == 0)
+                Positioned(
+                  bottom: 18,
+                  right: 18,
+                  child: Material(
+                    elevation: 4,
+                    shadowColor: Colors.black.withValues(alpha: 0.35),
+                    color: Theme.of(context).cardTheme.color,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: cs.primary.withValues(alpha: 0.55)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
+                            onTap: () => _jumpToSavedReadMarker(visibleStatuses),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.arrow_downward_rounded,
+                                    size: 15,
+                                    color: cs.primary,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    context.tr('Zuletzt gelesen', 'Last read'),
+                                    style: TextStyle(
+                                      color: cs.primary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
+                            onTap: () => setState(() => _readMarkerDismissed = true),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 7, 10, 7),
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 15,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

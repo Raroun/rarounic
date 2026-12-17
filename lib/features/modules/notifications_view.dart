@@ -75,7 +75,21 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
         byId[n.id] = n;
       }
       for (final n in unseenNative) {
-        byId.putIfAbsent(n.id, () => n);
+        final existing = byId[n.id];
+        if (existing == null) {
+          byId[n.id] = n;
+        } else if (existing.dismissed) {
+          // Native Friendica API still reports seen == 0 -> ensure it appears in Unread
+          // so the tab always stays in sync with the sidebar bell badge.
+          byId[n.id] = FriendicaNotification(
+            id: existing.id,
+            type: existing.type,
+            createdAt: existing.createdAt,
+            account: existing.account,
+            status: existing.status,
+            dismissed: false,
+          );
+        }
       }
       final merged = byId.values.toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -100,6 +114,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
     try {
       await client.handleFollowRequest(req.id, action);
       setState(() => _followRequests.removeWhere((a) => a.id == req.id));
+      ref.invalidate(unreadNotificationCountProvider);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

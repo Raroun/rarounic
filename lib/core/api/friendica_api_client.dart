@@ -72,6 +72,31 @@ class FriendicaApiClient {
     return FriendicaInstance.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Fetches custom emojis registered on the Friendica or Mastodon instance
+  /// (`GET /api/v1/custom_emojis`).
+  Future<List<({String shortcode, String url, String category})>> getCustomEmojis() async {
+    try {
+      final data = await _getJson('/api/v1/custom_emojis');
+      if (data is! List) return const [];
+      final out = <({String shortcode, String url, String category})>[];
+      for (final item in data.whereType<Map<String, dynamic>>()) {
+        final code = item['shortcode']?.toString().trim() ?? '';
+        final url = (item['static_url'] ?? item['url'])?.toString().trim() ?? '';
+        final visible = item['visible_in_picker'] != false;
+        if (code.isNotEmpty && url.isNotEmpty && visible) {
+          out.add((
+            shortcode: code,
+            url: url,
+            category: item['category']?.toString().trim() ?? '',
+          ));
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Returns the registered OAuth application name on the Friendica server
   /// (`GET /api/v1/apps/verify_credentials`), or `null` for Basic Auth / errors.
   /// Used to detect legacy pre-rename OAuth tokens still registered as "Friendiverse".
@@ -1080,6 +1105,61 @@ class FriendicaApiClient {
     }
   }
 
+  /// Fetches the leading bytes (default 128 KB) of an image using an HTTP
+  /// `Range` header so EXIF camera metadata can be parsed quickly without
+  /// downloading multi-megabyte originals. Never forwards our Authorization
+  /// header to third-party hosts, and falls back transparently if `Range` is rejected.
+  Future<Uint8List?> downloadImageHeaderBytes(
+    String url, {
+    int maxBytes = 131072,
+  }) async {
+    final uri = Uri.tryParse(url);
+    final baseUri = Uri.tryParse(_dio.options.baseUrl);
+    final sameHost = uri != null &&
+        baseUri != null &&
+        uri.host.isNotEmpty &&
+        uri.host.toLowerCase() == baseUri.host.toLowerCase();
+
+    final client = sameHost
+        ? _dio
+        : Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 12),
+              receiveTimeout: const Duration(seconds: 15),
+              headers: {'User-Agent': 'Rarounic/0.9.1'},
+            ),
+          );
+
+    try {
+      final resp = await client.get<List<int>>(
+        url,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {'Range': 'bytes=0-${maxBytes - 1}'},
+          validateStatus: (s) => s != null && (s == 200 || s == 206),
+        ),
+      );
+      final data = resp.data;
+      if (data != null && data.isNotEmpty) return Uint8List.fromList(data);
+    } catch (_) {
+      // Some servers (or files smaller than maxBytes) reject Range with 416/400 -> retry plain GET
+      try {
+        final resp = await client.get<List<int>>(
+          url,
+          options: Options(
+            responseType: ResponseType.bytes,
+            validateStatus: (s) => s != null && s == 200,
+          ),
+        );
+        final data = resp.data;
+        if (data != null && data.isNotEmpty) return Uint8List.fromList(data);
+      } catch (_) {}
+    } finally {
+      if (!sameHost) client.close();
+    }
+    return null;
+  }
+
   Future<void> deletePhoto(String photoId) async {
     await _postJson('/api/friendica/photo/delete', data: {'photo_id': photoId});
   }
@@ -1183,8 +1263,24 @@ class FriendicaApiClient {
         if (id.isEmpty) continue;
         final name = item['name']?.toString() ?? 'Friendica';
         final photo = item['photo']?.toString() ?? '';
-        final msg = (item['msg']?.toString() ?? '').replaceAll(RegExp(r'<[^>]+>'), '').trim();
-        final url = item['url']?.toString() ?? '';
+        final rawMsg = item['msg']?.toString() ?? '';
+        final rawPlain = item['msg_plain']?.toString() ?? '';
+        final rawHtml = item['msg_html']?.toString() ?? '';
+        final cleanMsg = _cleanNativeNotificationText(
+          plain: rawPlain,
+          html: rawHtml,
+          bbcode: rawMsg,
+        );
+        final profileUrl = item['url']?.toString() ?? '';
+        var postUrl = item['link']?.toString().trim() ?? '';
+        if (postUrl.isEmpty) {
+          final m = RegExp(r'\[url=([^\]]+/display/[^\]]+)\]', caseSensitive: false)
+              .firstMatch(rawMsg);
+          if (m != null) postUrl = m.group(1)!.trim();
+        }
+        final rawItemId = (item['iid'] ?? item['item_id'] ?? item['parent'])?.toString().trim() ?? '';
+        final resolvedStatusId =
+            (rawItemId.isNotEmpty && rawItemId != '0') ? rawItemId : 'native:$id';
         final rawType = (item['otype']?.toString() ?? item['type']?.toString() ?? '').toLowerCase();
         final mappedType = rawType.contains('intro') || rawType.contains('follow')
             ? 'follow'
@@ -1207,11 +1303,11 @@ class FriendicaApiClient {
               acct: name,
               displayName: name,
               avatar: photo,
-              url: url,
+              url: profileUrl,
             ),
-            status: msg.isNotEmpty
+            status: (cleanMsg.isNotEmpty || postUrl.isNotEmpty)
                 ? FriendicaStatus(
-                    id: item['parent']?.toString() ?? id,
+                    id: resolvedStatusId,
                     createdAt: createdAt,
                     account: FriendicaAccount(
                       id: item['uid']?.toString() ?? id,
@@ -1219,10 +1315,10 @@ class FriendicaApiClient {
                       acct: name,
                       displayName: name,
                       avatar: photo,
-                      url: url,
+                      url: profileUrl,
                     ),
-                    content: '<p>$msg</p>',
-                    url: url,
+                    content: '<p>$cleanMsg</p>',
+                    url: postUrl.isNotEmpty ? postUrl : profileUrl,
                   )
                 : null,
             dismissed: false,
@@ -1235,8 +1331,65 @@ class FriendicaApiClient {
     }
   }
 
+  static String _cleanNativeNotificationText({
+    required String plain,
+    required String html,
+    required String bbcode,
+  }) {
+    if (plain.trim().isNotEmpty) return plain.trim();
+    if (html.trim().isNotEmpty) {
+      return html.replaceAll(RegExp(r'<[^>]+>'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    }
+    var text = bbcode;
+    // Replace [url=...]Label[/url] with Label, and [url]link[/url] with link
+    text = text.replaceAllMapped(
+      RegExp(r'\[url=[^\]]*\](.*?)\[/url\]', caseSensitive: false, dotAll: true),
+      (m) => m.group(1) ?? '',
+    );
+    text = text.replaceAll(RegExp(r'\[/?[a-zA-Z0-9_]+(?:=[^\]]*)?\]'), '');
+    text = text.replaceAll(RegExp(r'<[^>]+>'), '');
+    return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  /// Resolves a post URL (e.g. a Friendica `/display/<guid>` notification link)
+  /// to a full [FriendicaStatus] via `/api/v2/search?resolve=true&type=statuses`.
+  Future<FriendicaStatus?> resolveStatusByUrl(String url) async {
+    final q = url.trim();
+    if (q.isEmpty) return null;
+    try {
+      final data = await _getJson(
+        '/api/v2/search',
+        query: {'q': q, 'type': 'statuses', 'resolve': 'true', 'limit': 1},
+      );
+      if (data is Map<String, dynamic> && data['statuses'] is List) {
+        final list = (data['statuses'] as List<dynamic>).whereType<Map<String, dynamic>>();
+        if (list.isNotEmpty) {
+          return FriendicaStatus.fromJson(list.first);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> markFriendicaNotificationSeen(int id) async {
-    await _postJson('/api/friendica/notification/seen', data: {'id': id});
+    final opts = Options(contentType: Headers.formUrlEncodedContentType);
+    try {
+      await _dio.post<dynamic>(
+        '/api/friendica/notifications/seen',
+        queryParameters: {'id': id},
+        data: {'id': id.toString()},
+        options: opts,
+      );
+      return;
+    } on DioException catch (_) {
+      // Fallback to singular endpoint on Friendica versions without plural alias
+    }
+    await _dio.post<dynamic>(
+      '/api/friendica/notification/seen',
+      queryParameters: {'id': id},
+      data: {'id': id.toString()},
+      options: opts,
+    );
   }
 
   Future<void> dismissNotification(String id) async {

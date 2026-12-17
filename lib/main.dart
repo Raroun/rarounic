@@ -25,6 +25,7 @@ class RarounicApp extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final accent = ref.watch(appAccentProvider);
     final userLocale = ref.watch(appLocaleProvider);
+    final textScale = ref.watch(textScaleProvider);
 
     return MaterialApp(
       title: 'Rarounic',
@@ -44,6 +45,17 @@ class RarounicApp extends ConsumerWidget {
       darkTheme: RarounicTheme.dark(accent),
       themeAnimationDuration: const Duration(milliseconds: 280),
       themeAnimationCurve: Curves.easeInOutCubic,
+      builder: (context, child) {
+        if ((textScale - 1.0).abs() < 0.005) {
+          return child ?? const SizedBox.shrink();
+        }
+        final mq = MediaQuery.of(context);
+        final combined = (mq.textScaler.scale(1.0) * textScale).clamp(0.80, 1.80);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(combined)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const MasterPasswordGate(child: _UnlockedRarounicRoot()),
     );
   }

@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/photo_lightbox.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import '../timeline/widgets/status_card.dart';
 
@@ -74,6 +75,12 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
   late FriendicaAccount _account;
   Map<String, dynamic> _relationship = const {};
   List<FriendicaStatus> _statuses = [];
+  List<FriendicaStatus> _mediaStatuses = [];
+  String? _mediaNextMaxId;
+  bool _mediaLoaded = false;
+  bool _loadingMedia = false;
+  bool _loadingMoreMedia = false;
+  int _activeTab = 0; // 0 = Posts, 1 = Photos & Media
   Set<String> _memberCircleIds = {};
   bool _loading = true;
   bool _busy = false;
@@ -122,6 +129,92 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _loadMedia({bool loadMore = false}) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || _account.id.isEmpty) return;
+    if (loadMore) {
+      if (_loadingMoreMedia || _mediaNextMaxId == null) return;
+      setState(() => _loadingMoreMedia = true);
+    } else {
+      if (_loadingMedia) return;
+      setState(() => _loadingMedia = true);
+    }
+    try {
+      final page = await client.getAccountStatuses(
+        _account.id,
+        order: TimelineOrder.created,
+        limit: 30,
+        onlyMedia: true,
+        maxId: loadMore ? _mediaNextMaxId : null,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (loadMore) {
+          final existing = _mediaStatuses.map((s) => s.id).toSet();
+          final fresh = page.items.where((s) => !existing.contains(s.id));
+          _mediaStatuses = [..._mediaStatuses, ...fresh];
+        } else {
+          _mediaStatuses = page.items;
+        }
+        _mediaNextMaxId = page.nextCursor;
+        _mediaLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _mediaLoaded = true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loadingMedia = false;
+          _loadingMoreMedia = false;
+        });
+      }
+    }
+  }
+
+  List<({MediaAttachment media, FriendicaStatus status})> _collectMediaItems() {
+    final items = <({MediaAttachment media, FriendicaStatus status})>[];
+    final seenUrls = <String>{};
+    for (final status in _mediaStatuses) {
+      final target = status.displayStatus;
+      for (final m in target.mediaAttachments) {
+        if (m.type != 'image' || m.url.isEmpty) continue;
+        if (seenUrls.add(m.url)) {
+          items.add((media: m, status: target));
+        }
+      }
+    }
+    return items;
+  }
+
+  void _openMediaLightbox(
+    List<({MediaAttachment media, FriendicaStatus status})> gallery,
+    int initialIndex,
+  ) {
+    showPhotoLightbox(
+      context,
+      items: gallery.map((entry) {
+        final m = entry.media;
+        final s = entry.status;
+        return LightboxItem(
+          url: m.url,
+          thumbUrl: (m.previewUrl?.isNotEmpty == true) ? m.previewUrl : m.url,
+          title: _account.effectiveName,
+          description: (m.description?.trim().isNotEmpty == true)
+              ? m.description!.trim()
+              : (s.plainText.trim().isNotEmpty ? s.plainText.trim() : null),
+          openExternalUrl: m.url,
+          onOpenPost: widget.onSelectStatus == null
+              ? null
+              : () {
+                  Navigator.of(context).pop();
+                  widget.onSelectStatus!(s);
+                },
+        );
+      }).toList(),
+      initialIndex: initialIndex,
+    );
   }
 
   Future<void> _toggleFollow() async {
@@ -492,27 +585,188 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                     ),
                     const SizedBox(height: 12),
 
-                    // Recent Posts
-                    Text(
-                      context.tr('Beiträge (${_statuses.length})', 'Posts (${_statuses.length})'),
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w800),
+                    // Tab switcher: Posts vs Photos & Media gallery
+                    Row(
+                      children: [
+                        ChoiceChip(
+                          avatar: const Icon(Icons.article_outlined, size: 16),
+                          label: Text(
+                            context.tr(
+                              'Beiträge (${_statuses.length})',
+                              'Posts (${_statuses.length})',
+                            ),
+                          ),
+                          selected: _activeTab == 0,
+                          onSelected: (_) => setState(() => _activeTab = 0),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.photo_library_outlined, size: 16),
+                          label: Text(
+                            _mediaLoaded
+                                ? context.tr(
+                                    'Fotos & Medien (${_collectMediaItems().length})',
+                                    'Photos & Media (${_collectMediaItems().length})',
+                                  )
+                                : context.tr('Fotos & Medien', 'Photos & Media'),
+                          ),
+                          selected: _activeTab == 1,
+                          onSelected: (_) {
+                            setState(() => _activeTab = 1);
+                            if (!_mediaLoaded && !_loadingMedia) {
+                              _loadMedia();
+                            }
+                          },
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    for (final s in _statuses)
-                      StatusCard(
-                        status: s,
-                        isCompact: true,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          widget.onSelectStatus?.call(s);
-                        },
-                      ),
+                    const SizedBox(height: 10),
+                    if (_activeTab == 0) ...[
+                      if (_statuses.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 28),
+                          child: Center(
+                            child: Text(
+                              context.tr('Keine Beiträge gefunden.', 'No posts found.'),
+                              style: TextStyle(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                        )
+                      else
+                        for (final s in _statuses)
+                          StatusCard(
+                            status: s,
+                            isCompact: true,
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              widget.onSelectStatus?.call(s);
+                            },
+                          ),
+                    ] else
+                      _buildMediaGalleryTab(context, cs),
                   ],
                 ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildMediaGalleryTab(BuildContext context, ColorScheme cs) {
+    if (_loadingMedia && !_mediaLoaded) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 40),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final gallery = _collectMediaItems();
+    if (gallery.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.photo_library_outlined, size: 40, color: cs.onSurfaceVariant),
+              const SizedBox(height: 8),
+              Text(
+                context.tr('Keine öffentlichen Fotos gefunden.', 'No photos found.'),
+                style: TextStyle(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final isWide = MediaQuery.sizeOf(context).width >= 600;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: isWide ? 4 : 3,
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            childAspectRatio: 1.0,
+          ),
+          itemCount: gallery.length,
+          itemBuilder: (ctx, idx) {
+            final entry = gallery[idx];
+            final m = entry.media;
+            final thumb = (m.previewUrl?.isNotEmpty == true) ? m.previewUrl! : m.url;
+            final hasAlt = m.description != null && m.description!.trim().isNotEmpty;
+
+            return GestureDetector(
+              onTap: () => _openMediaLightbox(gallery, idx),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl: thumb,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 360,
+                      placeholder: (_, _) => Container(
+                        color: cs.surfaceContainerHighest,
+                        child: const Center(
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      ),
+                      errorWidget: (_, _, _) => Container(
+                        color: cs.surfaceContainerHighest,
+                        child: const Icon(Icons.broken_image_outlined),
+                      ),
+                    ),
+                    if (hasAlt)
+                      Positioned(
+                        left: 5,
+                        bottom: 5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'ALT',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        if (_mediaNextMaxId != null) ...[
+          const SizedBox(height: 12),
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: _loadingMoreMedia ? null : () => _loadMedia(loadMore: true),
+              icon: _loadingMoreMedia
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.expand_more_rounded, size: 18),
+              label: Text(context.tr('Mehr Fotos laden', 'Load more photos')),
+            ),
+          ),
+        ],
       ],
     );
   }

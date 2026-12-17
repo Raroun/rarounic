@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/models/friendica_models.dart';
+import '../../../shared/photo_lightbox.dart';
 import '../../../shared/platform_logo.dart';
 import 'friendica_html_body.dart';
 
@@ -576,6 +578,16 @@ class _StatusCardState extends State<StatusCard> {
                                 : context.tr('Thread stummschalten', 'Mute thread'),
                           ),
                         ),
+                      if (s.plainText.trim().isNotEmpty)
+                        PopupMenuItem(
+                          value: 'copy_text',
+                          child: Text(context.tr('Text kopieren', 'Copy text')),
+                        ),
+                      if (s.url != null && s.url!.isNotEmpty)
+                        PopupMenuItem(
+                          value: 'copy_link',
+                          child: Text(context.tr('Link kopieren', 'Copy link')),
+                        ),
                       if (s.url != null && s.url!.isNotEmpty)
                         PopupMenuItem(
                           value: 'open',
@@ -596,6 +608,24 @@ class _StatusCardState extends State<StatusCard> {
                         widget.onTogglePin?.call();
                       } else if (value == 'mute') {
                         widget.onToggleMute?.call();
+                      } else if (value == 'copy_text') {
+                        Clipboard.setData(ClipboardData(text: s.plainText.trim()));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              context.tr('Beitragstext kopiert.', 'Post text copied.'),
+                            ),
+                          ),
+                        );
+                      } else if (value == 'copy_link' && s.url != null) {
+                        Clipboard.setData(ClipboardData(text: s.url!));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              context.tr('Beitrags-Link kopiert.', 'Post link copied.'),
+                            ),
+                          ),
+                        );
                       } else if (value == 'open' && s.url != null) {
                         launchUrl(Uri.parse(s.url!), mode: LaunchMode.externalApplication);
                       } else if (value == 'delete') {
@@ -762,13 +792,15 @@ class _StatusCardState extends State<StatusCard> {
           Wrap(
             spacing: 6,
             runSpacing: 6,
-            children: images.map((img) {
+            children: images.asMap().entries.map((entry) {
+              final imgIdx = entry.key;
+              final img = entry.value;
               final isGif = img.url.toLowerCase().endsWith('.gif');
               final url = isGif
                   ? img.url
                   : (img.previewUrl?.isNotEmpty == true ? img.previewUrl! : img.url);
               return GestureDetector(
-                onTap: () => _showImageDialog(context, img),
+                onTap: () => _showImagesLightbox(context, images, imgIdx),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: Stack(
@@ -848,49 +880,30 @@ class _StatusCardState extends State<StatusCard> {
     );
   }
 
-  void _showImageDialog(BuildContext context, MediaAttachment img) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton.icon(
-                    onPressed: () =>
-                        launchUrl(Uri.parse(img.url), mode: LaunchMode.externalApplication),
-                    icon: const Icon(Icons.open_in_new, size: 16),
-                    label: Text(ctx.tr('Original', 'Original')),
-                  ),
-                  const SizedBox(width: 4),
-                  FilledButton.tonalIcon(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                    label: Text(ctx.tr('Schließen', 'Close')),
-                  ),
-                ],
-              ),
+  void _showImagesLightbox(
+    BuildContext context,
+    List<MediaAttachment> images,
+    int initialIndex,
+  ) {
+    final target = widget.status.displayStatus;
+    final author = target.account.effectiveName;
+
+    showPhotoLightbox(
+      context,
+      items: images
+          .map(
+            (img) => LightboxItem(
+              url: img.url,
+              thumbUrl: img.previewUrl?.isNotEmpty == true ? img.previewUrl : img.url,
+              title: author,
+              description: img.description?.trim().isNotEmpty == true
+                  ? img.description!.trim()
+                  : null,
+              openExternalUrl: img.url,
             ),
-            Flexible(
-              child: InteractiveViewer(
-                minScale: 0.5,
-                maxScale: 5.0,
-                child: CachedNetworkImage(imageUrl: img.url, fit: BoxFit.contain),
-              ),
-            ),
-            if (img.description != null && img.description!.trim().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(img.description!, style: Theme.of(ctx).textTheme.bodySmall),
-              ),
-          ],
-        ),
-      ),
+          )
+          .toList(),
+      initialIndex: initialIndex,
     );
   }
 

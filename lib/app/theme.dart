@@ -165,6 +165,23 @@ class RarounicTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: Color.alphaBlend(accent.primary.withValues(alpha: 0.08), Colors.white),
+        contentTextStyle: const TextStyle(
+          color: Color(0xFF0F172A),
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+        ),
+        actionTextColor: accent.primary,
+        closeIconColor: const Color(0xFF64748B),
+        elevation: 6,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: accent.primary.withValues(alpha: 0.38), width: 1.2),
+        ),
+      ),
       extensions: const [lightSidebar],
     );
   }
@@ -220,6 +237,23 @@ class RarounicTheme {
         backgroundColor: sidebarBg,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: Color.alphaBlend(accent.primary.withValues(alpha: 0.14), cardBg),
+        contentTextStyle: const TextStyle(
+          color: Color(0xFFF1F5F9),
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+        ),
+        actionTextColor: cs.primary,
+        closeIconColor: const Color(0xFF94A3B8),
+        elevation: 6,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: accent.primary.withValues(alpha: 0.50), width: 1.2),
+        ),
       ),
       extensions: const [darkSidebar],
     );
