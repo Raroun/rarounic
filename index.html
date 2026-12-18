@@ -250,7 +250,7 @@
       flex-wrap: wrap;
       justify-content: center;
       gap: 12px;
-      margin-bottom: 22px;
+      margin-bottom: 40px;
     }
 
     .btn-primary {
@@ -294,26 +294,9 @@
       text-decoration: none;
     }
 
-    .trust-strip {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 10px 22px;
-      color: var(--muted);
-      font-size: 13px;
-      font-weight: 500;
-      margin-bottom: 42px;
-    }
-    .trust-strip > span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .trust-strip svg { color: var(--accent); }
-
     /* Interactive App Window Mockup */
     .mockup-wrap {
-      max-width: 1060px;
+      max-width: 1140px;
       margin: 0 auto;
       text-align: left;
     }
@@ -362,8 +345,111 @@
 
     .app-layout {
       display: grid;
-      grid-template-columns: 205px 1fr 295px;
-      min-height: 410px;
+      grid-template-columns: 196px 1fr 268px;
+      min-height: 430px;
+    }
+
+    /* Authentic Sidebar Compose & XMPP Online Pill */
+    .m-compose-btn {
+      margin: 8px 8px 4px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--accent);
+      color: var(--on-accent);
+      font-size: 11.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .m-xmpp-pill {
+      background: rgba(34, 197, 94, 0.16) !important;
+      color: #4ADE80 !important;
+      border: 1px solid rgba(34, 197, 94, 0.3);
+    }
+
+    /* Multi-Deck 2-Column Live View */
+    .m-deck-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 10px;
+      flex: 1;
+    }
+    .m-deck-col {
+      background: color-mix(in srgb, var(--sidebar) 65%, var(--bg));
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .m-deck-col-head {
+      height: 34px;
+      padding: 0 10px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+    .m-deck-col-body {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+    .m-mini-post {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 11px;
+      position: relative;
+    }
+    .m-read-divider {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 9.5px;
+      color: var(--accent);
+      font-weight: 700;
+      margin: 1px 0;
+    }
+    .m-read-divider::before,
+    .m-read-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: color-mix(in srgb, var(--accent) 40%, transparent);
+    }
+    .m-proto-masto {
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(99, 100, 255, 0.18);
+      color: #A5B4FC;
+    }
+    .m-proto-bsky {
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(14, 165, 233, 0.18);
+      color: #38BDF8;
+    }
+    .m-proto-fr {
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.16);
+      color: #34D399;
     }
 
     /* Mockup Sidebar */
@@ -398,10 +484,226 @@
       border-radius: 9px;
       color: var(--muted);
       font-weight: 600;
+      border: none;
+      background: transparent;
+      width: 100%;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s;
+    }
+    .m-nav-item:hover {
+      background: color-mix(in srgb, var(--text) 6%, transparent);
+      color: var(--text);
     }
     .m-nav-item.active {
       background: var(--accent-soft);
       color: var(--accent);
+    }
+
+    /* Interactive Mockup Views & Friendica UI Components */
+    .m-view { display: none; flex-direction: column; flex: 1; }
+    .m-view.active { display: flex; }
+
+    .m-mobile-tabs {
+      display: none;
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--sidebar-border);
+      overflow-x: auto;
+    }
+    .m-mtab {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .m-mtab.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .m-filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 2px;
+    }
+    .m-chip {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .m-chip.active {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+      color: var(--accent);
+    }
+    .m-acl-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      color: #34D399;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .m-forum-tag {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Photo Studio Mockup Grid */
+    .m-photo-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .m-tile {
+      height: 92px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .m-tile-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .m-tile-foot {
+      font-size: 9.5px;
+      color: rgba(241, 245, 249, 0.85);
+      display: flex;
+      justify-content: space-between;
+      background: linear-gradient(transparent, rgba(6, 13, 22, 0.72));
+      margin: -6px;
+      padding: 12px 6px 5px;
+    }
+    .m-alt-pill {
+      background: rgba(56, 189, 248, 0.9);
+      color: #06131E;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .m-lock-pill {
+      background: rgba(245, 158, 11, 0.88);
+      color: #1F1302;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* Calendar Mockup Grid */
+    .m-cal-grid {
+      display: grid;
+      grid-template-columns: 32px repeat(7, 1fr);
+      gap: 4px;
+      font-size: 10px;
+    }
+    .m-cal-head {
+      text-align: center;
+      color: var(--muted);
+      font-weight: 700;
+      padding: 2px 0;
+    }
+    .m-cal-kw {
+      display: grid;
+      place-items: center;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--subtle);
+      background: var(--surface);
+      border-radius: 6px;
+    }
+    .m-cal-day {
+      min-height: 46px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .m-cal-day.today {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .m-ev-pill {
+      font-size: 8.5px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .m-ev-blue { background: var(--accent-soft); color: var(--accent); }
+    .m-ev-pink { background: rgba(236, 72, 153, 0.2); color: #F472B6; }
+
+    /* Circles & Forums Mockup */
+    .m-cf-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .m-cf-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .m-cf-card h4 {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .m-cf-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--surface);
+      margin-bottom: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .m-cf-row:last-child { margin-bottom: 0; }
+    .m-cf-count {
+      font-size: 10.5px;
+      color: var(--muted);
+      font-weight: 700;
     }
     .m-nav-left {
       display: inline-flex;
@@ -558,14 +860,15 @@
     .m-hover-pop {
       position: absolute;
       right: 12px;
-      bottom: 36px;
-      width: 175px;
+      bottom: 42px;
+      width: 162px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 11px;
       padding: 8px 10px;
       box-shadow: var(--shadow-md);
       font-size: 11px;
+      z-index: 2;
     }
     .m-hover-pop-head {
       font-weight: 800;
@@ -1039,7 +1342,9 @@
       .nav-links { display: none; }
       .app-layout { grid-template-columns: 1fr; }
       .m-sidebar { display: none; }
+      .m-mobile-tabs { display: flex; }
       .m-hover-pop { display: none; }
+      .m-cf-grid, .m-deck-cols { grid-template-columns: 1fr; }
       .bento-grid, .split-grid { grid-template-columns: 1fr; }
       .download-grid { grid-template-columns: repeat(2, 1fr); }
       section { padding: 48px 0; }
@@ -1116,22 +1421,6 @@
           </a>
         </div>
 
-        <div class="trust-strip">
-          <span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-            Windows · macOS · Linux
-          </span>
-          <span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-            Android · iOS
-          </span>
-          <span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span data-i18n-de>100 % Kostenlos · Kein Tracking · Keine zentralen Server</span>
-            <span data-i18n-en>100% Free · Zero Tracking · No Central Servers</span>
-          </span>
-        </div>
-
         <!-- Pixel-authentic Rarounic App Window Showcase -->
         <div class="mockup-wrap">
           <div class="app-window" aria-label="Rarounic App Vorschau">
@@ -1144,124 +1433,401 @@
               <span style="font-size:11px;opacity:.75;">Strg+K · Deck · XMPP</span>
             </div>
 
+            <!-- Mobile View Switcher -->
+            <div class="m-mobile-tabs" role="tablist">
+              <button class="m-mtab active" type="button" data-mview="deck"><span data-i18n-de>Deck-Modus</span><span data-i18n-en>Deck Mode</span></button>
+              <button class="m-mtab" type="button" data-mview="network"><span data-i18n-de>Netzwerk</span><span data-i18n-en>Network</span></button>
+              <button class="m-mtab" type="button" data-mview="photos"><span data-i18n-de>Foto-Studio</span><span data-i18n-en>Photo Studio</span></button>
+              <button class="m-mtab" type="button" data-mview="calendar"><span data-i18n-de>Kalender</span><span data-i18n-en>Calendar</span></button>
+              <button class="m-mtab" type="button" data-mview="circles"><span data-i18n-de>Kreise &amp; Foren</span><span data-i18n-en>Circles &amp; Forums</span></button>
+            </div>
+
             <div class="app-layout">
-              <!-- Sidebar -->
+              <!-- Sidebar (authentic Rarounic structure) -->
               <aside class="m-sidebar">
                 <div class="m-bar">
                   <span style="display:inline-flex;align-items:center;gap:7px;">
                     <span class="m-mini-av" style="width:22px;height:22px;background:#0284C7;font-size:10px;">A</span>
-                    <span>Alex</span>
+                    <span style="line-height:1.15;">
+                      <span style="display:block;font-size:12px;">Alex</span>
+                      <span style="display:block;font-size:9.5px;color:var(--muted);font-weight:500;">@alex@friendica…</span>
+                    </span>
                   </span>
-                  <span style="color:var(--accent);font-size:11px;"><span data-i18n-de>+ Neu</span><span data-i18n-en>+ New</span></span>
+                </div>
+                <div class="m-compose-btn">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  <span data-i18n-de>Neuer Beitrag</span><span data-i18n-en>New Post</span>
                 </div>
                 <div class="m-nav">
-                  <div class="m-nav-item active">
+                  <div class="m-nav-sep" style="margin-top:2px;">Streams</div>
+                  <button class="m-nav-item active" type="button" data-mview="deck">
                     <span class="m-nav-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="18" rx="1"/></svg>
+                      <span data-i18n-de>Deck-Modus</span><span data-i18n-en>Deck Mode</span>
+                    </span>
+                  </button>
+                  <button class="m-nav-item" type="button" data-mview="network">
+                    <span class="m-nav-left">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
                       <span data-i18n-de>Netzwerk</span><span data-i18n-en>Network</span>
                     </span>
-                  </div>
-                  <div class="m-nav-item">
+                  </button>
+                  <div class="m-nav-sep"><span data-i18n-de>Medien &amp; Module</span><span data-i18n-en>Media &amp; Modules</span></div>
+                  <button class="m-nav-item" type="button" data-mview="photos">
                     <span class="m-nav-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg>
-                      <span data-i18n-de>Lokal</span><span data-i18n-en>Local</span>
-                    </span>
-                  </div>
-                  <div class="m-nav-sep"><span data-i18n-de>Friendica Module</span><span data-i18n-en>Friendica Modules</span></div>
-                  <div class="m-nav-item">
-                    <span class="m-nav-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                      <span data-i18n-de>Meldungen</span><span data-i18n-en>Notifications</span>
-                    </span>
-                    <span class="m-badge">2</span>
-                  </div>
-                  <div class="m-nav-item">
-                    <span class="m-nav-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                      <span data-i18n-de>Nachrichten</span><span data-i18n-en>Direct Messages</span>
-                    </span>
-                  </div>
-                  <div class="m-nav-item">
-                    <span class="m-nav-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                       <span data-i18n-de>Foto-Studio</span><span data-i18n-en>Photo Studio</span>
                     </span>
-                  </div>
-                  <div class="m-nav-item">
+                  </button>
+                  <button class="m-nav-item" type="button" data-mview="calendar">
                     <span class="m-nav-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                       <span data-i18n-de>Kalender</span><span data-i18n-en>Calendar</span>
                     </span>
-                  </div>
-                  <div class="m-nav-item">
+                    <span class="m-badge">2</span>
+                  </button>
+                  <button class="m-nav-item" type="button" data-mview="circles">
                     <span class="m-nav-left">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                      <span>XMPP Chat</span>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+                      <span data-i18n-de>Kreise &amp; Foren</span><span data-i18n-en>Circles &amp; Forums</span>
                     </span>
-                    <span class="m-online-dot"></span>
+                  </button>
+                  <div class="m-nav-sep"><span data-i18n-de>Kommunikation</span><span data-i18n-en>Communication</span></div>
+                  <div class="m-nav-item m-xmpp-pill" style="cursor:default;">
+                    <span class="m-nav-left">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      <span>XMPP (Online)</span>
+                    </span>
                   </div>
                 </div>
               </aside>
 
-              <!-- Center Timeline Stream -->
+              <!-- Center Interactive Views -->
               <div class="m-stream">
-                <div class="m-bar">
-                  <span data-i18n-de>Netzwerk (Home)</span>
-                  <span data-i18n-en>Network (Home)</span>
-                  <span style="font-size:11px;color:var(--muted);font-weight:600;"><span data-i18n-de>Multi-Deck · Kreise</span><span data-i18n-en>Multi-Deck · Circles</span></span>
-                </div>
-                <div class="m-stream-body">
-                  <div class="m-post">
-                    <div class="m-post-head">
-                      <div class="m-avatar" style="background:linear-gradient(135deg,#0EA5E9,#2563EB);">E</div>
-                      <div class="m-post-meta">
-                        <div class="m-post-name">Elena <span class="m-proto">Friendica</span></div>
-                        <div class="m-post-handle">@elena@friendica.example · <span data-i18n-de>vor 12 Min.</span><span data-i18n-en>12m ago</span></div>
+                <!-- VIEW 0 (DEFAULT): Real Multi-Deck Mode (2 Live Columns side-by-side!) -->
+                <div class="m-view active" data-mview-panel="deck">
+                  <div class="m-bar">
+                    <span style="display:inline-flex;align-items:center;gap:6px;">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.1"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="18" rx="1"/></svg>
+                      <span data-i18n-de>Deck-Modus (Live-Spalten)</span>
+                      <span data-i18n-en>Deck Mode (Live Columns)</span>
+                    </span>
+                    <span style="display:inline-flex;gap:6px;">
+                      <span class="m-chip"><span data-i18n-de>+ Spalte</span><span data-i18n-en>+ Column</span></span>
+                      <span class="m-chip active"><span data-i18n-de>Fokus</span><span data-i18n-en>Focus</span></span>
+                    </span>
+                  </div>
+                  <div class="m-deck-cols">
+                    <!-- Column 1: Netzwerk -->
+                    <div class="m-deck-col">
+                      <div class="m-deck-col-head">
+                        <span><span data-i18n-de>Netzwerk</span><span data-i18n-en>Network</span></span>
+                        <span style="font-size:10px;color:var(--muted);">⟳ ×</span>
                       </div>
-                    </div>
-                    <div class="m-post-title">
-                      <span data-i18n-de>Willkommen im dezentralen Fediverse</span>
-                      <span data-i18n-en>Welcome to the decentralized Fediverse</span>
-                    </div>
-                    <p class="m-post-text">
-                      <span data-i18n-de>Kreise, Foren, Fotoalben, echte BBCode-Vorschau und direkte XMPP-Integration — alles sauber unter einer Oberfläche vereint.</span>
-                      <span data-i18n-en>Circles, forums, photo albums, live BBCode preview, and built-in XMPP chat — all cleanly unified in one native app.</span>
-                    </p>
-                    <div class="m-photo">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                      <span data-i18n-de>Vollbild-Lightbox &amp; Fotoalben</span>
-                      <span data-i18n-en>Fullscreen Lightbox &amp; Albums</span>
-                      <span class="m-alt-badge">ALT</span>
-                      <span class="m-exif-badge"><span data-i18n-de>GPS bereinigt</span><span data-i18n-en>GPS stripped</span></span>
-                    </div>
-                    <div class="m-actions">
-                      <span class="m-act">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                        4
-                      </span>
-                      <span class="m-act">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-                        2
-                      </span>
-                      <span class="m-act liked">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg>
-                        3
-                      </span>
-                      <span class="m-act">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg>
-                      </span>
+                      <div class="m-deck-col-body">
+                        <div class="m-mini-post">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                            <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
+                              <span class="m-mini-av" style="background:#0EA5E9;">E</span>
+                              <span>Elena</span>
+                            </span>
+                            <span class="m-proto-fr">Friendica</span>
+                          </div>
+                          <div style="font-weight:700;margin-bottom:3px;"><span data-i18n-de>Sonnenuntergang am See</span><span data-i18n-en>Sunset by the lake</span></div>
+                          <div class="m-photo" style="height:68px;margin-bottom:6px;background:linear-gradient(180deg,#0F2940 0%,#1B4B6B 52%,#D97706 100%);">
+                            <svg viewBox="0 0 300 75" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:.72;">
+                              <circle cx="72" cy="30" r="12" fill="#FDE68A" opacity="0.85"/>
+                              <path d="M0 62 L55 34 L120 58 L195 28 L255 56 L300 40 L300 75 L0 75 Z" fill="#0D2234"/>
+                            </svg>
+                            <span class="m-alt-badge" style="left:6px;bottom:6px;font-size:8.5px;">ALT</span>
+                            <span class="m-exif-badge" style="right:6px;bottom:6px;font-size:8.5px;"><span data-i18n-de>GPS bereinigt</span><span data-i18n-en>GPS stripped</span></span>
+                          </div>
+                          <div class="m-actions" style="gap:10px;font-size:10.5px;">
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 4</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg> 2</span>
+                            <span class="m-act liked"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg> 3</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg></span>
+                          </div>
+                        </div>
+
+                        <div class="m-read-divider"><span data-i18n-de>Zuletzt bis hier gelesen</span><span data-i18n-en>Read up to here</span></div>
+
+                        <div class="m-mini-post">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                            <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
+                              <span class="m-mini-av" style="background:#6364FF;">L</span>
+                              <span>Lukas</span>
+                            </span>
+                            <span class="m-proto-masto">Mastodon</span>
+                          </div>
+                          <div style="color:var(--muted);line-height:1.4;margin-bottom:5px;">
+                            <span data-i18n-de>Alle Protokolle in einer Timeline — Friendica, Mastodon, Bluesky &amp; RSS vereint.</span>
+                            <span data-i18n-en>Every protocol in one timeline — Friendica, Mastodon, Bluesky &amp; RSS unified.</span>
+                          </div>
+                          <div class="m-actions" style="gap:10px;font-size:10.5px;">
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 2</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg> 5</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/></svg> 9</span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
-                    <!-- Reaction Hover Pop-up Preview -->
-                    <div class="m-hover-pop" aria-hidden="true">
-                      <div class="m-hover-pop-head">
-                        <span style="color:var(--accent);">👍</span>
-                        <span data-i18n-de>Gefällt mir (3)</span>
-                        <span data-i18n-en>Liked by (3)</span>
+                    <!-- Column 2: Forum / Kreis -->
+                    <div class="m-deck-col">
+                      <div class="m-deck-col-head">
+                        <span style="color:var(--accent);"><span data-i18n-de>!fotografie · Forum</span><span data-i18n-en>!photography · Forum</span></span>
+                        <span style="font-size:10px;color:var(--muted);">⟳ ×</span>
                       </div>
-                      <div class="m-hover-row"><span class="m-mini-av" style="background:#EC4899;">L</span><span>Lukas</span></div>
-                      <div class="m-hover-row"><span class="m-mini-av" style="background:#0EA5E9;">M</span><span>Maya</span></div>
-                      <div class="m-hover-row"><span class="m-mini-av" style="background:#10B981;">J</span><span>Jonas</span></div>
+                      <div class="m-deck-col-body">
+                        <div class="m-mini-post">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                            <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
+                              <span class="m-mini-av" style="background:#10B981;">J</span>
+                              <span>Jonas</span>
+                            </span>
+                            <span class="m-acl-pill" style="font-size:9px;padding:1px 5px;"><span data-i18n-de>Kreis</span><span data-i18n-en>Circle</span></span>
+                          </div>
+                          <div style="color:var(--muted);line-height:1.4;margin-bottom:5px;">
+                            <span data-i18n-de>Neues Album mit 18 Bildern im Foto-Studio freigegeben. Alle ALT-Texte sind dabei!</span>
+                            <span data-i18n-en>Shared a new 18-photo album from Photo Studio with full ALT descriptions!</span>
+                          </div>
+                          <div class="m-actions" style="gap:10px;font-size:10.5px;">
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 6</span>
+                            <span class="m-act liked"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg> 7</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg></span>
+                          </div>
+                        </div>
+
+                        <div class="m-mini-post">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                            <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
+                              <span class="m-mini-av" style="background:#0EA5E9;">M</span>
+                              <span>Maya</span>
+                            </span>
+                            <span class="m-proto-bsky">Bluesky</span>
+                          </div>
+                          <div style="color:var(--muted);line-height:1.4;margin-bottom:5px;">
+                            <span data-i18n-de>Dank Multi-Deck habe ich Netzwerk, Foren und XMPP-Chat gleichzeitig im Blick.</span>
+                            <span data-i18n-en>With Multi-Deck I keep Network, Forums, and XMPP chat visible side by side.</span>
+                          </div>
+                          <div class="m-actions" style="gap:10px;font-size:10.5px;">
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 1</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg> 3</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/></svg> 5</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- VIEW 1: Netzwerk (Friendica Timeline + Circles + Protocol Filters + Dislike + Reaction Pop-up) -->
+                <div class="m-view" data-mview-panel="network">
+                  <div class="m-bar">
+                    <span data-i18n-de>Netzwerk (Home)</span>
+                    <span data-i18n-en>Network (Home)</span>
+                    <span style="font-size:11px;color:var(--muted);font-weight:600;"><span data-i18n-de>Multi-Deck · Aktivität</span><span data-i18n-en>Multi-Deck · Activity</span></span>
+                  </div>
+                  <div class="m-stream-body">
+                    <div class="m-filter-row">
+                      <span class="m-chip active"><span data-i18n-de>Alle</span><span data-i18n-en>All</span></span>
+                      <span class="m-chip">Friendica</span>
+                      <span class="m-chip">Mastodon</span>
+                      <span class="m-chip">Bluesky</span>
+                      <span class="m-chip"><span data-i18n-de>Kreis: Freunde</span><span data-i18n-en>Circle: Friends</span></span>
+                    </div>
+
+                    <div class="m-post">
+                      <div class="m-post-head">
+                        <div class="m-avatar" style="background:linear-gradient(135deg,#0EA5E9,#2563EB);">E</div>
+                        <div class="m-post-meta">
+                          <div class="m-post-name">
+                            Elena
+                            <span class="m-proto">Friendica</span>
+                            <span class="m-acl-pill">
+                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                              <span data-i18n-de>Freunde</span><span data-i18n-en>Friends</span>
+                            </span>
+                          </div>
+                          <div class="m-post-handle">@elena@friendica.example · <span data-i18n-de>vor 12 Min.</span><span data-i18n-en>12m ago</span></div>
+                        </div>
+                      </div>
+                      <div class="m-post-title">
+                        <span data-i18n-de>Sonnenuntergang am See</span>
+                        <span data-i18n-en>Sunset by the lake</span>
+                      </div>
+                      <p class="m-post-text">
+                        <span data-i18n-de>Neues Album im Foto-Studio hochgeladen — GPS-Daten wurden automatisch entfernt. Schaut mal rein in <span class="m-forum-tag">!fotografie</span>!</span>
+                        <span data-i18n-en>Uploaded a new album in Photo Studio — GPS metadata was stripped automatically. Check it out in <span class="m-forum-tag">!photography</span>!</span>
+                      </p>
+                      <div class="m-photo" style="height:102px;background:linear-gradient(180deg,#0F2940 0%,#1B4B6B 52%,#D97706 100%);">
+                        <svg viewBox="0 0 420 110" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:.72;">
+                          <circle cx="96" cy="48" r="18" fill="#FDE68A" opacity="0.85"/>
+                          <path d="M0 90 L70 54 L145 84 L235 42 L330 82 L420 58 L420 110 L0 110 Z" fill="#0D2234"/>
+                          <path d="M0 98 L110 74 L210 92 L310 70 L420 94 L420 110 L0 110 Z" fill="#091825"/>
+                        </svg>
+                        <span class="m-alt-badge">ALT</span>
+                        <span class="m-exif-badge" style="left:46px;right:auto;"><span data-i18n-de>GPS bereinigt</span><span data-i18n-en>GPS stripped</span></span>
+                      </div>
+                      <div class="m-actions">
+                        <span class="m-act">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                          4
+                        </span>
+                        <span class="m-act">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                          2
+                        </span>
+                        <span class="m-act liked">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg>
+                          3
+                        </span>
+                        <span class="m-act" title="Friendica Dislike">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg>
+                        </span>
+                      </div>
+
+                      <!-- Reaction Hover Pop-up Preview (cleanly positioned) -->
+                      <div class="m-hover-pop" aria-hidden="true">
+                        <div class="m-hover-pop-head">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--accent)"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg>
+                          <span data-i18n-de>Gefällt mir (3)</span>
+                          <span data-i18n-en>Liked by (3)</span>
+                        </div>
+                        <div class="m-hover-row"><span class="m-mini-av" style="background:#EC4899;">L</span><span>Lukas</span></div>
+                        <div class="m-hover-row"><span class="m-mini-av" style="background:#0EA5E9;">M</span><span>Maya</span></div>
+                        <div class="m-hover-row"><span class="m-mini-av" style="background:#10B981;">J</span><span>Jonas</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- VIEW 2: Foto-Studio (Albums, ALT badges, Private Lock, EXIF stripping) -->
+                <div class="m-view" data-mview-panel="photos">
+                  <div class="m-bar">
+                    <span data-i18n-de>Foto-Studio &amp; Alben</span>
+                    <span data-i18n-en>Photo Studio &amp; Albums</span>
+                    <span class="m-acl-pill"><span data-i18n-de>EXIF/GPS-Schutz aktiv</span><span data-i18n-en>EXIF/GPS strip on</span></span>
+                  </div>
+                  <div class="m-stream-body">
+                    <div class="m-filter-row">
+                      <span class="m-chip active"><span data-i18n-de>Natur 2026 (18)</span><span data-i18n-en>Nature 2026 (18)</span></span>
+                      <span class="m-chip"><span data-i18n-de>Familie (9)</span><span data-i18n-en>Family (9)</span></span>
+                      <span class="m-chip"><span data-i18n-de>Rezepte (12)</span><span data-i18n-en>Recipes (12)</span></span>
+                    </div>
+                    <div class="m-photo-grid">
+                      <div class="m-tile" style="background:linear-gradient(135deg,#0F4C81,#38BDF8);">
+                        <div class="m-tile-top"><span class="m-alt-pill">ALT</span></div>
+                        <div class="m-tile-foot"><span>see_abend.jpg</span><span>2.4 MB</span></div>
+                      </div>
+                      <div class="m-tile" style="background:linear-gradient(135deg,#065F46,#34D399);">
+                        <div class="m-tile-top"><span class="m-alt-pill">ALT</span></div>
+                        <div class="m-tile-foot"><span>waldweg.jpg</span><span>3.1 MB</span></div>
+                      </div>
+                      <div class="m-tile" style="background:linear-gradient(135deg,#7C2D12,#FB923C);">
+                        <div class="m-tile-top"><span class="m-alt-pill">ALT</span><span class="m-lock-pill">Kreis</span></div>
+                        <div class="m-tile-foot"><span>lagerfeuer.jpg</span><span>1.9 MB</span></div>
+                      </div>
+                      <div class="m-tile" style="background:linear-gradient(135deg,#312E81,#818CF8);">
+                        <div class="m-tile-top"><span class="m-alt-pill">ALT</span></div>
+                        <div class="m-tile-foot"><span>sternenhimmel.png</span><span>4.2 MB</span></div>
+                      </div>
+                      <div class="m-tile" style="background:linear-gradient(135deg,#831843,#F472B6);">
+                        <div class="m-tile-top"><span class="m-lock-pill">Privat</span></div>
+                        <div class="m-tile-foot"><span>garten_sommer.jpg</span><span>2.8 MB</span></div>
+                      </div>
+                      <div class="m-tile" style="background:linear-gradient(135deg,#1E3A5F,#14B8A6);">
+                        <div class="m-tile-top"><span class="m-alt-pill">ALT</span></div>
+                        <div class="m-tile-foot"><span>kueste_nord.jpg</span><span>3.5 MB</span></div>
+                      </div>
+                    </div>
+                    <div style="font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;padding-top:2px;">
+                      <span data-i18n-de>Sammel-Aktionen · Vollbild-Diashow · Direkt in DMs/Beiträge einfügen</span>
+                      <span data-i18n-en>Bulk actions · Fullscreen slideshow · Insert directly into posts &amp; DMs</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- VIEW 3: Kalender (ISO Weeks, Birthdays, Events, .ics Export) -->
+                <div class="m-view" data-mview-panel="calendar">
+                  <div class="m-bar">
+                    <span data-i18n-de>Kalender &amp; Events</span>
+                    <span data-i18n-en>Calendar &amp; Events</span>
+                    <span class="m-chip active">.ics Export</span>
+                  </div>
+                  <div class="m-stream-body">
+                    <div class="m-cal-grid">
+                      <div class="m-cal-head">KW</div>
+                      <div class="m-cal-head"><span data-i18n-de>Mo</span><span data-i18n-en>Mo</span></div>
+                      <div class="m-cal-head"><span data-i18n-de>Di</span><span data-i18n-en>Tu</span></div>
+                      <div class="m-cal-head"><span data-i18n-de>Mi</span><span data-i18n-en>We</span></div>
+                      <div class="m-cal-head"><span data-i18n-de>Do</span><span data-i18n-en>Th</span></div>
+                      <div class="m-cal-head"><span data-i18n-de>Fr</span><span data-i18n-en>Fr</span></div>
+                      <div class="m-cal-head"><span data-i18n-de>Sa</span><span data-i18n-en>Sa</span></div>
+                      <div class="m-cal-head"><span data-i18n-de>So</span><span data-i18n-en>Su</span></div>
+
+                      <div class="m-cal-kw">51</div>
+                      <div class="m-cal-day">14</div>
+                      <div class="m-cal-day">15</div>
+                      <div class="m-cal-day">16<span class="m-ev-pill m-ev-blue"><span data-i18n-de>Plausch</span><span data-i18n-en>Meetup</span></span></div>
+                      <div class="m-cal-day">17</div>
+                      <div class="m-cal-day today">18<span class="m-ev-pill m-ev-blue">Release</span></div>
+                      <div class="m-cal-day">19</div>
+                      <div class="m-cal-day">20</div>
+
+                      <div class="m-cal-kw">52</div>
+                      <div class="m-cal-day">21</div>
+                      <div class="m-cal-day">22<span class="m-ev-pill m-ev-pink">Elena 🎂</span></div>
+                      <div class="m-cal-day">23</div>
+                      <div class="m-cal-day">24</div>
+                      <div class="m-cal-day">25</div>
+                      <div class="m-cal-day">26</div>
+                      <div class="m-cal-day">27</div>
+                    </div>
+                    <div class="m-cf-card" style="padding:10px 12px;">
+                      <div style="font-size:11px;font-weight:800;color:var(--accent);margin-bottom:5px;"><span data-i18n-de>Als Nächstes</span><span data-i18n-en>Up Next</span></div>
+                      <div style="display:flex;justify-content:space-between;font-size:12px;">
+                        <span><strong><span data-i18n-de>Community-Treffen (Videocall)</span><span data-i18n-en>Community Meetup (Video Call)</span></strong></span>
+                        <span style="color:var(--muted);"><span data-i18n-de>Heute · 19:00</span><span data-i18n-en>Today · 19:00</span></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- VIEW 4: Kreise & Foren (Friendica Circles ACL + Forums) -->
+                <div class="m-view" data-mview-panel="circles">
+                  <div class="m-bar">
+                    <span data-i18n-de>Kreise &amp; Foren</span>
+                    <span data-i18n-en>Circles &amp; Forums</span>
+                    <span style="font-size:11px;color:var(--muted);font-weight:600;">Friendica ACL</span>
+                  </div>
+                  <div class="m-stream-body">
+                    <div class="m-cf-grid">
+                      <div class="m-cf-card">
+                        <h4>
+                          <span data-i18n-de>Deine Kreise</span><span data-i18n-en>Your Circles</span>
+                          <span class="m-acl-pill">ACL</span>
+                        </h4>
+                        <div class="m-cf-row"><span><span data-i18n-de>Familie</span><span data-i18n-en>Family</span></span><span class="m-cf-count">8</span></div>
+                        <div class="m-cf-row"><span><span data-i18n-de>Freunde</span><span data-i18n-en>Friends</span></span><span class="m-cf-count">24</span></div>
+                        <div class="m-cf-row"><span><span data-i18n-de>Fotografie</span><span data-i18n-en>Photography</span></span><span class="m-cf-count">15</span></div>
+                        <div class="m-cf-row"><span>Open Source</span><span class="m-cf-count">19</span></div>
+                      </div>
+                      <div class="m-cf-card">
+                        <h4>
+                          <span data-i18n-de>Abonnierte Foren</span><span data-i18n-en>Subscribed Forums</span>
+                          <span class="m-proto">!</span>
+                        </h4>
+                        <div class="m-cf-row"><span class="m-forum-tag">!friendica</span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                        <div class="m-cf-row"><span class="m-forum-tag"><span data-i18n-de>!fotografie</span><span data-i18n-en>!photography</span></span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                        <div class="m-cf-row"><span class="m-forum-tag">!opensource</span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                        <div class="m-cf-row"><span class="m-forum-tag">!fediverse</span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                      </div>
+                    </div>
+                    <div style="font-size:11.5px;color:var(--muted);">
+                      <span data-i18n-de>Jeder Kreis und jedes Forum lässt sich als eigene Multi-Deck-Spalte anheften oder direkt als Sichtbarkeitsgruppe beim Schreiben wählen.</span>
+                      <span data-i18n-en>Pin any circle or forum as its own Multi-Deck column, or pick it as your post audience right in the composer.</span>
                     </div>
                   </div>
                 </div>
@@ -1303,10 +1869,10 @@
             </div>
           </div>
 
-          <!-- Interactive App Accent Switcher -->
+          <!-- Interactive Hint + App Accent Switcher -->
           <div class="accent-bar">
-            <span data-i18n-de>App-Akzentfarbe live testen:</span>
-            <span data-i18n-en>Try Rarounic accent colors live:</span>
+            <span data-i18n-de>Links im Fenster durch die Friendica-Module klicken · Akzentfarbe:</span>
+            <span data-i18n-en>Click the Friendica modules in the sidebar · Accent:</span>
             <div class="swatch-row" role="group" aria-label="Akzentfarben">
               <button class="swatch active" type="button" style="background:#38BDF8;" data-accent="#38BDF8" data-accent2="#0284C7" data-on-accent="#06131E" title="Frio Petrol"></button>
               <button class="swatch" type="button" style="background:#0EA5E9;" data-accent="#0EA5E9" data-accent2="#2563EB" data-on-accent="#FFFFFF" title="Friendica Ocean"></button>
@@ -1738,6 +2304,21 @@
       document.querySelectorAll('.swatch').forEach(function (btn) {
         btn.addEventListener('click', function () {
           applyAccent(btn.dataset.accent, btn.dataset.accent2, btn.dataset.onAccent, true);
+        });
+      });
+
+      // Interactive Friendica module tabs inside the App Window preview
+      function selectMockupView(viewId) {
+        document.querySelectorAll('[data-mview]').forEach(function (el) {
+          el.classList.toggle('active', el.dataset.mview === viewId);
+        });
+        document.querySelectorAll('[data-mview-panel]').forEach(function (panel) {
+          panel.classList.toggle('active', panel.dataset.mviewPanel === viewId);
+        });
+      }
+      document.querySelectorAll('[data-mview]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectMockupView(btn.dataset.mview);
         });
       });
 
