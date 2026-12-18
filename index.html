@@ -1,0 +1,1792 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark" data-lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rarounic — Nativer Friendica-Client für Desktop &amp; Mobil</title>
+  <meta name="description" content="Rarounic ist ein freier, unabhängiger Open-Source-Client speziell für Friendica (und Mastodon + XMPP) — für Windows, macOS, Linux, Android und iOS. Ohne Werbung, ohne Tracking, AGPL-3.0.">
+  <meta property="og:title" content="Rarounic — Nativer Client für Friendica">
+  <meta property="og:description" content="Multi-Deck, Foto-Studio mit EXIF-Schutz, Kalender, OMEMO-XMPP-Chat und Windows-Portable-Modus. Frei unter AGPL-3.0, ohne Tracking.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rarounic.app/">
+  <meta property="og:image" content="https://rarounic.app/assets/icon/rarounic_logo_square.png">
+  <meta name="theme-color" content="#111C26">
+  <link rel="icon" type="image/png" href="assets/icon/rarounic_logo.png">
+  <style>
+    :root {
+      /* Exact Rarounic Frio Petrol Dark Palette (lib/app/theme.dart) */
+      --bg: #15222E;
+      --sidebar: #111C26;
+      --surface: #1A2936;
+      --card: #1E2F3D;
+      --card-hover: #233748;
+      --border: #2B4154;
+      --sidebar-border: #243849;
+      --text: #F1F5F9;
+      --muted: #8FA6BA;
+      --subtle: #6D859B;
+      --accent: #38BDF8;
+      --accent-2: #0284C7;
+      --on-accent: #06131E;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --accent-glow: rgba(56, 189, 248, 0.22);
+      --green: #22C55E;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --amber: #F59E0B;
+      --shadow-lg: 0 28px 70px rgba(4, 10, 18, 0.55);
+      --shadow-md: 0 12px 32px rgba(4, 10, 18, 0.35);
+      --radius: 16px;
+    }
+
+    [data-theme="light"] {
+      /* Exact Rarounic Light Palette (lib/app/theme.dart) */
+      --bg: #EEF3F7;
+      --sidebar: #F8FAFC;
+      --surface: #E5EDF4;
+      --card: #FFFFFF;
+      --card-hover: #F8FBFE;
+      --border: #DCE5EE;
+      --sidebar-border: #DCE5EE;
+      --text: #0F172A;
+      --muted: #5A6E82;
+      --subtle: #64748B;
+      --accent-soft: rgba(2, 132, 199, 0.11);
+      --accent-glow: rgba(2, 132, 199, 0.16);
+      --shadow-lg: 0 24px 60px rgba(15, 23, 42, 0.12);
+      --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Bilingual visibility — !important ensures no layout rule can ever unhide the inactive language */
+    html[data-lang="de"] [data-i18n-en],
+    html[data-lang="en"] [data-i18n-de] { display: none !important; }
+
+    /* Ambient Hero Glow */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      background:
+        radial-gradient(900px 520px at 50% -8%, var(--accent-glow), transparent 68%),
+        radial-gradient(560px 420px at 85% 24%, color-mix(in srgb, var(--accent-2) 14%, transparent), transparent 72%);
+    }
+
+    /* Sticky Topbar (56px matching RarounicTheme.topBarHeight) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      height: 56px;
+      background: color-mix(in srgb, var(--sidebar) 88%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--sidebar-border);
+    }
+
+    .topbar-inner {
+      max-width: 1180px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: block;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+    }
+    .beta-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .nav-links a {
+      color: var(--muted);
+      transition: color 0.15s;
+    }
+    .nav-links a:hover {
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, transform 0.12s;
+    }
+    .icon-btn:hover {
+      border-color: var(--accent);
+      background: var(--card-hover);
+      text-decoration: none;
+    }
+
+    /* Container & Sections */
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    section {
+      padding: 68px 0;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 42px;
+      text-align: center;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 22px;
+    }
+    .hero-badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 3px var(--green-soft);
+    }
+    .hero-badge strong { color: var(--text); }
+
+    .hero h1 {
+      margin: 0 auto 16px;
+      max-width: 820px;
+      font-size: clamp(32px, 5.4vw, 56px);
+      font-weight: 850;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+    }
+    .hero h1 .accent-text {
+      background: linear-gradient(120deg, var(--accent), color-mix(in srgb, var(--accent-2) 70%, #ffffff));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-sub {
+      margin: 0 auto 30px;
+      max-width: 660px;
+      font-size: clamp(15.5px, 2vw, 18.5px);
+      color: var(--muted);
+      line-height: 1.58;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      height: 46px;
+      padding: 0 22px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: var(--on-accent);
+      font-weight: 800;
+      font-size: 14.5px;
+      box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 30%, transparent);
+      transition: transform 0.14s, filter 0.14s;
+    }
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+      text-decoration: none;
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      height: 46px;
+      padding: 0 20px;
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 14.5px;
+      transition: border-color 0.14s, background 0.14s, transform 0.14s;
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      background: var(--card-hover);
+      transform: translateY(-1px);
+      text-decoration: none;
+    }
+
+    .trust-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 22px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 42px;
+    }
+    .trust-strip > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .trust-strip svg { color: var(--accent); }
+
+    /* Interactive App Window Mockup */
+    .mockup-wrap {
+      max-width: 1060px;
+      margin: 0 auto;
+      text-align: left;
+    }
+
+    .app-window {
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      box-shadow: var(--shadow-lg);
+    }
+
+    .window-chrome {
+      height: 36px;
+      padding: 0 14px;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--sidebar-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .chrome-dots {
+      display: flex;
+      gap: 7px;
+    }
+    .chrome-dots span {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      opacity: 0.78;
+    }
+    .chrome-dots span:nth-child(1) { background: #EF4444; }
+    .chrome-dots span:nth-child(2) { background: #F59E0B; }
+    .chrome-dots span:nth-child(3) { background: #22C55E; }
+    .chrome-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 700;
+      color: var(--text);
+      font-size: 12px;
+    }
+    .chrome-title img { width: 16px; height: 16px; border-radius: 4px; }
+
+    .app-layout {
+      display: grid;
+      grid-template-columns: 205px 1fr 295px;
+      min-height: 410px;
+    }
+
+    /* Mockup Sidebar */
+    .m-sidebar {
+      background: var(--sidebar);
+      border-right: 1px solid var(--sidebar-border);
+      display: flex;
+      flex-direction: column;
+    }
+    .m-bar {
+      height: 48px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--sidebar-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .m-nav {
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 12.5px;
+    }
+    .m-nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 9px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .m-nav-item.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .m-nav-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .m-badge {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+    .m-nav-sep {
+      margin: 8px 10px 4px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--subtle);
+    }
+
+    /* Mockup Center Stream */
+    .m-stream {
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+    }
+    .m-stream-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .m-post {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      position: relative;
+    }
+    .m-post-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 9px;
+    }
+    .m-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .m-post-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .m-post-name {
+      font-weight: 700;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .m-post-handle {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .m-proto {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .m-post-title {
+      font-weight: 800;
+      font-size: 14px;
+      margin: 0 0 5px;
+    }
+    .m-post-text {
+      font-size: 12.5px;
+      color: color-mix(in srgb, var(--text) 88%, var(--muted));
+      margin: 0 0 10px;
+      line-height: 1.5;
+    }
+    .m-photo {
+      height: 112px;
+      border-radius: 10px;
+      background:
+        radial-gradient(circle at 22% 30%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 55%),
+        radial-gradient(circle at 78% 72%, rgba(16, 185, 129, 0.35), transparent 55%),
+        linear-gradient(135deg, #102436, #1C3A4E);
+      border: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(241, 245, 249, 0.72);
+      font-size: 11.5px;
+      font-weight: 600;
+      gap: 6px;
+    }
+    .m-alt-badge {
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      background: rgba(6, 13, 22, 0.82);
+      color: #F8FAFC;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 5px;
+      letter-spacing: 0.04em;
+    }
+    .m-exif-badge {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      background: rgba(16, 185, 129, 0.22);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: #86EFAC;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .m-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      position: relative;
+    }
+    .m-act {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 600;
+    }
+    .m-act.liked { color: var(--accent); }
+
+    /* Floating Friendica-style Reaction Pop-up in Mockup */
+    .m-hover-pop {
+      position: absolute;
+      right: 12px;
+      bottom: 36px;
+      width: 175px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 8px 10px;
+      box-shadow: var(--shadow-md);
+      font-size: 11px;
+    }
+    .m-hover-pop-head {
+      font-weight: 800;
+      margin-bottom: 5px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .m-hover-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 0;
+      color: var(--text);
+    }
+    .m-mini-av {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 8.5px;
+      font-weight: 800;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    /* Mockup Right XMPP Panel */
+    .m-xmpp {
+      background: var(--bg);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+    .m-xmpp-head {
+      height: 48px;
+      padding: 0 12px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .m-xmpp-title {
+      font-weight: 800;
+      font-size: 12.5px;
+      line-height: 1.2;
+    }
+    .m-xmpp-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .m-online-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      display: inline-block;
+    }
+    .m-xmpp-msgs {
+      flex: 1;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .m-bubble {
+      max-width: 88%;
+      padding: 8px 10px;
+      border-radius: 12px;
+      line-height: 1.4;
+    }
+    .m-bubble.in {
+      background: var(--card);
+      border: 1px solid var(--border);
+      align-self: flex-start;
+    }
+    .m-bubble.out {
+      background: var(--accent);
+      color: var(--on-accent);
+      align-self: flex-end;
+      font-weight: 500;
+    }
+    .m-bubble-sender {
+      font-size: 10.5px;
+      font-weight: 800;
+      margin-bottom: 2px;
+    }
+    .m-bubble-time {
+      font-size: 9.5px;
+      opacity: 0.72;
+      margin-top: 3px;
+    }
+    .m-react-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      color: var(--accent);
+      align-self: flex-start;
+    }
+    .m-readers {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      margin-top: -2px;
+    }
+    .m-readers .m-mini-av {
+      margin-left: -4px;
+      border: 1.5px solid var(--bg);
+    }
+    .m-xmpp-input {
+      margin: 8px 10px 10px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Live App Accent Switcher Strip */
+    .accent-bar {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .swatch-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .swatch {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.14s, border-color 0.14s;
+      padding: 0;
+    }
+    .swatch:hover { transform: scale(1.16); }
+    .swatch.active {
+      border-color: var(--text);
+      transform: scale(1.12);
+    }
+
+    /* Section Headers */
+    .section-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 42px;
+    }
+    .section-eyebrow {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    .section-head h2 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3.6vw, 36px);
+      font-weight: 850;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15.5px;
+    }
+
+    /* Feature Bento Grid */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .feature-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      transition: border-color 0.18s, transform 0.18s, background 0.18s;
+    }
+    .feature-card:hover {
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+      transform: translateY(-2px);
+      background: var(--card-hover);
+    }
+    .f-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+    }
+    .feature-card h3 {
+      margin: 0 0 8px;
+      font-size: 16.5px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+    .feature-card p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .f-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 14px;
+    }
+    .f-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    /* Split Highlight (Desktop vs Mobile / XMPP) */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    .highlight-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+    }
+    .highlight-panel h3 {
+      margin: 0 0 12px;
+      font-size: 19px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .highlight-panel h3 svg { color: var(--accent); flex-shrink: 0; }
+    .check-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .check-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .check-list li strong { color: var(--text); }
+    .check-list svg {
+      color: var(--green);
+      flex-shrink: 0;
+      margin-top: 3px;
+    }
+
+    /* Download Section */
+    .download-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+    }
+    .dl-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: border-color 0.16s, transform 0.16s;
+    }
+    .dl-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+    .dl-card.recommended {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow-md);
+    }
+    .dl-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .dl-os {
+      font-weight: 800;
+      font-size: 15.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dl-os svg { color: var(--accent); }
+    .dl-rec-pill {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: none;
+    }
+    .dl-card.recommended .dl-rec-pill { display: inline-block; }
+    .dl-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .dl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      width: 100%;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+    .dl-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .dl-card.recommended .dl-btn {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-color: transparent;
+      color: var(--on-accent);
+    }
+    .dl-card.recommended .dl-btn:hover {
+      filter: brightness(1.06);
+      color: var(--on-accent);
+    }
+    .dl-sublink {
+      display: block;
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .dl-sublink:hover { color: var(--accent); }
+
+    .beta-note {
+      margin-top: 20px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .beta-note svg { color: var(--accent); flex-shrink: 0; margin-top: 2px; }
+    .beta-note strong { color: var(--text); }
+
+    /* Open Source Banner */
+    .oss-banner {
+      background:
+        radial-gradient(600px 260px at 15% 0%, var(--accent-soft), transparent 70%),
+        var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 32px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .oss-banner h2 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 3vw, 28px);
+      font-weight: 850;
+      letter-spacing: -0.02em;
+    }
+    .oss-banner p {
+      margin: 0;
+      max-width: 600px;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--sidebar);
+      padding: 28px 0;
+      margin-top: 24px;
+    }
+    .footer-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .footer-links a { color: var(--muted); font-weight: 600; }
+    .footer-links a:hover { color: var(--text); text-decoration: none; }
+
+    /* Responsive */
+    @media (max-width: 1020px) {
+      .app-layout { grid-template-columns: 180px 1fr; }
+      .m-xmpp { display: none; }
+      .bento-grid { grid-template-columns: repeat(2, 1fr); }
+      .download-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 760px) {
+      .nav-links { display: none; }
+      .app-layout { grid-template-columns: 1fr; }
+      .m-sidebar { display: none; }
+      .m-hover-pop { display: none; }
+      .bento-grid, .split-grid { grid-template-columns: 1fr; }
+      .download-grid { grid-template-columns: repeat(2, 1fr); }
+      section { padding: 48px 0; }
+      .hero { padding: 42px 0 28px; }
+      .oss-banner { padding: 26px 22px; }
+    }
+    @media (max-width: 480px) {
+      .download-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <!-- Sticky Topbar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <img src="assets/icon/rarounic_logo.png" alt="Rarounic Logo">
+        <span>Rarounic</span>
+        <span class="beta-pill">Beta</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navigation">
+        <a href="#features"><span data-i18n-de>Funktionen</span><span data-i18n-en>Features</span></a>
+        <a href="#xmpp"><span data-i18n-de>XMPP &amp; Datenschutz</span><span data-i18n-en>XMPP &amp; Privacy</span></a>
+        <a href="#download">Download</a>
+        <a href="privacy/"><span data-i18n-de>Datenschutz</span><span data-i18n-en>Privacy</span></a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="icon-btn" id="lang-toggle" type="button" title="Sprache wechseln / Switch language">EN</button>
+        <button class="icon-btn" id="theme-toggle" type="button" title="Hell / Dunkel umschalten" aria-label="Theme">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <a class="icon-btn" href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener" aria-label="GitHub">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.38-1.33-1.75-1.33-1.75-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12 12 0 0 0 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <a class="hero-badge" id="release-badge" href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">
+          <span class="dot"></span>
+          <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.3</strong> · Open Source (AGPL-3.0)</span>
+          <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.3</strong> · Open Source (AGPL-3.0)</span>
+        </a>
+
+        <h1>
+          <span data-i18n-de>Friendica. <span class="accent-text">So nativ, wie es sein sollte.</span></span>
+          <span data-i18n-en>Friendica. <span class="accent-text">As native as it should be.</span></span>
+        </h1>
+
+        <p class="hero-sub">
+          <span data-i18n-de>Ein <strong>kostenloser</strong>, freier und unabhängiger Client speziell für <strong>Friendica</strong> — mit Multi-Deck, Foto-Studio, Kalender, OMEMO-XMPP-Chat und optionalem Mastodon-Zweitkonto. Ohne Werbung, ohne Tracking.</span>
+          <span data-i18n-en>A <strong>completely free</strong>, independent open-source client built specifically for <strong>Friendica</strong> — with Multi-Deck, Photo Studio, Calendar, OMEMO XMPP Chat, and optional Mastodon accounts. No ads, no tracking.</span>
+        </p>
+
+        <div class="cta-row">
+          <a class="btn-primary" id="hero-dl-btn" href="#download">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span id="hero-dl-label" data-i18n-de>Jetzt herunterladen</span>
+            <span id="hero-dl-label-en" data-i18n-en>Download now</span>
+          </a>
+          <a class="btn-secondary" href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span data-i18n-de>Quellcode auf GitHub</span>
+            <span data-i18n-en>Source on GitHub</span>
+          </a>
+        </div>
+
+        <div class="trust-strip">
+          <span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            Windows · macOS · Linux
+          </span>
+          <span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            Android · iOS
+          </span>
+          <span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span data-i18n-de>100 % Kostenlos · Kein Tracking · Keine zentralen Server</span>
+            <span data-i18n-en>100% Free · Zero Tracking · No Central Servers</span>
+          </span>
+        </div>
+
+        <!-- Pixel-authentic Rarounic App Window Showcase -->
+        <div class="mockup-wrap">
+          <div class="app-window" aria-label="Rarounic App Vorschau">
+            <div class="window-chrome">
+              <div class="chrome-dots"><span></span><span></span><span></span></div>
+              <div class="chrome-title">
+                <img src="assets/icon/rarounic_logo.png" alt="">
+                <span>Rarounic</span>
+              </div>
+              <span style="font-size:11px;opacity:.75;">Strg+K · Deck · XMPP</span>
+            </div>
+
+            <div class="app-layout">
+              <!-- Sidebar -->
+              <aside class="m-sidebar">
+                <div class="m-bar">
+                  <span style="display:inline-flex;align-items:center;gap:7px;">
+                    <span class="m-mini-av" style="width:22px;height:22px;background:#0284C7;font-size:10px;">A</span>
+                    <span>Alex</span>
+                  </span>
+                  <span style="color:var(--accent);font-size:11px;"><span data-i18n-de>+ Neu</span><span data-i18n-en>+ New</span></span>
+                </div>
+                <div class="m-nav">
+                  <div class="m-nav-item active">
+                    <span class="m-nav-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                      <span data-i18n-de>Netzwerk</span><span data-i18n-en>Network</span>
+                    </span>
+                  </div>
+                  <div class="m-nav-item">
+                    <span class="m-nav-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg>
+                      <span data-i18n-de>Lokal</span><span data-i18n-en>Local</span>
+                    </span>
+                  </div>
+                  <div class="m-nav-sep"><span data-i18n-de>Friendica Module</span><span data-i18n-en>Friendica Modules</span></div>
+                  <div class="m-nav-item">
+                    <span class="m-nav-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                      <span data-i18n-de>Meldungen</span><span data-i18n-en>Notifications</span>
+                    </span>
+                    <span class="m-badge">2</span>
+                  </div>
+                  <div class="m-nav-item">
+                    <span class="m-nav-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                      <span data-i18n-de>Nachrichten</span><span data-i18n-en>Direct Messages</span>
+                    </span>
+                  </div>
+                  <div class="m-nav-item">
+                    <span class="m-nav-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                      <span data-i18n-de>Foto-Studio</span><span data-i18n-en>Photo Studio</span>
+                    </span>
+                  </div>
+                  <div class="m-nav-item">
+                    <span class="m-nav-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <span data-i18n-de>Kalender</span><span data-i18n-en>Calendar</span>
+                    </span>
+                  </div>
+                  <div class="m-nav-item">
+                    <span class="m-nav-left">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      <span>XMPP Chat</span>
+                    </span>
+                    <span class="m-online-dot"></span>
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Center Timeline Stream -->
+              <div class="m-stream">
+                <div class="m-bar">
+                  <span data-i18n-de>Netzwerk (Home)</span>
+                  <span data-i18n-en>Network (Home)</span>
+                  <span style="font-size:11px;color:var(--muted);font-weight:600;"><span data-i18n-de>Multi-Deck · Kreise</span><span data-i18n-en>Multi-Deck · Circles</span></span>
+                </div>
+                <div class="m-stream-body">
+                  <div class="m-post">
+                    <div class="m-post-head">
+                      <div class="m-avatar" style="background:linear-gradient(135deg,#0EA5E9,#2563EB);">E</div>
+                      <div class="m-post-meta">
+                        <div class="m-post-name">Elena <span class="m-proto">Friendica</span></div>
+                        <div class="m-post-handle">@elena@friendica.example · <span data-i18n-de>vor 12 Min.</span><span data-i18n-en>12m ago</span></div>
+                      </div>
+                    </div>
+                    <div class="m-post-title">
+                      <span data-i18n-de>Willkommen im dezentralen Fediverse</span>
+                      <span data-i18n-en>Welcome to the decentralized Fediverse</span>
+                    </div>
+                    <p class="m-post-text">
+                      <span data-i18n-de>Kreise, Foren, Fotoalben, echte BBCode-Vorschau und direkte XMPP-Integration — alles sauber unter einer Oberfläche vereint.</span>
+                      <span data-i18n-en>Circles, forums, photo albums, live BBCode preview, and built-in XMPP chat — all cleanly unified in one native app.</span>
+                    </p>
+                    <div class="m-photo">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                      <span data-i18n-de>Vollbild-Lightbox &amp; Fotoalben</span>
+                      <span data-i18n-en>Fullscreen Lightbox &amp; Albums</span>
+                      <span class="m-alt-badge">ALT</span>
+                      <span class="m-exif-badge"><span data-i18n-de>GPS bereinigt</span><span data-i18n-en>GPS stripped</span></span>
+                    </div>
+                    <div class="m-actions">
+                      <span class="m-act">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        4
+                      </span>
+                      <span class="m-act">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                        2
+                      </span>
+                      <span class="m-act liked">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg>
+                        3
+                      </span>
+                      <span class="m-act">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg>
+                      </span>
+                    </div>
+
+                    <!-- Reaction Hover Pop-up Preview -->
+                    <div class="m-hover-pop" aria-hidden="true">
+                      <div class="m-hover-pop-head">
+                        <span style="color:var(--accent);">👍</span>
+                        <span data-i18n-de>Gefällt mir (3)</span>
+                        <span data-i18n-en>Liked by (3)</span>
+                      </div>
+                      <div class="m-hover-row"><span class="m-mini-av" style="background:#EC4899;">L</span><span>Lukas</span></div>
+                      <div class="m-hover-row"><span class="m-mini-av" style="background:#0EA5E9;">M</span><span>Maya</span></div>
+                      <div class="m-hover-row"><span class="m-mini-av" style="background:#10B981;">J</span><span>Jonas</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Docked XMPP Chat Panel -->
+              <aside class="m-xmpp">
+                <div class="m-xmpp-head">
+                  <div>
+                    <div class="m-xmpp-title">Fediverse Café</div>
+                    <div class="m-xmpp-sub"><span class="m-online-dot"></span> 6 online · 12 <span data-i18n-de>Mitglieder</span><span data-i18n-en>members</span> ›</div>
+                  </div>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.2" title="OMEMO"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </div>
+                <div class="m-xmpp-msgs">
+                  <div class="m-bubble in">
+                    <div class="m-bubble-sender" style="color:#F59E0B;">Maya</div>
+                    <div><span data-i18n-de>OMEMO &amp; Reaktionen laufen direkt mit Conversations!</span><span data-i18n-en>OMEMO &amp; reactions sync cleanly with Conversations!</span></div>
+                    <div class="m-bubble-time">20:14</div>
+                  </div>
+                  <div class="m-bubble out">
+                    <div><span data-i18n-de>Und die Mitgliederliste zeigt direkt alle aktiven Leute.</span><span data-i18n-en>And the member list shows everyone online right away.</span></div>
+                    <div class="m-bubble-time">20:15 ✓✓</div>
+                  </div>
+                  <div class="m-react-chip">👍 3</div>
+                  <div class="m-readers">
+                    <span class="m-mini-av" style="background:#0EA5E9;">L</span>
+                    <span class="m-mini-av" style="background:#F59E0B;">M</span>
+                    <span class="m-mini-av" style="background:#8B5CF6;">J</span>
+                    <span class="m-mini-av" style="background:var(--card);color:var(--muted);font-size:8px;width:19px;">+2</span>
+                  </div>
+                </div>
+                <div class="m-xmpp-input">
+                  <span data-i18n-de>XMPP-Nachricht…</span>
+                  <span data-i18n-en>XMPP message…</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </div>
+              </aside>
+            </div>
+          </div>
+
+          <!-- Interactive App Accent Switcher -->
+          <div class="accent-bar">
+            <span data-i18n-de>App-Akzentfarbe live testen:</span>
+            <span data-i18n-en>Try Rarounic accent colors live:</span>
+            <div class="swatch-row" role="group" aria-label="Akzentfarben">
+              <button class="swatch active" type="button" style="background:#38BDF8;" data-accent="#38BDF8" data-accent2="#0284C7" data-on-accent="#06131E" title="Frio Petrol"></button>
+              <button class="swatch" type="button" style="background:#0EA5E9;" data-accent="#0EA5E9" data-accent2="#2563EB" data-on-accent="#FFFFFF" title="Friendica Ocean"></button>
+              <button class="swatch" type="button" style="background:#6364FF;" data-accent="#6364FF" data-accent2="#563ACC" data-on-accent="#FFFFFF" title="Mastodon Blurple"></button>
+              <button class="swatch" type="button" style="background:#10B981;" data-accent="#10B981" data-accent2="#059669" data-on-accent="#041E15" title="Forest Emerald"></button>
+              <button class="swatch" type="button" style="background:#F59E0B;" data-accent="#F59E0B" data-accent2="#D97706" data-on-accent="#1F1302" title="Solar Amber"></button>
+              <button class="swatch" type="button" style="background:#F43F5E;" data-accent="#F43F5E" data-accent2="#E11D48" data-on-accent="#FFFFFF" title="Crimson Rose"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features Bento Grid -->
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-eyebrow">
+            <span data-i18n-de>Gebaut für Friendica</span>
+            <span data-i18n-en>Built for Friendica</span>
+          </div>
+          <h2>
+            <span data-i18n-de>Kein umgebauter Mastodon-Client.</span>
+            <span data-i18n-en>Not a retrofitted Mastodon client.</span>
+          </h2>
+          <p>
+            <span data-i18n-de>Rarounic wurde von Grund auf für die Stärken von Friendica entwickelt — und unterstützt Mastodon-Konten trotzdem sauber als Zweitkonto.</span>
+            <span data-i18n-en>Rarounic is designed from the ground up around Friendica's full feature set — while still cleanly supporting Mastodon as secondary accounts.</span>
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="feature-card">
+            <div class="f-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="18" rx="1"/></svg>
+            </div>
+            <h3><span data-i18n-de>Multi-Deck &amp; Split-View</span><span data-i18n-en>Multi-Deck &amp; Split-View</span></h3>
+            <p>
+              <span data-i18n-de>Hefte Netzwerk, Kreise, Foren oder #Hashtags als parallele Spalten an, lies Threads direkt neben der Timeline und navigiere blitzschnell per Tastatur.</span>
+              <span data-i18n-en>Pin Network, Circles, Forums, or #Hashtags as side-by-side columns, open threads beside your timeline, and navigate effortlessly via keyboard shortcuts.</span>
+            </p>
+            <div class="f-tags">
+              <span class="f-tag"><span data-i18n-de>Strg+D Deck</span><span data-i18n-en>Ctrl+D Deck</span></span>
+              <span class="f-tag"><span data-i18n-de>Strg+K Suche</span><span data-i18n-en>Ctrl+K Search</span></span>
+              <span class="f-tag">J / K / L / R</span>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="3" x2="12" y2="8"/></svg>
+            </div>
+            <h3><span data-i18n-de>Echte Friendica-Funktionen</span><span data-i18n-en>True Friendica Features</span></h3>
+            <p>
+              <span data-i18n-de>Feine Sichtbarkeit über Kreise &amp; ACLs, Foren (!gruppe), Beitragstitel, Dislikes, BBCode/Markdown mit Live-Vorschau, Reaktions-Pop-ups und direkte Moderation.</span>
+              <span data-i18n-en>Fine-grained Circles &amp; ACL visibility, forums (!group), post titles, dislikes, live BBCode/Markdown preview, reaction pop-ups, and direct post moderation.</span>
+            </p>
+            <div class="f-tags">
+              <span class="f-tag"><span data-i18n-de>Kreise &amp; Foren</span><span data-i18n-en>Circles &amp; Forums</span></span>
+              <span class="f-tag">BBCode + MD</span>
+              <span class="f-tag">Multi-Account</span>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </div>
+            <h3><span data-i18n-de>Foto-Studio &amp; EXIF-Schutz</span><span data-i18n-en>Photo Studio &amp; EXIF Protection</span></h3>
+            <p>
+              <span data-i18n-de>Verwalte Fotoalben mit Sammel-Aktionen, Vollbild-Lightbox inkl. Diashow und ALT-Badges. GPS-Koordinaten werden vor dem Upload verlustfrei lokal entfernt.</span>
+              <span data-i18n-en>Manage photo albums with bulk actions, fullscreen slideshow lightbox, and ALT badges. GPS coordinates are losslessly stripped on-device before upload.</span>
+            </p>
+            <div class="f-tags">
+              <span class="f-tag">GPS-Strip</span>
+              <span class="f-tag">ALT-Badges</span>
+              <span class="f-tag">Lightbox</span>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <h3><span data-i18n-de>XMPP-Chat mit OMEMO</span><span data-i18n-en>XMPP Chat with OMEMO</span></h3>
+            <p>
+              <span data-i18n-de>Direkt angedockt neben dem Stream: Ende-zu-Ende-Verschlüsselung, Gruppenräume mit Mitgliederliste, Lesebestätigungen, Reaktionen, Antworten &amp; verschlüsselte Dateien.</span>
+              <span data-i18n-en>Docked right beside your stream: end-to-end encryption, group rooms with live member lists, read receipts, emoji reactions, replies, and encrypted files.</span>
+            </p>
+            <div class="f-tags">
+              <span class="f-tag">OMEMO</span>
+              <span class="f-tag"><span data-i18n-de>Conversations-kompatibel</span><span data-i18n-en>Conversations-compatible</span></span>
+              <span class="f-tag"><span data-i18n-de>Gruppenräume</span><span data-i18n-en>Group Rooms</span></span>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <h3><span data-i18n-de>Kalender, DMs &amp; Entwürfe</span><span data-i18n-en>Calendar, DMs &amp; Drafts</span></h3>
+            <p>
+              <span data-i18n-de>Monatskalender mit Kalenderwochen, Geburtstags-Abgleich und .ics-Export, Private Nachrichten mit Album-Fotoauswahl und automatisch gespeicherte Entwürfe je Gespräch.</span>
+              <span data-i18n-en>Monthly calendar with ISO weeks, deduplicated birthdays &amp; .ics export, Direct Messages with album photo picker, and automatic per-conversation drafts.</span>
+            </p>
+            <div class="f-tags">
+              <span class="f-tag">.ics Export</span>
+              <span class="f-tag"><span data-i18n-de>Auto-Entwürfe</span><span data-i18n-en>Auto-Drafts</span></span>
+              <span class="f-tag"><span data-i18n-de>12 Akzentfarben</span><span data-i18n-en>12 Accent Colors</span></span>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <h3><span data-i18n-de>Portable &amp; Sicher</span><span data-i18n-en>Portable &amp; Secure</span></h3>
+            <p>
+              <span data-i18n-de>Zugangsdaten bleiben sicher im System-Tresor (DPAPI, Keychain, KeyStore). Unter Windows gibt es zusätzlich eine einzelne Portable-EXE mit optionalem Master-Kennwort.</span>
+              <span data-i18n-en>Credentials stay protected in your OS vault (DPAPI, Keychain, KeyStore). On Windows, a single-file Portable EXE with optional AES-256-GCM master password is included.</span>
+            </p>
+            <div class="f-tags">
+              <span class="f-tag">USB-Portable</span>
+              <span class="f-tag">AES-256-GCM</span>
+              <span class="f-tag"><span data-i18n-de>100 % Kostenlos</span><span data-i18n-en>100% Free</span></span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- XMPP & Privacy Split Highlight -->
+    <section id="xmpp" style="padding-top: 12px;">
+      <div class="container">
+        <div class="split-grid">
+          <div class="highlight-panel">
+            <h3>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+              <span data-i18n-de>Vollwertiger XMPP-Chat an Bord</span>
+              <span data-i18n-en>Full-Featured XMPP Chat Built In</span>
+            </h3>
+            <ul class="check-list">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong data-i18n-de>Ende-zu-Ende-Verschlüsselung (OMEMO):</strong><strong data-i18n-en>End-to-End Encryption (OMEMO):</strong> <span data-i18n-de>Textnachrichten sowie verschlüsselte Fotos &amp; Dateien, kompatibel mit Conversations, Dino &amp; Gajim.</span><span data-i18n-en>Encrypted messages, photos, and files interoperable with Conversations, Dino &amp; Gajim.</span></span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong data-i18n-de>Moderne Chat-Funktionen:</strong><strong data-i18n-en>Modern Messaging:</strong> <span data-i18n-de>Lesebestätigungen mit Avataren, Emoji-Reaktionen, Antworten, Bearbeiten &amp; Zurückziehen, Textformatierung und Multi-Client-Synchronisation.</span><span data-i18n-en>Read receipts with avatars, emoji reactions, replies, editing &amp; retraction, text styling, and multi-client history sync.</span></span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong data-i18n-de>Gruppenräume mit Überblick:</strong><strong data-i18n-en>Group Rooms with Clarity:</strong> <span data-i18n-de>Einsehbare Mitgliederliste mit Live-Online-Status, Rollen-Badges, Suche, @-Erwähnen und 1-Klick-Direktchat.</span><span data-i18n-en>Inspectable member list with live online presence, role badges, search, @mentions, and 1-click direct chats.</span></span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="highlight-panel">
+            <h3>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span data-i18n-de>Datenschutz ohne Kompromisse</span>
+              <span data-i18n-en>Privacy Without Compromise</span>
+            </h3>
+            <ul class="check-list">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong data-i18n-de>Keine zentralen Server:</strong><strong data-i18n-en>No Central Servers:</strong> <span data-i18n-de>Rarounic spricht ausschließlich direkt mit deiner Friendica-, Mastodon- und XMPP-Instanz.</span><span data-i18n-en>Rarounic connects directly and exclusively to your own Friendica, Mastodon, and XMPP servers.</span></span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong data-i18n-de>Kein Tracking, keine Werbung:</strong><strong data-i18n-en>Zero Tracking, Zero Ads:</strong> <span data-i18n-de>Keine Analyse-SDKs, keine Telemetrie — auch diese Webseite lädt keinerlei Tracker oder Drittanbieter-Schriften.</span><span data-i18n-en>No analytics SDKs or telemetry — even this website loads zero trackers or third-party fonts.</span></span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong data-i18n-de>Transparenter Quellcode:</strong><strong data-i18n-en>Transparent Open Source:</strong> <span data-i18n-de>Vollständig unter AGPL-3.0 einsehbar, plus klare <a href="privacy/">Datenschutzerklärung</a>.</span><span data-i18n-en>Fully auditable under AGPL-3.0, with a clear <a href="privacy/">Privacy Policy</a>.</span></span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Section -->
+    <section id="download">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-eyebrow">Download · <span class="js-ver">v0.9.3</span></div>
+          <h2>
+            <span data-i18n-de>Für alle deine Geräte.</span>
+            <span data-i18n-en>For all your devices.</span>
+          </h2>
+          <p>
+            <span data-i18n-de><strong>Kostenlos</strong> und ohne Anmeldung — direkte Builds aus den offiziellen GitHub Releases für jedes System.</span>
+            <span data-i18n-en><strong>Completely free</strong> with no strings attached — direct builds from the official GitHub Releases for every platform.</span>
+          </p>
+        </div>
+
+        <div class="download-grid">
+          <!-- Windows -->
+          <div class="dl-card" data-os="windows">
+            <div>
+              <div class="dl-top">
+                <div class="dl-os">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.55 10.62 4.5v7.35H3V5.55zm0 12.9 7.62 1.05v-7.25H3v6.2zm8.48 1.17L21 21v-8.75h-9.52v7.37zm0-15.24v7.47H21V3l-9.52 1.38z"/></svg>
+                  Windows
+                </div>
+                <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
+              </div>
+              <p class="dl-desc" style="margin-top:10px;">
+                <span data-i18n-de><strong>Portable Einzel-EXE</strong> ohne Installation (ideal für USB-Stick) oder klassisches ZIP.</span>
+                <span data-i18n-en><strong>Single-file Portable EXE</strong> with zero install (great for USB) or standard ZIP.</span>
+              </p>
+            </div>
+            <div>
+              <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">
+                <span data-i18n-de>Portable ZIP</span><span data-i18n-en>Portable ZIP</span>
+              </a>
+              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Windows x64 ZIP</a>
+            </div>
+          </div>
+
+          <!-- macOS -->
+          <div class="dl-card" data-os="macos">
+            <div>
+              <div class="dl-top">
+                <div class="dl-os">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3z"/></svg>
+                  macOS
+                </div>
+                <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
+              </div>
+              <p class="dl-desc" style="margin-top:10px;">
+                <span data-i18n-de>Universelles <code>.app</code>-Archiv für Apple Silicon &amp; Intel Macs mit Keychain-Anbindung.</span>
+                <span data-i18n-en>Universal <code>.app</code> archive for Apple Silicon &amp; Intel Macs with Keychain support.</span>
+              </p>
+            </div>
+            <div>
+              <a class="dl-btn js-dl-macos" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">macOS ZIP</a>
+              <span class="dl-sublink">&nbsp;</span>
+            </div>
+          </div>
+
+          <!-- Linux -->
+          <div class="dl-card" data-os="linux">
+            <div>
+              <div class="dl-top">
+                <div class="dl-os">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  Linux
+                </div>
+                <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
+              </div>
+              <p class="dl-desc" style="margin-top:10px;">
+                <span data-i18n-de>Natives x64 GTK-Bundle als <code>.tar.gz</code> mit Secret-Service-Integration.</span>
+                <span data-i18n-en>Native x64 GTK bundle as <code>.tar.gz</code> with Secret Service keyring integration.</span>
+              </p>
+            </div>
+            <div>
+              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Linux x64 tar.gz</a>
+              <span class="dl-sublink">&nbsp;</span>
+            </div>
+          </div>
+
+          <!-- Android -->
+          <div class="dl-card" data-os="android">
+            <div>
+              <div class="dl-top">
+                <div class="dl-os">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                  Android
+                </div>
+                <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
+              </div>
+              <p class="dl-desc" style="margin-top:10px;">
+                <span data-i18n-de>Eine universelle <strong>APK</strong> für alle Geräte (ARM64, ARMv7, x86_64) — direkt installierbar.</span>
+                <span data-i18n-en>Single universal <strong>APK</strong> for all devices (ARM64, ARMv7, x86_64) — ready to install.</span>
+              </p>
+            </div>
+            <div>
+              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Android APK</a>
+              <span class="dl-sublink">&nbsp;</span>
+            </div>
+          </div>
+
+          <!-- iOS -->
+          <div class="dl-card" data-os="ios">
+            <div>
+              <div class="dl-top">
+                <div class="dl-os">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><line x1="10" y1="19" x2="14" y2="19"/></svg>
+                  iOS
+                </div>
+                <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
+              </div>
+              <p class="dl-desc" style="margin-top:10px;">
+                <span data-i18n-de>Unsigniertes Build-Archiv zum eigenen Signieren (z. B. AltStore / Xcode). Noch experimentell.</span>
+                <span data-i18n-en>Unsigned archive for self-signing (e.g. AltStore / Xcode). Experimental build.</span>
+              </p>
+            </div>
+            <div>
+              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">iOS Unsigned ZIP</a>
+              <span class="dl-sublink">&nbsp;</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="beta-note">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <div>
+            <span data-i18n-de><strong>Beta-Hinweis:</strong> Rarounic befindet sich in aktiver Weiterentwicklung. Empfohlen und intensiv getestet sind <strong>Windows</strong> (insbesondere die Portable-Version), <strong>macOS</strong>, <strong>Linux</strong> und <strong>Android</strong>. Alle Releases und Änderungsprotokolle findest du auf <a href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">GitHub Releases</a>.</span>
+            <span data-i18n-en><strong>Beta Notice:</strong> Rarounic is under active development. Recommended and actively tested are <strong>Windows</strong> (especially Portable), <strong>macOS</strong>, <strong>Linux</strong>, and <strong>Android</strong>. Browse all versions and changelogs on <a href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">GitHub Releases</a>.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Open Source CTA Banner -->
+    <section style="padding-top: 12px;">
+      <div class="container">
+        <div class="oss-banner">
+          <div>
+            <h2>
+              <span data-i18n-de>Freie Software fürs freie Netz.</span>
+              <span data-i18n-en>Free software for the open web.</span>
+            </h2>
+            <p>
+              <span data-i18n-de>Rarounic steht unter der GNU AGPL-3.0. Feedback, Ideen, Übersetzungen und Fehlerberichte sind im GitHub-Repository jederzeit herzlich willkommen.</span>
+              <span data-i18n-en>Rarounic is licensed under GNU AGPL-3.0. Feedback, ideas, translations, and bug reports are always welcome on GitHub.</span>
+            </p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <a class="btn-primary" href="https://github.com/Raroun/rarounic/issues" target="_blank" rel="noopener">
+              <span data-i18n-de>Feedback &amp; Issues</span>
+              <span data-i18n-en>Feedback &amp; Issues</span>
+            </a>
+            <a class="btn-secondary" href="privacy/">
+              <span data-i18n-de>Datenschutzerklärung</span>
+              <span data-i18n-en>Privacy Policy</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="assets/icon/rarounic_logo.png" alt="" width="22" height="22" style="border-radius:5px;">
+        <span><strong>Rarounic</strong> · AGPL-3.0-or-later</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Raroun/rarounic/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="privacy/"><span data-i18n-de>Datenschutz</span><span data-i18n-en>Privacy Policy</span></a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+
+      // Theme & Language state (respects saved preference, defaults to Dark Frio Petrol + browser lang)
+      const savedTheme = localStorage.getItem('rarounic_web_theme') || 'dark';
+      const savedLang = localStorage.getItem('rarounic_web_lang') ||
+        ((navigator.language || 'de').toLowerCase().startsWith('de') ? 'de' : 'en');
+
+      function applyTheme(theme) {
+        root.setAttribute('data-theme', theme);
+        localStorage.setItem('rarounic_web_theme', theme);
+      }
+
+      function applyLang(lang) {
+        root.setAttribute('data-lang', lang);
+        root.setAttribute('lang', lang);
+        localStorage.setItem('rarounic_web_lang', lang);
+        document.getElementById('lang-toggle').textContent = lang === 'de' ? 'EN' : 'DE';
+        document.title = lang === 'de'
+          ? 'Rarounic — Nativer Friendica-Client für Desktop & Mobil'
+          : 'Rarounic — Native Friendica Client for Desktop & Mobile';
+      }
+
+      function hexToRgba(hex, alpha) {
+        const clean = hex.replace('#', '');
+        const r = parseInt(clean.substring(0, 2), 16);
+        const g = parseInt(clean.substring(2, 4), 16);
+        const b = parseInt(clean.substring(4, 6), 16);
+        return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+      }
+
+      function applyAccent(accent, accent2, onAccent, save) {
+        root.style.setProperty('--accent', accent);
+        root.style.setProperty('--accent-2', accent2);
+        root.style.setProperty('--on-accent', onAccent || '#06131E');
+        root.style.setProperty('--accent-soft', hexToRgba(accent, 0.14));
+        root.style.setProperty('--accent-glow', hexToRgba(accent, 0.22));
+        document.querySelectorAll('.swatch').forEach(function (btn) {
+          btn.classList.toggle('active', btn.dataset.accent === accent);
+        });
+        if (save) {
+          localStorage.setItem('rarounic_web_accent', JSON.stringify({
+            accent: accent,
+            accent2: accent2,
+            onAccent: onAccent || '#06131E',
+            soft: hexToRgba(accent, 0.14)
+          }));
+        }
+      }
+
+      applyTheme(savedTheme);
+      applyLang(savedLang);
+
+      const savedAccent = localStorage.getItem('rarounic_web_accent');
+      if (savedAccent) {
+        try {
+          const p = JSON.parse(savedAccent);
+          if (p.accent && p.accent2) applyAccent(p.accent, p.accent2, p.onAccent, false);
+        } catch (_) {}
+      }
+
+      document.getElementById('theme-toggle').addEventListener('click', function () {
+        applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      });
+      document.getElementById('lang-toggle').addEventListener('click', function () {
+        applyLang(root.getAttribute('data-lang') === 'de' ? 'en' : 'de');
+      });
+      document.querySelectorAll('.swatch').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          applyAccent(btn.dataset.accent, btn.dataset.accent2, btn.dataset.onAccent, true);
+        });
+      });
+
+      // Highlight visitor's OS in Download Grid (pure local UA check, no tracking)
+      const ua = (navigator.userAgent || '').toLowerCase();
+      let detectedOs = null;
+      if (ua.includes('android')) detectedOs = 'android';
+      else if (ua.includes('iphone') || ua.includes('ipad')) detectedOs = 'ios';
+      else if (ua.includes('windows')) detectedOs = 'windows';
+      else if (ua.includes('mac os') || ua.includes('macintosh')) detectedOs = 'macos';
+      else if (ua.includes('linux')) detectedOs = 'linux';
+
+      if (detectedOs) {
+        const card = document.querySelector('.dl-card[data-os="' + detectedOs + '"]');
+        if (card) card.classList.add('recommended');
+      }
+
+      // Fetch latest release (including pre-releases) from GitHub API to wire exact asset links
+      fetch('https://api.github.com/repos/Raroun/rarounic/releases?per_page=1')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (list) {
+          if (!Array.isArray(list) || !list.length) return;
+          const rel = list[0];
+          const tag = rel.tag_name || 'v0.9.3';
+          document.querySelectorAll('.js-ver').forEach(function (el) { el.textContent = tag; });
+          const badge = document.getElementById('release-badge');
+          if (badge && rel.html_url) badge.href = rel.html_url;
+
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          function findAsset(substr) {
+            const match = assets.find(function (a) {
+              return (a.name || '').toLowerCase().includes(substr.toLowerCase());
+            });
+            return match ? match.browser_download_url : (rel.html_url || null);
+          }
+
+          const map = [
+            ['.js-dl-win-portable', 'windows-portable'],
+            ['.js-dl-win-x64', 'windows-x64'],
+            ['.js-dl-macos', 'macos'],
+            ['.js-dl-linux', 'linux-x64'],
+            ['.js-dl-android', 'android.apk'],
+            ['.js-dl-ios', 'ios-unsigned']
+          ];
+          map.forEach(function (pair) {
+            const url = findAsset(pair[1]);
+            if (!url) return;
+            document.querySelectorAll(pair[0]).forEach(function (el) { el.href = url; });
+          });
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>
