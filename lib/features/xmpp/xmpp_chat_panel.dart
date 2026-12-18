@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -965,15 +966,16 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                           ),
                         ),
                       ),
-                      PopupMenuItem(
-                        value: 'diagnostics',
-                        child: Text(
-                          context.tr(
-                            'XMPP-Diagnose (Bookmarks & PEP)',
-                            'XMPP diagnostics (Bookmarks & PEP)',
+                      if (kDebugMode)
+                        PopupMenuItem(
+                          value: 'diagnostics',
+                          child: Text(
+                            context.tr(
+                              'XMPP-Diagnose (Bookmarks & PEP)',
+                              'XMPP diagnostics (Bookmarks & PEP)',
+                            ),
                           ),
                         ),
-                      ),
                       const PopupMenuDivider(),
                       PopupMenuItem(
                         value: 'disconnect',
