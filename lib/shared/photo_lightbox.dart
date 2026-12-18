@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,7 @@ class LightboxItem {
   const LightboxItem({
     required this.url,
     this.thumbUrl,
+    this.localFile,
     this.title = '',
     this.description,
     this.dimensions,
@@ -24,6 +26,7 @@ class LightboxItem {
 
   final String url;
   final String? thumbUrl;
+  final File? localFile;
   final String title;
   final String? description;
   final String? dimensions;
@@ -318,9 +321,15 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                         minScale: 0.8,
                         maxScale: 5.0,
                         child: Center(
-                          child: CachedNetworkImage(
-                            key: ValueKey('lb_img_${index}_${pageItem.url}'),
-                            imageUrl: pageItem.url,
+                          child: pageItem.localFile != null
+                              ? Image.file(
+                                  pageItem.localFile!,
+                                  key: ValueKey('lb_file_${index}_${pageItem.localFile!.path}'),
+                                  fit: BoxFit.contain,
+                                )
+                              : CachedNetworkImage(
+                                  key: ValueKey('lb_img_${index}_${pageItem.url}'),
+                                  imageUrl: pageItem.url,
                             httpHeaders: widget.httpHeaders,
                             fit: BoxFit.contain,
                             fadeInDuration: const Duration(milliseconds: 120),
@@ -649,12 +658,18 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                                         clipBehavior: Clip.antiAlias,
                                         child: Opacity(
                                           opacity: active ? 1.0 : 0.65,
-                                          child: CachedNetworkImage(
-                                            imageUrl: thumb.thumbUrl ?? thumb.url,
-                                            httpHeaders: widget.httpHeaders,
-                                            fit: BoxFit.cover,
-                                            memCacheWidth: 140,
-                                          ),
+                                          child: thumb.localFile != null
+                                              ? Image.file(
+                                                  thumb.localFile!,
+                                                  fit: BoxFit.cover,
+                                                  cacheWidth: 140,
+                                                )
+                                              : CachedNetworkImage(
+                                                  imageUrl: thumb.thumbUrl ?? thumb.url,
+                                                  httpHeaders: widget.httpHeaders,
+                                                  fit: BoxFit.cover,
+                                                  memCacheWidth: 140,
+                                                ),
                                         ),
                                       ),
                                     );

@@ -292,6 +292,14 @@ class _EventsViewState extends ConsumerState<EventsView> {
     }
   }
 
+  bool _canDeleteEvent(FriendicaEvent ev) {
+    final active = ref.read(accountsProvider).activeAccount;
+    return ev.isOwnedBy(
+      myAccountId: active?.accountId,
+      myInstanceUrl: active?.instanceUrl,
+    );
+  }
+
   Future<void> _confirmAndDeleteEvent(FriendicaEvent ev) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1126,7 +1134,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
               child: _EventCard(
                 event: ev,
                 onExportIcs: () => _exportEventIcs(ev),
-                onDelete: ev.isBirthday ? null : () => _confirmAndDeleteEvent(ev),
+                onDelete: _canDeleteEvent(ev) ? () => _confirmAndDeleteEvent(ev) : null,
               ),
             ),
 
@@ -1303,9 +1311,9 @@ class _EventsViewState extends ConsumerState<EventsView> {
                                 event: item.event,
                                 countdownText: _countdownLabel(context, item.daysUntil),
                                 onExportIcs: () => _exportEventIcs(item.event),
-                                onDelete: item.event.isBirthday
-                                    ? null
-                                    : () => _confirmAndDeleteEvent(item.event),
+                                onDelete: _canDeleteEvent(item.event)
+                                    ? () => _confirmAndDeleteEvent(item.event)
+                                    : null,
                               ),
                             ),
                         ],
@@ -1328,9 +1336,9 @@ class _EventsViewState extends ConsumerState<EventsView> {
                                 child: _EventCard(
                                   event: ev,
                                   onExportIcs: () => _exportEventIcs(ev),
-                                  onDelete: ev.isBirthday
-                                      ? null
-                                      : () => _confirmAndDeleteEvent(ev),
+                                  onDelete: _canDeleteEvent(ev)
+                                      ? () => _confirmAndDeleteEvent(ev)
+                                      : null,
                                 ),
                               ),
                             ),

@@ -3191,26 +3191,67 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                                   child: const Icon(Icons.broken_image_outlined),
                                 ),
                               ),
-                              if (photo.isGif)
+                              if (photo.desc.trim().isNotEmpty || photo.isGif)
                                 Positioned(
                                   left: 6,
                                   bottom: 6,
-                                  child: Container(
-                                    padding:
-                                        const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.72),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text(
-                                      'GIF',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.5,
-                                      ),
-                                    ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (photo.desc.trim().isNotEmpty)
+                                        Tooltip(
+                                          message: photo.desc.trim(),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: 0.76),
+                                              borderRadius: BorderRadius.circular(5),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(alpha: 0.24),
+                                                width: 0.8,
+                                              ),
+                                            ),
+                                            child: const Text(
+                                              'ALT',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.5,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (photo.desc.trim().isNotEmpty && photo.isGif)
+                                        const SizedBox(width: 4),
+                                      if (photo.isGif)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.76),
+                                            borderRadius: BorderRadius.circular(5),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(alpha: 0.24),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'GIF',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               // Top-left bulk selection circle (always 1-click accessible on Desktop,

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 enum XmppConnectionStatus {
@@ -166,6 +168,10 @@ class XmppChatMessage {
     this.edited = false,
     this.isEncrypted = false,
     this.isOmemoUndecryptable = false,
+    this.stanzaId,
+    this.replyToId,
+    this.replyToJid,
+    this.retracted = false,
   });
 
   final String id;
@@ -183,6 +189,29 @@ class XmppChatMessage {
   final bool isEncrypted;
   final bool isOmemoUndecryptable;
 
+  /// XEP-0359 server/MUC-assigned unique stanza ID (used by Conversations for
+  /// MUC XEP-0333 displayed markers, XEP-0444 reactions, XEP-0461 replies & XEP-0424 retractions).
+  final String? stanzaId;
+
+  /// XEP-0461 target message ID & sender JID when this message is a reply.
+  final String? replyToId;
+  final String? replyToJid;
+
+  /// XEP-0424 flag when the sender retracted this message.
+  final bool retracted;
+
+  /// Matches either the client stanza/origin ID or the server-stamped XEP-0359 stanza ID.
+  bool matchesId(String targetId) =>
+      targetId.isNotEmpty && (id == targetId || (stanzaId != null && stanzaId == targetId));
+
+  /// Canonical ID to reference in XEP-0333 / XEP-0444 / XEP-0461 / XEP-0424:
+  /// in MUC rooms, XEP-0359 `stanza-id` is authoritative; in 1:1 chats, `id` is standard.
+  String referenceId({bool? preferStanzaId}) {
+    final useStanza = preferStanzaId ?? isGroupchat;
+    if (useStanza && stanzaId != null && stanzaId!.isNotEmpty) return stanzaId!;
+    return id;
+  }
+
   XmppChatMessage copyWith({
     String? body,
     bool? delivered,
@@ -192,6 +221,10 @@ class XmppChatMessage {
     bool? edited,
     bool? isEncrypted,
     bool? isOmemoUndecryptable,
+    String? stanzaId,
+    String? replyToId,
+    String? replyToJid,
+    bool? retracted,
   }) =>
       XmppChatMessage(
         id: id,
@@ -208,6 +241,10 @@ class XmppChatMessage {
         edited: edited ?? this.edited,
         isEncrypted: isEncrypted ?? this.isEncrypted,
         isOmemoUndecryptable: isOmemoUndecryptable ?? this.isOmemoUndecryptable,
+        stanzaId: stanzaId ?? this.stanzaId,
+        replyToId: replyToId ?? this.replyToId,
+        replyToJid: replyToJid ?? this.replyToJid,
+        retracted: retracted ?? this.retracted,
       );
 
   Map<String, Object?> toDbMap(String accountJid) => {
@@ -223,6 +260,10 @@ class XmppChatMessage {
         'delivered': delivered ? 1 : 0,
         'is_encrypted': isEncrypted ? 1 : 0,
         'edited': edited ? 1 : 0,
+        'stanza_id': stanzaId,
+        'reply_to_id': replyToId,
+        'reply_to_jid': replyToJid,
+        'retracted': retracted ? 1 : 0,
       };
 
   factory XmppChatMessage.fromDbMap(Map<String, Object?> m) => XmppChatMessage(
@@ -237,6 +278,185 @@ class XmppChatMessage {
         delivered: (m['delivered'] as int) == 1,
         isEncrypted: ((m['is_encrypted'] as int?) ?? 0) == 1,
         edited: ((m['edited'] as int?) ?? 0) == 1,
+        stanzaId: m['stanza_id'] as String?,
+        replyToId: m['reply_to_id'] as String?,
+        replyToJid: m['reply_to_jid'] as String?,
+        retracted: ((m['retracted'] as int?) ?? 0) == 1,
+      );
+}
+
+/// XEP-0333 (`urn:xmpp:chat-markers:0`) displayed/read marker per participant.
+class XmppReadMarker {
+  const XmppReadMarker({
+    required this.chatJid,
+    required this.readerId,
+    required this.readerName,
+    required this.messageId,
+    required this.timestamp,
+    this.isOwnMarker = false,
+  });
+
+  final String chatJid;
+  final String readerId;
+  final String readerName;
+  final String messageId;
+  final DateTime timestamp;
+  final bool isOwnMarker;
+
+  Map<String, Object?> toDbMap(String accountJid) => {
+        'account_jid': accountJid.toLowerCase(),
+        'chat_jid': chatJid.toLowerCase(),
+        'reader_id': readerId.toLowerCase(),
+        'reader_name': readerName,
+        'message_id': messageId,
+        'timestamp': timestamp.millisecondsSinceEpoch,
+      };
+
+  factory XmppReadMarker.fromDbMap(Map<String, Object?> m) => XmppReadMarker(
+        chatJid: m['chat_jid'] as String,
+        readerId: m['reader_id'] as String,
+        readerName: m['reader_name'] as String,
+        messageId: m['message_id'] as String,
+        timestamp: DateTime.fromMillisecondsSinceEpoch(m['timestamp'] as int),
+      );
+}
+
+/// XEP-0444 (`urn:xmpp:reactions:0`) reaction set from one sender for one message.
+class XmppReactionEntry {
+  const XmppReactionEntry({
+    required this.chatJid,
+    required this.messageId,
+    required this.senderId,
+    required this.senderName,
+    required this.emojis,
+    required this.timestamp,
+  });
+
+  final String chatJid;
+  final String messageId;
+  final String senderId;
+  final String senderName;
+  final List<String> emojis;
+  final DateTime timestamp;
+
+  Map<String, Object?> toDbMap(String accountJid) => {
+        'account_jid': accountJid.toLowerCase(),
+        'chat_jid': chatJid.toLowerCase(),
+        'message_id': messageId,
+        'sender_id': senderId.toLowerCase(),
+        'sender_name': senderName,
+        'emojis_json': jsonEncode(emojis),
+        'timestamp': timestamp.millisecondsSinceEpoch,
+      };
+
+  factory XmppReactionEntry.fromDbMap(Map<String, Object?> m) {
+    final raw = m['emojis_json'] as String? ?? '[]';
+    List<String> list = const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        list = decoded.map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
+      }
+    } catch (_) {}
+    return XmppReactionEntry(
+      chatJid: m['chat_jid'] as String,
+      messageId: m['message_id'] as String,
+      senderId: m['sender_id'] as String,
+      senderName: m['sender_name'] as String,
+      emojis: list,
+      timestamp: DateTime.fromMillisecondsSinceEpoch(m['timestamp'] as int),
+    );
+  }
+}
+
+/// XEP-0424 (`urn:xmpp:message-retract:1` / `:0`) incoming message retraction event.
+class XmppRetractionEvent {
+  const XmppRetractionEvent({
+    required this.chatJid,
+    required this.targetMessageId,
+    required this.senderId,
+    required this.senderName,
+    required this.isGroupchat,
+    required this.isOutgoing,
+  });
+
+  final String chatJid;
+  final String targetMessageId;
+  final String senderId;
+  final String senderName;
+  final bool isGroupchat;
+  final bool isOutgoing;
+}
+
+/// XEP-0045 MUC room occupant or affiliated member (online via `<presence>` or
+/// offline via `muc#admin` affiliation queries).
+class XmppMucMember {
+  const XmppMucMember({
+    required this.roomJid,
+    required this.key,
+    this.nick = '',
+    this.bareJid = '',
+    this.affiliation = 'none',
+    this.role = 'none',
+    this.presence = XmppPresenceState.offline,
+    this.statusText = '',
+  });
+
+  final String roomJid;
+
+  /// Canonical lowercase key: `bareJid` when known, else `nick`.
+  final String key;
+  final String nick;
+  final String bareJid;
+  final String affiliation; // owner | admin | member | none
+  final String role; // moderator | participant | visitor | none
+  final XmppPresenceState presence;
+  final String statusText;
+
+  bool get isOnline => presence != XmppPresenceState.offline;
+
+  String get displayName {
+    if (nick.trim().isNotEmpty) return nick.trim();
+    if (bareJid.isNotEmpty) {
+      final at = bareJid.indexOf('@');
+      return at > 0 ? bareJid.substring(0, at) : bareJid;
+    }
+    return key;
+  }
+
+  int get rankWeight {
+    if (affiliation == 'owner') return 0;
+    if (affiliation == 'admin') return 1;
+    if (role == 'moderator') return 2;
+    if (affiliation == 'member') return 3;
+    return 4;
+  }
+
+  String badgeLabel(bool isDe) {
+    if (affiliation == 'owner') return isDe ? 'Besitzer' : 'Owner';
+    if (affiliation == 'admin') return 'Admin';
+    if (role == 'moderator') return 'Mod';
+    return '';
+  }
+
+  XmppMucMember copyWith({
+    String? key,
+    String? nick,
+    String? bareJid,
+    String? affiliation,
+    String? role,
+    XmppPresenceState? presence,
+    String? statusText,
+  }) =>
+      XmppMucMember(
+        roomJid: roomJid,
+        key: key ?? this.key,
+        nick: nick ?? this.nick,
+        bareJid: bareJid ?? this.bareJid,
+        affiliation: affiliation ?? this.affiliation,
+        role: role ?? this.role,
+        presence: presence ?? this.presence,
+        statusText: statusText ?? this.statusText,
       );
 }
 

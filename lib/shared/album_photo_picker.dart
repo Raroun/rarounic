@@ -403,6 +403,37 @@ class _AlbumPhotoPickerBodyState extends ConsumerState<_AlbumPhotoPickerBody> {
                                         ),
                                       ),
                                     ),
+                                  if (photo.desc.trim().isNotEmpty)
+                                    Positioned(
+                                      right: 5,
+                                      bottom: 5,
+                                      child: Tooltip(
+                                        message: photo.desc.trim(),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.76),
+                                            borderRadius: BorderRadius.circular(5),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(alpha: 0.24),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'ALT',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),

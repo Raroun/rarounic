@@ -62,7 +62,8 @@ class MessagesView extends ConsumerStatefulWidget {
 
 class _MessagesViewState extends ConsumerState<MessagesView> {
   List<FriendicaDirectMessage> _messages = [];
-  List<FriendicaDirectMessage>? _expandedConversationMessages;
+  final Map<String, List<FriendicaDirectMessage>> _expandedByGroup = {};
+  final ValueNotifier<int> _mobilePaneTick = ValueNotifier<int>(0);
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -107,11 +108,16 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     _saveCurrentDraft(immediate: true);
     _draftsNotifier.flush();
     _replyCtrl.removeListener(_onReplyTextChanged);
+    _mobilePaneTick.dispose();
     _searchCtrl.dispose();
     _replyCtrl.dispose();
     _replyFocusNode.dispose();
     _chatScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _notifyMobilePane() {
+    if (mounted) _mobilePaneTick.value++;
   }
 
   String? _dmDraftKeyFor(String? groupKey) {
@@ -477,7 +483,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     });
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool reloadActiveConversation = true}) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     setState(() {
@@ -486,22 +492,40 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       _page = 1;
     });
     try {
-      const pageSize = 40;
+      const pageSize = 80;
       final msgs = await client.getDirectMessages(count: pageSize, page: 1);
       ref.read(cachedDirectMessagesProvider.notifier).update(msgs);
       ref.invalidate(unreadDmCountProvider);
-      if (mounted) {
-        setState(() {
-          _messages = msgs;
-          _hasMore = msgs.length >= pageSize;
-          _expandedConversationMessages = null;
-        });
-        _scrollToLatest();
+      if (!mounted) return;
+
+      setState(() {
+        _messages = msgs;
+        _hasMore = msgs.length >= pageSize;
+      });
+      _notifyMobilePane();
+
+      if (reloadActiveConversation && _groupMode == _DmGroupMode.conversation) {
+        final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
+        final groups = _buildGroups(myUser);
+        if (groups.isNotEmpty) {
+          final target = groups.firstWhere(
+            (g) => g.key == _selectedGroupKey,
+            orElse: () => groups.first,
+          );
+          if (_selectedGroupKey == null && mounted) {
+            setState(() => _selectedGroupKey = target.key);
+          }
+          await _fetchFullConversation(target);
+        }
       }
+      _scrollToLatest();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        _notifyMobilePane();
+      }
     }
   }
 
@@ -510,7 +534,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     if (client == null || _loadingMore || !_hasMore) return;
     setState(() => _loadingMore = true);
     try {
-      const pageSize = 40;
+      const pageSize = 80;
       final nextPage = _page + 1;
       final more = await client.getDirectMessages(count: pageSize, page: nextPage);
       if (!mounted) return;
@@ -522,6 +546,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         _page = nextPage;
         _hasMore = more.length >= pageSize;
       });
+      _notifyMobilePane();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -547,8 +572,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       if (mounted) {
         setState(() {
           _messages = msgs;
-          _expandedConversationMessages = null;
+          _expandedByGroup.clear();
         });
+        _notifyMobilePane();
         _scrollToLatest();
       }
     } catch (e) {
@@ -606,8 +632,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     _applyDraftKey(_dmDraftKeyFor(group.key));
     setState(() {
       _selectedGroupKey = group.key;
-      _expandedConversationMessages = null;
     });
+    _notifyMobilePane();
     _scrollToLatest();
 
     final client = ref.read(apiClientProvider);
@@ -629,39 +655,55 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       });
     }
 
-    // In conversation mode, load complete server thread via /api/direct_messages/conversation
     if (_groupMode == _DmGroupMode.conversation && group.parentUri.isNotEmpty) {
-      setState(() => _loadingThread = true);
-      try {
-        final full = await client.getDirectMessageConversation(group.parentUri);
-        full.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        final extraUnread = full.where((m) => !m.seen).toList();
-        if (extraUnread.isNotEmpty) {
-          final extraIds = extraUnread.map((m) => m.id).toSet();
-          if (mounted) {
-            setState(() {
-              _messages = _messages
-                  .map((m) => extraIds.contains(m.id) ? m.copyWith(seen: true) : m)
-                  .toList();
-            });
-            ref.read(cachedDirectMessagesProvider.notifier).update(_messages);
-          }
-          Future.wait(
-            extraUnread.map((m) => client.markDirectMessageSeen(m.id).catchError((_) {})),
-          ).then((_) {
-            if (mounted) ref.invalidate(unreadDmCountProvider);
+      await _fetchFullConversation(group);
+    }
+  }
+
+  Future<void> _fetchFullConversation(_DmGroup group) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || group.parentUri.isEmpty) return;
+
+    setState(() => _loadingThread = true);
+    _notifyMobilePane();
+    try {
+      final full = await client.getDirectMessageConversation(group.parentUri);
+      final extraUnread = full.where((m) => !m.seen).toList();
+      if (extraUnread.isNotEmpty) {
+        final extraIds = extraUnread.map((m) => m.id).toSet();
+        if (mounted) {
+          setState(() {
+            _messages = _messages
+                .map((m) => extraIds.contains(m.id) ? m.copyWith(seen: true) : m)
+                .toList();
           });
+          ref.read(cachedDirectMessagesProvider.notifier).update(_messages);
         }
-        if (mounted && _selectedGroupKey == group.key && full.isNotEmpty) {
-          setState(
-            () => _expandedConversationMessages =
-                full.map((m) => m.seen ? m : m.copyWith(seen: true)).toList(),
-          );
-        }
-      } catch (_) {
-        // Fallback silently to already loaded messages
-      } finally {
-        if (mounted) setState(() => _loadingThread = false);
+        Future.wait(
+          extraUnread.map((m) => client.markDirectMessageSeen(m.id).catchError((_) {})),
+        ).then((_) {
+          if (mounted) ref.invalidate(unreadDmCountProvider);
+        });
+      }
+      if (mounted && full.isNotEmpty) {
+        // Merge server thread with already loaded group messages (deduplicated by ID)
+        // so both older history and any brand-new reply are guaranteed to appear.
+        final byId = <int, FriendicaDirectMessage>{
+          for (final m in group.messages) m.id: m.seen ? m : m.copyWith(seen: true),
+          for (final m in full) m.id: m.seen ? m : m.copyWith(seen: true),
+        };
+        final merged = byId.values.toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        setState(() {
+          _expandedByGroup[group.key] = merged;
+        });
+        _notifyMobilePane();
+      }
+    } catch (_) {
+      // Fallback silently to already loaded messages
+    } finally {
+      if (mounted) {
+        setState(() => _loadingThread = false);
+        _notifyMobilePane();
       }
     }
   }
@@ -704,12 +746,19 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       if (mounted) {
         setState(() {
           _messages.removeWhere((m) => m.id == msg.id);
-          _expandedConversationMessages?.removeWhere((m) => m.id == msg.id);
-          if (_expandedConversationMessages != null && _expandedConversationMessages!.isEmpty) {
-            _expandedConversationMessages = null;
-            _selectedGroupKey = null;
+          for (final entry in _expandedByGroup.entries.toList()) {
+            final filtered = entry.value.where((m) => m.id != msg.id).toList();
+            if (filtered.isEmpty) {
+              _expandedByGroup.remove(entry.key);
+              if (_selectedGroupKey == entry.key) {
+                _selectedGroupKey = null;
+              }
+            } else {
+              _expandedByGroup[entry.key] = filtered;
+            }
           }
         });
+        _notifyMobilePane();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.tr('Private Nachricht gelöscht.', 'Private message deleted.')),
@@ -795,9 +844,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         }
         setState(() {
           _messages.removeWhere((m) => deletedIds.contains(m.id));
-          _expandedConversationMessages = null;
+          _expandedByGroup.remove(group.key);
           _selectedGroupKey = null;
         });
+        _notifyMobilePane();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -825,6 +875,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     if (text.isEmpty || client == null || msgs.isEmpty) return;
 
     setState(() => _sending = true);
+    _notifyMobilePane();
     try {
       await client.sendDirectMessage(
         recipientUserId: group.peerId,
@@ -837,8 +888,16 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       if (sentKey != null) {
         _draftsNotifier.clearDraft(sentKey);
       }
-      await _load();
-      await _selectGroup(group);
+      await _load(reloadActiveConversation: false);
+      if (mounted) {
+        final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
+        final refreshed = _buildGroups(myUser);
+        final updatedGroup = refreshed.firstWhere(
+          (g) => g.key == group.key,
+          orElse: () => group,
+        );
+        await _selectGroup(updatedGroup);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -846,7 +905,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         );
       }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() => _sending = false);
+        _notifyMobilePane();
+      }
     }
   }
 
@@ -1177,13 +1239,26 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     if (sent == true) _load();
   }
 
+  List<FriendicaDirectMessage> _messagesForGroup(_DmGroup group) {
+    final expanded = _expandedByGroup[group.key];
+    if (expanded == null || expanded.isEmpty) return group.messages;
+    if (group.messages.isEmpty) return expanded;
+    // Keep any newly received/sent message from `_messages` merged in smoothly.
+    final byId = <int, FriendicaDirectMessage>{
+      for (final m in expanded) m.id: m,
+      for (final m in group.messages) m.id: m,
+    };
+    return byId.values.toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final activeAccount = ref.watch(accountsProvider).activeAccount;
     final myUser = activeAccount?.username ?? '';
     final accountId = activeAccount?.id ?? '';
-    final drafts = ref.watch(conversationDraftsProvider);
+    // Only listen (do NOT watch!) so typing a draft does NOT rebuild the entire
+    // chat history / HtmlWidget list on every keystroke.
     ref.listen<Map<String, String>>(conversationDraftsProvider, (prev, next) {
       final key = _activeDraftKey;
       if (key == null || _replyCtrl.text.isNotEmpty) return;
@@ -1207,10 +1282,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         if (mounted) _applyDraftKey(desiredDraftKey);
       });
     }
-    final activeMsgs = (_selectedGroupKey == activeGroup?.key &&
-            _expandedConversationMessages != null)
-        ? _expandedConversationMessages!
-        : (activeGroup?.messages ?? const <FriendicaDirectMessage>[]);
+    final activeMsgs = activeGroup != null
+        ? _messagesForGroup(activeGroup)
+        : const <FriendicaDirectMessage>[];
     final isWide = MediaQuery.of(context).size.width >= 820;
 
     return Column(
@@ -1292,11 +1366,17 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       selected: {_groupMode},
                       onSelectionChanged: (s) {
                         _saveCurrentDraft(immediate: true);
+                        final nextMode = s.first;
                         setState(() {
-                          _groupMode = s.first;
+                          _groupMode = nextMode;
                           _selectedGroupKey = null;
-                          _expandedConversationMessages = null;
                         });
+                        if (nextMode == _DmGroupMode.conversation) {
+                          final gList = _buildGroups(myUser);
+                          if (gList.isNotEmpty) {
+                            _selectGroup(gList.first);
+                          }
+                        }
                       },
                     ),
                     SizedBox(
@@ -1357,11 +1437,17 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                             selected: {_groupMode},
                             onSelectionChanged: (s) {
                               _saveCurrentDraft(immediate: true);
+                              final nextMode = s.first;
                               setState(() {
-                                _groupMode = s.first;
+                                _groupMode = nextMode;
                                 _selectedGroupKey = null;
-                                _expandedConversationMessages = null;
                               });
+                              if (nextMode == _DmGroupMode.conversation) {
+                                final gList = _buildGroups(myUser);
+                                if (gList.isNotEmpty) {
+                                  _selectGroup(gList.first);
+                                }
+                              }
                             },
                           ),
                         ),
@@ -1435,7 +1521,6 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                 groups,
                                 activeGroup?.key,
                                 accountId: accountId,
-                                drafts: drafts,
                               ),
                             ),
                             const VerticalDivider(width: 1),
@@ -1450,7 +1535,6 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           groups,
                           activeGroup?.key,
                           accountId: accountId,
-                          drafts: drafts,
                           openPageOnTap: true,
                         ),
         ),
@@ -1462,7 +1546,6 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     List<_DmGroup> groups,
     String? activeKey, {
     required String accountId,
-    required Map<String, String> drafts,
     bool openPageOnTap = false,
   }) {
     final cs = Theme.of(context).colorScheme;
@@ -1504,22 +1587,32 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: () async {
-              await _selectGroup(g);
+              final selectFuture = _selectGroup(g);
               if (openPageOnTap && context.mounted) {
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => Scaffold(
                       appBar: AppBar(title: Text(g.title)),
                       body: SafeArea(
-                        child: _buildChatPane(
-                          g,
-                          _expandedConversationMessages ?? g.messages,
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: _mobilePaneTick,
+                          builder: (_, _, _) {
+                            final myUser =
+                                ref.read(accountsProvider).activeAccount?.username ?? '';
+                            final currentGroups = _buildGroups(myUser);
+                            final liveGroup = currentGroups.firstWhere(
+                              (item) => item.key == g.key,
+                              orElse: () => g,
+                            );
+                            return _buildChatPane(liveGroup, _messagesForGroup(liveGroup));
+                          },
                         ),
                       ),
                     ),
                   ),
                 );
               }
+              await selectFuture;
             },
             child: Container(
               padding: const EdgeInsets.all(12),
@@ -1604,14 +1697,17 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         Row(
                           children: [
                             Expanded(
-                              child: Builder(
-                                builder: (context) {
-                                  final rawDraft = accountId.isNotEmpty
-                                      ? (drafts[ConversationDraftsNotifier.dmKey(
-                                            accountId,
-                                            g.key,
-                                          )] ??
-                                          '')
+                              child: Consumer(
+                                builder: (context, itemRef, _) {
+                                  final draftKey = accountId.isNotEmpty
+                                      ? ConversationDraftsNotifier.dmKey(accountId, g.key)
+                                      : '';
+                                  final rawDraft = draftKey.isNotEmpty
+                                      ? itemRef.watch(
+                                          conversationDraftsProvider.select(
+                                            (map) => map[draftKey] ?? '',
+                                          ),
+                                        )
                                       : '';
                                   if (rawDraft.trim().isNotEmpty) {
                                     final preview = ConversationDraftsNotifier.previewText(

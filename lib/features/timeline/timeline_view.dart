@@ -2,7 +2,6 @@
 
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +12,7 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/responsive_dialog.dart';
+import '../../shared/status_reactions_popup.dart';
 import '../composer/composer_dialog.dart';
 import '../profile/account_profile_dialog.dart';
 import 'widgets/status_card.dart';
@@ -839,6 +839,42 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     });
   }
 
+  bool _statusMatchesAccount(FriendicaStatus s, String accountId) =>
+      s.account.id == accountId || s.reblog?.account.id == accountId;
+
+  bool _statusMatchesDomain(FriendicaStatus s, String domainLower) {
+    bool accMatches(FriendicaAccount a) {
+      final acct = a.acct.toLowerCase();
+      if (acct.contains('@') && acct.split('@').last == domainLower) return true;
+      final host = Uri.tryParse(a.url)?.host.toLowerCase();
+      return host == domainLower;
+    }
+
+    return accMatches(s.account) || (s.reblog != null && accMatches(s.reblog!.account));
+  }
+
+  void _applyAccountHiddenLocally(String accountId) {
+    final hadMatch = _statuses.any((s) => _statusMatchesAccount(s, accountId)) ||
+        _pendingNewStatuses.any((s) => _statusMatchesAccount(s, accountId));
+    if (!hadMatch) return;
+    setState(() {
+      _statuses = _statuses.where((s) => !_statusMatchesAccount(s, accountId)).toList();
+      _pendingNewStatuses =
+          _pendingNewStatuses.where((s) => !_statusMatchesAccount(s, accountId)).toList();
+    });
+  }
+
+  void _applyDomainBlockedLocally(String domainLower) {
+    final hadMatch = _statuses.any((s) => _statusMatchesDomain(s, domainLower)) ||
+        _pendingNewStatuses.any((s) => _statusMatchesDomain(s, domainLower));
+    if (!hadMatch) return;
+    setState(() {
+      _statuses = _statuses.where((s) => !_statusMatchesDomain(s, domainLower)).toList();
+      _pendingNewStatuses =
+          _pendingNewStatuses.where((s) => !_statusMatchesDomain(s, domainLower)).toList();
+    });
+  }
+
   void _replaceStatusInList(FriendicaStatus updated) {
     _applyStatusUpdateLocally(updated);
     ref.read(statusSyncProvider.notifier).notifyUpdated(updated);
@@ -920,83 +956,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   Future<void> _showReactionsDialog(FriendicaStatus target) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
-    showDialog<void>(
+    await showStatusReactionsDialog(
       context: context,
-      builder: (ctx) => FutureBuilder<List<List<FriendicaAccount>>>(
-        future: Future.wait([
-          client.getFavouritedBy(target.id).catchError((_) => const <FriendicaAccount>[]),
-          client.getDislikedBy(target.id).catchError((_) => const <FriendicaAccount>[]),
-          client.getRebloggedBy(target.id).catchError((_) => const <FriendicaAccount>[]),
-        ]),
-        builder: (ctx, snap) {
-          return AlertDialog(
-            insetPadding: responsiveDialogInsetPadding(ctx),
-            title: Text(ctx.tr('Reaktionen auf diesen Beitrag', 'Reactions to this post')),
-            content: ResponsiveDialogContent(
-              size: DialogSize.medium,
-              desktopHeight: 440,
-              mobileHeight: 340,
-              child: !snap.hasData
-                  ? const Center(child: CircularProgressIndicator())
-                  : DefaultTabController(
-                      length: 3,
-                      child: Column(
-                        children: [
-                          TabBar(
-                            tabs: [
-                              Tab(text: 'Likes (${snap.data![0].length})'),
-                              Tab(text: 'Dislikes (${snap.data![1].length})'),
-                              Tab(
-                                text: ctx.tr(
-                                  'Geteilt (${snap.data![2].length})',
-                                  'Shared (${snap.data![2].length})',
-                                ),
-                              ),
-                            ],
-                          ),
-                          Expanded(
-                            child: TabBarView(
-                              children: [
-                                for (final list in snap.data!)
-                                  list.isEmpty
-                                      ? Center(child: Text(ctx.tr('Keine Einträge', 'No entries')))
-                                      : ListView.builder(
-                                          itemCount: list.length,
-                                          itemBuilder: (_, i) {
-                                            final a = list[i];
-                                            return ListTile(
-                                              dense: true,
-                                              leading: CircleAvatar(
-                                                radius: 16,
-                                                backgroundImage: a.avatar.isNotEmpty
-                                                    ? CachedNetworkImageProvider(a.avatar)
-                                                    : null,
-                                              ),
-                                              title: Text(a.effectiveName),
-                                              subtitle: Text('@${a.acct}'),
-                                              onTap: () {
-                                                Navigator.pop(ctx);
-                                                _handleAccountTap(a);
-                                              },
-                                            );
-                                          },
-                                        ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(ctx.tr('Schließen', 'Close')),
-              ),
-            ],
-          );
-        },
-      ),
+      client: client,
+      status: target,
+      showDislikes: ref.read(serverCapabilitiesProvider).supportsDislikes,
+      onAccountTap: _handleAccountTap,
     );
   }
 
@@ -1090,6 +1055,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         _applyStatusUpdateLocally(event.updatedStatus!);
       } else if (event.deletedStatusId != null) {
         _applyStatusDeleteLocally(event.deletedStatusId!);
+      } else if (event.hiddenAccountId != null) {
+        _applyAccountHiddenLocally(event.hiddenAccountId!);
+      } else if (event.blockedDomain != null) {
+        _applyDomainBlockedLocally(event.blockedDomain!);
       }
     });
 

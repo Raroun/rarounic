@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -16,9 +17,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/state/app_providers.dart';
 import '../../app/theme.dart';
+import '../../core/xmpp/xmpp_aesgcm_media.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_omemo.dart';
 import '../../core/xmpp/xmpp_provider.dart';
+import '../../core/xmpp/xmpp_styling.dart';
 import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/file_drop_zone.dart';
 import '../../shared/photo_lightbox.dart';
@@ -56,6 +59,28 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   late final ConversationDraftsNotifier _draftsNotifier;
   String? _activeDraftKey;
   bool _suppressDraftListener = false;
+  XmppChatMessage? _replyingTo;
+  XmppChatMessage? _editingMessage;
+
+  static const _quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
+  static const _readerBadgePalette = <Color>[
+    Color(0xFF0EA5E9),
+    Color(0xFF10B981),
+    Color(0xFFF59E0B),
+    Color(0xFFEC4899),
+    Color(0xFF8B5CF6),
+    Color(0xFF14B8A6),
+    Color(0xFFF97316),
+    Color(0xFF6366F1),
+  ];
+
+  static Color _colorForReader(String key) {
+    var hash = 0;
+    for (final code in key.toLowerCase().codeUnits) {
+      hash = (hash * 31 + code) & 0x7FFFFFFF;
+    }
+    return _readerBadgePalette[hash % _readerBadgePalette.length];
+  }
 
   static final _imageUrlRegex = RegExp(
     r'https?://[^\s<>"]+\.(?:jpg|jpeg|png|gif|webp|avif)(?:\?[^\s<>"]*)?',
@@ -128,8 +153,35 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     if (nextKey == _activeDraftKey) return;
     _saveCurrentDraft(immediate: true);
     _activeDraftKey = nextKey;
+    if (_replyingTo != null || _editingMessage != null) {
+      _replyingTo = null;
+      _editingMessage = null;
+    }
     final saved = nextKey != null ? ref.read(conversationDraftsProvider)[nextKey] ?? '' : '';
     _setMsgTextSilently(saved);
+  }
+
+  void _startEditingMessage(XmppChatMessage m) {
+    setState(() {
+      _replyingTo = null;
+      _editingMessage = m;
+    });
+    _setMsgTextSilently(m.body);
+    _msgFocusNode.requestFocus();
+  }
+
+  void _cancelReplyOrEdit() {
+    final wasEditing = _editingMessage != null;
+    setState(() {
+      _replyingTo = null;
+      _editingMessage = null;
+    });
+    if (wasEditing) {
+      final restored = _activeDraftKey != null
+          ? (ref.read(conversationDraftsProvider)[_activeDraftKey!] ?? '')
+          : '';
+      _setMsgTextSilently(restored);
+    }
   }
 
   void _onChatScroll() {
@@ -141,8 +193,34 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   }
 
   KeyEventResult _handleMsgKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.keyV &&
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    // Escape cancels active XEP-0308 edit or XEP-0461 reply banner
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        (_editingMessage != null || _replyingTo != null)) {
+      _cancelReplyOrEdit();
+      return KeyEventResult.handled;
+    }
+
+    // ArrowUp on empty input edits our last own message (XEP-0308, just like Conversations/Element)
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+        _msgCtrl.text.isEmpty &&
+        _editingMessage == null) {
+      final xmpp = ref.read(xmppProvider);
+      final activeJid = xmpp.activeChatJid;
+      if (activeJid != null) {
+        final msgs = xmpp.messagesByChat[activeJid] ?? const <XmppChatMessage>[];
+        for (int i = msgs.length - 1; i >= 0; i--) {
+          final m = msgs[i];
+          if (m.isOutgoing && !m.retracted && !m.isOmemoUndecryptable) {
+            _startEditingMessage(m);
+            return KeyEventResult.handled;
+          }
+        }
+      }
+    }
+
+    if (event.logicalKey == LogicalKeyboardKey.keyV &&
         (HardwareKeyboard.instance.isControlPressed ||
             HardwareKeyboard.instance.isMetaPressed)) {
       final activeJid = ref.read(xmppProvider).activeChatJid;
@@ -554,6 +632,354 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     );
   }
 
+  void _showPresencePickerDialog() {
+    final current = ref.read(xmppProvider).ownPresence;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(ctx.tr('Status ändern', 'Change status')),
+        children: XmppPresenceState.values
+            .map(
+              (p) => SimpleDialogOption(
+                onPressed: () {
+                  ref.read(xmppProvider.notifier).setOwnPresence(p);
+                  Navigator.pop(ctx);
+                },
+                child: Row(
+                  children: [
+                    Icon(Icons.circle, size: 11, color: p.color),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(p.label)),
+                    if (p == current)
+                      Icon(Icons.check_rounded, size: 18, color: Theme.of(ctx).colorScheme.primary),
+                  ],
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  void _showMucMembersDialog(String roomJid) {
+    final clean = roomJid.trim().toLowerCase();
+    ref.read(xmppProvider.notifier).refreshMucMembers(clean);
+    var query = '';
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Consumer(
+          builder: (ctx, ref, _) {
+            final xmpp = ref.watch(xmppProvider);
+            final cs = Theme.of(ctx).colorScheme;
+            final isDe = ctx.isDe;
+            final roomContact = xmpp.contacts[clean];
+            final roomTitle = roomContact?.displayName ?? clean;
+            final ownBareJid = xmpp.config?.bareJid.toLowerCase() ?? '';
+            final ownNick = (roomContact?.mucNick.isNotEmpty == true
+                    ? roomContact!.mucNick
+                    : (xmpp.config?.localPart ?? ''))
+                .toLowerCase();
+
+            final allMembers = (xmpp.mucMembersByRoom[clean]?.values.toList() ?? <XmppMucMember>[])
+              ..sort((a, b) {
+                if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+                if (a.rankWeight != b.rankWeight) return a.rankWeight.compareTo(b.rankWeight);
+                return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+              });
+
+            final onlineCount = allMembers.where((m) => m.isOnline).length;
+            final q = query.trim().toLowerCase();
+            final filtered = q.isEmpty
+                ? allMembers
+                : allMembers
+                    .where(
+                      (m) =>
+                          m.displayName.toLowerCase().contains(q) ||
+                          m.bareJid.toLowerCase().contains(q) ||
+                          m.nick.toLowerCase().contains(q) ||
+                          m.affiliation.toLowerCase().contains(q) ||
+                          m.role.toLowerCase().contains(q),
+                    )
+                    .toList();
+
+            return AlertDialog(
+              insetPadding: responsiveDialogInsetPadding(ctx),
+              title: Row(
+                children: [
+                  Icon(Icons.group_outlined, color: cs.primary, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          roomTitle,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          allMembers.isEmpty
+                              ? ctx.tr('Mitgliederliste', 'Member list')
+                              : '$onlineCount online • ${allMembers.length} ${ctx.tr('Mitglieder', 'members')}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              content: ResponsiveDialogContent(
+                size: DialogSize.medium,
+                desktopHeight: 440,
+                mobileHeight: 340,
+                child: Column(
+                  children: [
+                    if (allMembers.length > 6) ...[
+                      TextField(
+                        decoration: InputDecoration(
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                          hintText: ctx.tr('Mitglied suchen…', 'Search member…'),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        ),
+                        onChanged: (v) => setDialogState(() => query = v),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                allMembers.isEmpty
+                                    ? ctx.tr(
+                                        'Noch keine Teilnehmerdaten vom Server empfangen.',
+                                        'No participant data received from server yet.',
+                                      )
+                                    : ctx.tr(
+                                        'Keine Mitglieder für „$query“ gefunden.',
+                                        'No members matching “$query”.',
+                                      ),
+                                style: TextStyle(color: cs.onSurfaceVariant),
+                                textAlign: TextAlign.center,
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) => Divider(
+                                height: 1,
+                                color: cs.outlineVariant.withValues(alpha: 0.35),
+                              ),
+                              itemBuilder: (_, i) {
+                                final m = filtered[i];
+                                final isSelf = (ownBareJid.isNotEmpty &&
+                                        m.bareJid.toLowerCase() == ownBareJid) ||
+                                    (ownNick.isNotEmpty && m.nick.toLowerCase() == ownNick);
+                                final badge = m.badgeLabel(isDe);
+                                final avPath = m.bareJid.isNotEmpty
+                                    ? xmpp.avatarPathsByJid[m.bareJid.toLowerCase()]
+                                    : null;
+                                final hasAv = avPath != null && File(avPath).existsSync();
+                                final initial = m.displayName.isNotEmpty
+                                    ? m.displayName.characters.first.toUpperCase()
+                                    : '?';
+
+                                final subtitleParts = <String>[];
+                                if (m.bareJid.isNotEmpty) subtitleParts.add(m.bareJid);
+                                if (m.statusText.trim().isNotEmpty) {
+                                  subtitleParts.add(m.statusText.trim());
+                                }
+
+                                return ListTile(
+                                  dense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 2,
+                                  ),
+                                  leading: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 17,
+                                        backgroundColor: hasAv
+                                            ? cs.surfaceContainerHighest
+                                            : _colorForReader(m.displayName),
+                                        backgroundImage: hasAv ? FileImage(File(avPath)) : null,
+                                        child: hasAv
+                                            ? null
+                                            : Text(
+                                                initial,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                      ),
+                                      Positioned(
+                                        right: -1,
+                                        bottom: -1,
+                                        child: Container(
+                                          width: 10,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: m.presence.color,
+                                            border: Border.all(
+                                              color: cs.surface,
+                                              width: 1.6,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  title: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          m.displayName,
+                                          style: TextStyle(
+                                            fontWeight:
+                                                m.isOnline ? FontWeight.w600 : FontWeight.w400,
+                                            fontSize: 13.5,
+                                            color: m.isOnline
+                                                ? cs.onSurface
+                                                : cs.onSurfaceVariant,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (isSelf) ...[
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          ctx.tr('(Du)', '(You)'),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: cs.primary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                      if (badge.isNotEmpty) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: cs.primaryContainer.withValues(alpha: 0.7),
+                                            borderRadius: BorderRadius.circular(99),
+                                          ),
+                                          child: Text(
+                                            badge,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: cs.onPrimaryContainer,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  subtitle: subtitleParts.isEmpty
+                                      ? null
+                                      : Text(
+                                          subtitleParts.join(' • '),
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                  trailing: isSelf
+                                      ? null
+                                      : Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              tooltip: ctx.tr(
+                                                'Im Chat erwähnen',
+                                                'Mention in chat',
+                                              ),
+                                              visualDensity: VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.alternate_email_rounded,
+                                                size: 17,
+                                              ),
+                                              onPressed: () {
+                                                final current = _msgCtrl.text;
+                                                final addition = current.trim().isEmpty
+                                                    ? '${m.displayName}: '
+                                                    : '${current.endsWith(' ') ? '' : ' '}@${m.displayName} ';
+                                                final next = '$current$addition';
+                                                _msgCtrl.value = TextEditingValue(
+                                                  text: next,
+                                                  selection: TextSelection.collapsed(
+                                                    offset: next.length,
+                                                  ),
+                                                );
+                                                Navigator.pop(ctx);
+                                                _msgFocusNode.requestFocus();
+                                              },
+                                            ),
+                                            if (m.bareJid.isNotEmpty)
+                                              IconButton(
+                                                tooltip: ctx.tr(
+                                                  'Direktnachricht starten',
+                                                  'Start direct chat',
+                                                ),
+                                                visualDensity: VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.chat_bubble_outline_rounded,
+                                                  size: 17,
+                                                ),
+                                                onPressed: () {
+                                                  Navigator.pop(ctx);
+                                                  ref
+                                                      .read(xmppProvider.notifier)
+                                                      .selectChat(m.bareJid);
+                                                },
+                                              ),
+                                          ],
+                                        ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton.icon(
+                  onPressed: () => ref.read(xmppProvider.notifier).refreshMucMembers(clean),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: Text(ctx.tr('Aktualisieren', 'Refresh')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(ctx.tr('Schließen', 'Close')),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   void _showDiagnosticsDialog() {
     ref.read(xmppProvider.notifier).syncBookmarks();
     showDialog<void>(
@@ -711,7 +1137,6 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final xmpp = ref.watch(xmppProvider);
-    final drafts = ref.watch(conversationDraftsProvider);
     final connected = xmpp.status == XmppConnectionStatus.connected;
 
     // Auto-scroll when messages arrive & swap persisted drafts when active chat changes
@@ -747,7 +1172,9 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
           // Top Panel Header (unified 56 px height to align with Sidebar, Stream & Thread)
           Container(
             height: RarounicTheme.topBarHeight,
-            padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+            padding: connected && xmpp.activeChatJid != null
+                ? const EdgeInsets.fromLTRB(6, 0, 6, 0)
+                : const EdgeInsets.fromLTRB(14, 0, 8, 0),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color,
               border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
@@ -757,6 +1184,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 if (connected && xmpp.activeChatJid != null)
                   IconButton(
                     tooltip: context.tr('Zur Kontaktliste', 'Back to contact list'),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 34, height: 34),
                     visualDensity: VisualDensity.compact,
                     icon: Badge(
                       isLabelVisible: xmpp.totalUnread > 0,
@@ -774,74 +1203,101 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                     ),
                     child: Icon(Icons.chat_rounded, color: cs.primary, size: 18),
                   ),
-                const SizedBox(width: 8),
+                SizedBox(width: connected && xmpp.activeChatJid != null ? 4 : 8),
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        connected && xmpp.activeChatJid != null
-                            ? (xmpp.contacts[xmpp.activeChatJid]?.displayName ??
-                                xmpp.activeChatJid!)
-                            : 'XMPP Chat',
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: connected
-                                  ? xmpp.ownPresence.color
-                                  : xmpp.status == XmppConnectionStatus.error
-                                      ? cs.error
-                                      : Colors.grey,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              connected && xmpp.activeChatJid != null
-                                  ? (xmpp.contacts[xmpp.activeChatJid]?.isTyping == true
-                                      ? context.tr('schreibt…', 'typing…')
-                                      : xmpp.activeChatJid!)
-                                  : '${xmpp.status.label}${xmpp.config != null && connected ? " • ${xmpp.config!.bareJid}" : ""}',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(color: cs.onSurfaceVariant),
+                  child: Builder(
+                    builder: (context) {
+                      final activeJid = xmpp.activeChatJid;
+                      final activeContact = activeJid != null ? xmpp.contacts[activeJid] : null;
+                      final isMucChat = connected && activeJid != null && activeContact?.isMuc == true;
+                      final roomMembers = isMucChat
+                          ? (xmpp.mucMembersByRoom[activeJid.toLowerCase()] ?? const {})
+                          : const <String, XmppMucMember>{};
+                      final onlineMembers = roomMembers.values.where((m) => m.isOnline).length;
+                      final subtitleText = connected && activeJid != null
+                          ? (activeContact?.isTyping == true
+                              ? context.tr('schreibt…', 'typing…')
+                              : (isMucChat && roomMembers.isNotEmpty
+                                  ? '$onlineMembers online • ${roomMembers.length} ${context.tr('Mitglieder', 'members')}'
+                                  : activeJid))
+                          : '${xmpp.status.label}${xmpp.config != null && connected ? " • ${xmpp.config!.bareJid}" : ""}';
+
+                      final headerTitleColumn = Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              connected && activeJid != null
+                                  ? (activeContact?.displayName ?? activeJid)
+                                  : 'XMPP Chat',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                            Row(
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: connected
+                                        ? xmpp.ownPresence.color
+                                        : xmpp.status == XmppConnectionStatus.error
+                                            ? cs.error
+                                            : Colors.grey,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    subtitleText,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: cs.onSurfaceVariant),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (isMucChat) ...[
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 14,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (!isMucChat) return headerTitleColumn;
+                      return Tooltip(
+                        message: context.tr('Mitgliederliste anzeigen', 'Show member list'),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => _showMucMembersDialog(activeJid),
+                          child: headerTitleColumn,
+                        ),
+                      );
+                    },
                   ),
                 ),
                 if (connected) ...[
-                  if (xmpp.activeChatJid != null)
-                    IconButton(
-                      tooltip: context.tr(
-                        'Verlauf mit Server synchronisieren (MAM)',
-                        'Sync chat history with server (MAM)',
+                  if (xmpp.activeChatJid != null &&
+                      xmpp.loadingMamChats.contains(xmpp.activeChatJid))
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                      visualDensity: VisualDensity.compact,
-                      icon: xmpp.loadingMamChats.contains(xmpp.activeChatJid)
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.sync_rounded, size: 19),
-                      onPressed: xmpp.loadingMamChats.contains(xmpp.activeChatJid)
-                          ? null
-                          : () => ref
-                              .read(xmppProvider.notifier)
-                              .syncLatestHistory(xmpp.activeChatJid!),
                     ),
                   if (xmpp.activeChatJid != null && xmpp.omemoReady)
                     Builder(
@@ -857,10 +1313,12 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                   'OMEMO Ende-zu-Ende-Verschlüsselung aktivieren',
                                   'Enable OMEMO end-to-end encryption',
                                 ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
                           visualDensity: VisualDensity.compact,
                           icon: Icon(
                             omemoOn ? Icons.lock_rounded : Icons.lock_open_rounded,
-                            size: 19,
+                            size: 18,
                             color: omemoOn ? const Color(0xFF22C55E) : cs.onSurfaceVariant,
                           ),
                           onPressed: () => ref
@@ -869,41 +1327,63 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         );
                       },
                     ),
-                  if (xmpp.activeChatJid != null &&
-                      xmpp.contacts[xmpp.activeChatJid]?.isMuc == true)
-                    IconButton(
-                      tooltip: context.tr('Gruppenraum (MUC) verlassen', 'Leave group room (MUC)'),
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.exit_to_app_rounded, size: 19, color: cs.error),
-                      onPressed: () {
-                        final muc = xmpp.contacts[xmpp.activeChatJid];
-                        if (muc != null) _confirmLeaveMuc(muc);
-                      },
-                    ),
-                  PopupMenuButton<XmppPresenceState>(
-                    tooltip: context.tr('Status ändern', 'Change status'),
-                    icon: Icon(Icons.circle, size: 13, color: xmpp.ownPresence.color),
-                    onSelected: (p) => ref.read(xmppProvider.notifier).setOwnPresence(p),
-                    itemBuilder: (_) => XmppPresenceState.values
-                        .map(
-                          (p) => PopupMenuItem(
-                            value: p,
-                            child: Row(
-                              children: [
-                                Icon(Icons.circle, size: 10, color: p.color),
-                                const SizedBox(width: 8),
-                                Text(p.label),
-                              ],
+                  if (xmpp.activeChatJid == null)
+                    PopupMenuButton<XmppPresenceState>(
+                      tooltip: context.tr('Status ändern', 'Change status'),
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(32, 32),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: Icon(Icons.circle, size: 13, color: xmpp.ownPresence.color),
+                      onSelected: (p) => ref.read(xmppProvider.notifier).setOwnPresence(p),
+                      itemBuilder: (_) => XmppPresenceState.values
+                          .map(
+                            (p) => PopupMenuItem(
+                              value: p,
+                              child: Row(
+                                children: [
+                                  Icon(Icons.circle, size: 10, color: p.color),
+                                  const SizedBox(width: 8),
+                                  Text(p.label),
+                                ],
+                              ),
                             ),
-                          ),
-                        )
-                        .toList(),
-                  ),
+                          )
+                          .toList(),
+                    ),
                   PopupMenuButton<String>(
                     tooltip: context.tr('XMPP Aktionen', 'XMPP actions'),
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(32, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: EdgeInsets.zero,
+                    ),
                     icon: const Icon(Icons.more_vert_rounded, size: 19),
                     onSelected: (val) {
                       switch (val) {
+                        case 'muc_members':
+                          if (xmpp.activeChatJid != null) {
+                            _showMucMembersDialog(xmpp.activeChatJid!);
+                          }
+                          break;
+                        case 'sync_mam':
+                          if (xmpp.activeChatJid != null &&
+                              !xmpp.loadingMamChats.contains(xmpp.activeChatJid)) {
+                            ref
+                                .read(xmppProvider.notifier)
+                                .syncLatestHistory(xmpp.activeChatJid!);
+                          }
+                          break;
+                        case 'change_presence':
+                          _showPresencePickerDialog();
+                          break;
+                        case 'leave_muc':
+                          final muc = xmpp.contacts[xmpp.activeChatJid];
+                          if (muc != null) _confirmLeaveMuc(muc);
+                          break;
                         case 'add':
                           _addContactDialog();
                           break;
@@ -926,6 +1406,11 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         case 'omemo_keys':
                           _showOmemoKeysDialog(xmpp.activeChatJid);
                           break;
+                        case 'toggle_read_receipts':
+                          ref
+                              .read(xmppProvider.notifier)
+                              .setSendReadReceipts(!xmpp.sendReadReceipts);
+                          break;
                         case 'diagnostics':
                           _showDiagnosticsDialog();
                           break;
@@ -937,62 +1422,166 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                           break;
                       }
                     },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'add',
-                        child: Text(context.tr('Kontakt hinzufügen', 'Add contact')),
-                      ),
-                      PopupMenuItem(
-                        value: 'muc',
-                        child: Text(
-                          context.tr('Gruppenraum (MUC) beitreten', 'Join group room (MUC)'),
+                    itemBuilder: (_) {
+                      PopupMenuItem<String> menuEntry({
+                        required String value,
+                        required IconData icon,
+                        required String label,
+                        Color? iconColor,
+                        Color? textColor,
+                        double iconSize = 18,
+                      }) =>
+                          PopupMenuItem<String>(
+                            value: value,
+                            height: 40,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 22,
+                                  child: Center(
+                                    child: Icon(
+                                      icon,
+                                      size: iconSize,
+                                      color: iconColor ?? cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: textColor,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+
+                      final activeJid = xmpp.activeChatJid;
+                      final isMucChat =
+                          activeJid != null && xmpp.contacts[activeJid]?.isMuc == true;
+
+                      // Inside an active chat: show focused chat-relevant actions only
+                      if (activeJid != null) {
+                        return [
+                          if (isMucChat)
+                            menuEntry(
+                              value: 'muc_members',
+                              icon: Icons.group_outlined,
+                              label: context.tr('Mitgliederliste', 'Member list'),
+                            ),
+                          menuEntry(
+                            value: 'omemo_keys',
+                            icon: Icons.vpn_key_outlined,
+                            label: context.tr('OMEMO-Schlüssel', 'OMEMO keys'),
+                          ),
+                          menuEntry(
+                            value: 'sync_mam',
+                            icon: Icons.sync_rounded,
+                            label: context.tr('Verlauf synchronisieren', 'Sync history'),
+                          ),
+                          const PopupMenuDivider(height: 8),
+                          menuEntry(
+                            value: 'change_presence',
+                            icon: Icons.circle,
+                            iconSize: 11,
+                            iconColor: xmpp.ownPresence.color,
+                            label: '${context.tr('Status', 'Status')}: ${xmpp.ownPresence.label}',
+                          ),
+                          menuEntry(
+                            value: 'toggle_read_receipts',
+                            icon: xmpp.sendReadReceipts
+                                ? Icons.check_box_rounded
+                                : Icons.check_box_outline_blank_rounded,
+                            iconColor: xmpp.sendReadReceipts ? cs.primary : cs.onSurfaceVariant,
+                            label: context.tr(
+                              'Lesebestätigungen senden',
+                              'Send read receipts',
+                            ),
+                          ),
+                          if (isMucChat) ...[
+                            const PopupMenuDivider(height: 8),
+                            menuEntry(
+                              value: 'leave_muc',
+                              icon: Icons.exit_to_app_rounded,
+                              iconColor: cs.error,
+                              textColor: cs.error,
+                              label: context.tr('Gruppenraum verlassen', 'Leave group room'),
+                            ),
+                          ],
+                        ];
+                      }
+
+                      // Contact list overview: contacts, rooms, privacy & account actions
+                      return [
+                        menuEntry(
+                          value: 'add',
+                          icon: Icons.person_add_alt_1_outlined,
+                          label: context.tr('Kontakt hinzufügen', 'Add contact'),
                         ),
-                      ),
-                      PopupMenuItem(
-                        value: 'sync_bookmarks',
-                        child: Text(
-                          context.tr(
-                            'Gruppenräume (Bookmarks) synchronisieren',
-                            'Sync group rooms (Bookmarks)',
+                        menuEntry(
+                          value: 'muc',
+                          icon: Icons.group_add_outlined,
+                          label: context.tr('Gruppenraum beitreten', 'Join group room'),
+                        ),
+                        menuEntry(
+                          value: 'sync_bookmarks',
+                          icon: Icons.bookmarks_outlined,
+                          label: context.tr('Bookmarks synchronisieren', 'Sync bookmarks'),
+                        ),
+                        const PopupMenuDivider(height: 8),
+                        menuEntry(
+                          value: 'omemo_keys',
+                          icon: Icons.vpn_key_outlined,
+                          label: context.tr('OMEMO-Schlüssel', 'OMEMO keys'),
+                        ),
+                        menuEntry(
+                          value: 'toggle_read_receipts',
+                          icon: xmpp.sendReadReceipts
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          iconColor: xmpp.sendReadReceipts ? cs.primary : cs.onSurfaceVariant,
+                          label: context.tr(
+                            'Lesebestätigungen senden',
+                            'Send read receipts',
                           ),
                         ),
-                      ),
-                      PopupMenuItem(
-                        value: 'omemo_keys',
-                        child: Text(
-                          context.tr(
-                            'OMEMO-Schlüssel & Fingerabdrücke',
-                            'OMEMO keys & fingerprints',
+                        if (kDebugMode)
+                          menuEntry(
+                            value: 'diagnostics',
+                            icon: Icons.bug_report_outlined,
+                            label: context.tr('XMPP-Diagnose', 'XMPP diagnostics'),
                           ),
+                        const PopupMenuDivider(height: 8),
+                        menuEntry(
+                          value: 'disconnect',
+                          icon: Icons.link_off_rounded,
+                          label: context.tr('Verbindung trennen', 'Disconnect'),
                         ),
-                      ),
-                      PopupMenuItem(
-                        value: 'diagnostics',
-                        child: Text(
-                          context.tr(
-                            'XMPP-Diagnose (Bookmarks & PEP)',
-                            'XMPP diagnostics (Bookmarks & PEP)',
-                          ),
+                        menuEntry(
+                          value: 'forget',
+                          icon: Icons.delete_outline_rounded,
+                          iconColor: cs.error,
+                          textColor: cs.error,
+                          label: context.tr('XMPP-Daten löschen', 'Clear XMPP data'),
                         ),
-                      ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: 'disconnect',
-                        child: Text(context.tr('Verbindung trennen', 'Disconnect')),
-                      ),
-                      PopupMenuItem(
-                        value: 'forget',
-                        child: Text(context.tr('XMPP-Daten löschen', 'Clear XMPP data')),
-                      ),
-                    ],
+                      ];
+                    },
                   ),
                 ],
                 IconButton(
                   tooltip: isMobilePlatform
                       ? context.tr('Chat schließen', 'Close chat')
                       : context.tr('Chat ausblenden (Strg+M)', 'Hide chat (Ctrl+M)'),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close_rounded, size: 20),
+                  icon: const Icon(Icons.close_rounded, size: 19),
                   onPressed: widget.onClose,
                 ),
               ],
@@ -1004,7 +1593,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             child: !connected
                 ? _buildLoginForm(context, xmpp)
                 : xmpp.activeChatJid == null
-                    ? _buildRosterView(context, xmpp, drafts)
+                    ? _buildRosterView(context, xmpp)
                     : _buildChatView(context, xmpp, xmpp.activeChatJid!),
           ),
         ],
@@ -1177,7 +1766,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     );
   }
 
-  Widget _buildRosterView(BuildContext context, XmppState xmpp, Map<String, String> drafts) {
+  Widget _buildRosterView(BuildContext context, XmppState xmpp) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final draftAccent = isDark ? const Color(0xFFF59E0B) : const Color(0xFFB45309);
@@ -1275,14 +1864,26 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                             children: [
                               Stack(
                                 children: [
-                                  CircleAvatar(
-                                    radius: 19,
-                                    backgroundColor: cs.primary.withValues(alpha: 0.15),
-                                    child: Icon(
-                                      c.isMuc ? Icons.tag_rounded : Icons.person_rounded,
-                                      size: 19,
-                                      color: cs.primary,
-                                    ),
+                                  Builder(
+                                    builder: (_) {
+                                      final avatarPath = xmpp.avatarPathsByJid[c.bareJid];
+                                      final hasFile = avatarPath != null &&
+                                          avatarPath.isNotEmpty &&
+                                          File(avatarPath).existsSync();
+                                      return CircleAvatar(
+                                        radius: 19,
+                                        backgroundColor: cs.primary.withValues(alpha: 0.15),
+                                        backgroundImage:
+                                            hasFile ? FileImage(File(avatarPath)) : null,
+                                        child: hasFile
+                                            ? null
+                                            : Icon(
+                                                c.isMuc ? Icons.tag_rounded : Icons.person_rounded,
+                                                size: 19,
+                                                color: cs.primary,
+                                              ),
+                                      );
+                                    },
                                   ),
                                   Positioned(
                                     right: 0,
@@ -1315,14 +1916,20 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    Builder(
-                                      builder: (context) {
-                                        final rawDraft = ownBareJid.isNotEmpty
-                                            ? (drafts[ConversationDraftsNotifier.xmppKey(
-                                                  ownBareJid,
-                                                  c.bareJid,
-                                                )] ??
-                                                '')
+                                    Consumer(
+                                      builder: (context, itemRef, _) {
+                                        final draftKey = ownBareJid.isNotEmpty
+                                            ? ConversationDraftsNotifier.xmppKey(
+                                                ownBareJid,
+                                                c.bareJid,
+                                              )
+                                            : '';
+                                        final rawDraft = draftKey.isNotEmpty
+                                            ? itemRef.watch(
+                                                conversationDraftsProvider.select(
+                                                  (map) => map[draftKey] ?? '',
+                                                ),
+                                              )
                                             : '';
                                         if (!c.isTyping && rawDraft.trim().isNotEmpty) {
                                           final preview = ConversationDraftsNotifier.previewText(
@@ -1465,24 +2072,69 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
         (isLoadingMam || !mamComplete);
 
     final isOmemoActive = xmpp.omemoEnabledChats.contains(chatJid);
+    final isGroupchat = xmpp.contacts[chatJid]?.isMuc ?? false;
+
+    // Precompute XEP-0333 read markers mapped to each reader's LATEST reached message index
+    final chatReadMarkers = xmpp.readMarkersByChat[chatJid] ?? const <String, XmppReadMarker>{};
+    final readersByMsgIdx = <int, List<XmppReadMarker>>{};
+    int peerLastReadIdx = -1;
+    DateTime? peerLastReadAt;
+    for (final marker in chatReadMarkers.values) {
+      final targetIdx = msgs.lastIndexWhere((m) => m.matchesId(marker.messageId));
+      if (targetIdx < 0) continue;
+      if (isGroupchat) {
+        (readersByMsgIdx[targetIdx] ??= []).add(marker);
+      } else if (targetIdx >= peerLastReadIdx) {
+        peerLastReadIdx = targetIdx;
+        peerLastReadAt = marker.timestamp;
+      }
+    }
+    for (final list in readersByMsgIdx.values) {
+      list.sort((a, b) => a.readerName.toLowerCase().compareTo(b.readerName.toLowerCase()));
+    }
+
+    final chatReactions =
+        xmpp.reactionsByChat[chatJid] ?? const <String, Map<String, XmppReactionEntry>>{};
+    final ownActorId = (xmpp.config?.bareJid.toLowerCase().isNotEmpty == true)
+        ? xmpp.config!.bareJid.toLowerCase()
+        : (xmpp.contacts[chatJid]?.mucNick.toLowerCase() ?? '');
 
     Future<void> sendNow() async {
       final text = _msgCtrl.text.trim();
       if (text.isEmpty) return;
       final messenger = ScaffoldMessenger.of(context);
       final draftKey = _xmppDraftKeyFor(chatJid);
+      final editTarget = _editingMessage;
+      final replyTarget = _replyingTo;
+      setState(() {
+        _editingMessage = null;
+        _replyingTo = null;
+      });
       _setMsgTextSilently('');
-      if (draftKey != null) {
+      if (editTarget == null && draftKey != null) {
         _draftsNotifier.clearDraft(draftKey);
       }
-      final err = await ref.read(xmppProvider.notifier).sendMessage(chatJid, text);
+      final err = await ref.read(xmppProvider.notifier).sendMessage(
+            chatJid,
+            text,
+            replyTo: replyTarget,
+            editMessageId: editTarget?.id,
+          );
       if (err != null && mounted) {
+        setState(() {
+          _editingMessage = editTarget;
+          _replyingTo = replyTarget;
+        });
         _setMsgTextSilently(text);
-        if (draftKey != null) {
+        if (editTarget == null && draftKey != null) {
           _draftsNotifier.setDraft(draftKey, text, immediate: true);
         }
         messenger.showSnackBar(SnackBar(content: Text(err)));
       } else {
+        if (editTarget != null && draftKey != null) {
+          final restored = ref.read(conversationDraftsProvider)[draftKey] ?? '';
+          if (restored.isNotEmpty) _setMsgTextSilently(restored);
+        }
         _scrollToBottom();
       }
     }
@@ -1644,123 +2296,239 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         : null;
                     final curDay = DateFormat('yyyy-MM-dd').format(m.timestamp.toLocal());
                     final showDayDivider = prevDay != curDay;
+                    final mucReaders = isGroupchat ? (readersByMsgIdx[idx] ?? const <XmppReadMarker>[]) : const <XmppReadMarker>[];
+                    final isReadByPeer = !isGroupchat && m.isOutgoing && peerLastReadIdx >= idx;
+
+                    // Resolve XEP-0461 reply target message (if present in loaded window)
+                    XmppChatMessage? quotedTarget;
+                    if (m.replyToId != null && m.replyToId!.isNotEmpty) {
+                      for (final cand in msgs) {
+                        if (cand.matchesId(m.replyToId!)) {
+                          quotedTarget = cand;
+                          break;
+                        }
+                      }
+                    }
+
+                    // Aggregate XEP-0444 reactions across both id and stanzaId
+                    final reactionReactors = <String, List<({String id, String name})>>{};
+                    final myReactedEmojis = <String>{};
+                    final seenSenderKeys = <String>{};
+                    for (final key in {m.id, ?m.stanzaId}) {
+                      final bySender = chatReactions[key];
+                      if (bySender == null) continue;
+                      for (final entry in bySender.entries) {
+                        if (!seenSenderKeys.add(entry.key)) continue;
+                        final isMine = entry.key == ownActorId;
+                        for (final emoji in entry.value.emojis) {
+                          (reactionReactors[emoji] ??= []).add(
+                            (id: entry.value.senderId, name: entry.value.senderName),
+                          );
+                          if (isMine) myReactedEmojis.add(emoji);
+                        }
+                      }
+                    }
+
+                    final canInteract = !m.retracted && !m.isOmemoUndecryptable;
 
                     return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (showDayDivider)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHighest.withValues(alpha: 0.75),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                dayLabel(m.timestamp),
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: cs.onSurfaceVariant,
+                          Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: cs.surfaceContainerHighest.withValues(alpha: 0.75),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  dayLabel(m.timestamp),
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: cs.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         Align(
                           alignment: m.isOutgoing ? Alignment.centerRight : Alignment.centerLeft,
-                          child: Container(
-                            constraints: const BoxConstraints(maxWidth: 290),
-                            margin: const EdgeInsets.symmetric(vertical: 3),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: m.isOutgoing ? cs.primary : Theme.of(context).cardTheme.color,
-                              borderRadius: BorderRadius.only(
-                                topLeft: const Radius.circular(14),
-                                topRight: const Radius.circular(14),
-                                bottomLeft: Radius.circular(m.isOutgoing ? 14 : 4),
-                                bottomRight: Radius.circular(m.isOutgoing ? 4 : 14),
-                              ),
-                              border: m.isOutgoing
-                                  ? null
-                                  : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (m.isGroupchat && !m.isOutgoing)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 2),
-                                    child: Text(
-                                      m.senderName,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: cs.primary,
-                                      ),
-                                    ),
-                                  ),
-                                _buildMessageBody(
-                                  context,
-                                  m,
-                                  cs: cs,
-                                  chatImageItems: chatImageItems,
+                          child: GestureDetector(
+                            onLongPress: canInteract ? () => _showMessageActions(chatJid, m) : null,
+                            onSecondaryTapUp:
+                                canInteract ? (_) => _showMessageActions(chatJid, m) : null,
+                            child: Container(
+                              constraints: const BoxConstraints(maxWidth: 292),
+                              margin: const EdgeInsets.symmetric(vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: m.retracted
+                                    ? cs.surfaceContainerHighest.withValues(alpha: 0.45)
+                                    : (m.isOutgoing
+                                        ? cs.primary
+                                        : Theme.of(context).cardTheme.color),
+                                borderRadius: BorderRadius.only(
+                                  topLeft: const Radius.circular(14),
+                                  topRight: const Radius.circular(14),
+                                  bottomLeft: Radius.circular(m.isOutgoing ? 14 : 4),
+                                  bottomRight: Radius.circular(m.isOutgoing ? 4 : 14),
                                 ),
-                                const SizedBox(height: 3),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (m.isEncrypted) ...[
-                                      Icon(
-                                        m.isOmemoUndecryptable
-                                            ? Icons.lock_outline_rounded
-                                            : Icons.lock_rounded,
-                                        size: 11,
-                                        color: m.isOutgoing
-                                            ? cs.onPrimary.withValues(alpha: 0.85)
-                                            : (m.isOmemoUndecryptable
-                                                ? cs.onSurfaceVariant
-                                                : const Color(0xFF22C55E)),
-                                      ),
-                                      const SizedBox(width: 4),
-                                    ],
-                                    Text(
-                                      DateFormat('HH:mm').format(m.timestamp.toLocal()),
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: m.isOutgoing
-                                            ? cs.onPrimary.withValues(alpha: 0.75)
-                                            : cs.onSurfaceVariant,
+                                border: (m.isOutgoing && !m.retracted)
+                                    ? null
+                                    : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (m.isGroupchat && !m.isOutgoing)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 2),
+                                      child: Text(
+                                        m.senderName,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: _colorForReader(m.senderName),
+                                        ),
                                       ),
                                     ),
-                                    if (m.edited) ...[
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        context.tr('• bearbeitet', '• edited'),
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontStyle: FontStyle.italic,
+                                  if (m.replyToId != null && !m.retracted)
+                                    _buildReplyQuoteBox(
+                                      context,
+                                      quotedTarget: quotedTarget,
+                                      fallbackJid: m.replyToJid,
+                                      isOutgoing: m.isOutgoing,
+                                      cs: cs,
+                                    ),
+                                  _buildMessageBody(
+                                    context,
+                                    m,
+                                    cs: cs,
+                                    chatImageItems: chatImageItems,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (m.isEncrypted && !m.retracted) ...[
+                                        Icon(
+                                          m.isOmemoUndecryptable
+                                              ? Icons.lock_outline_rounded
+                                              : Icons.lock_rounded,
+                                          size: 11,
                                           color: m.isOutgoing
+                                              ? cs.onPrimary.withValues(alpha: 0.85)
+                                              : (m.isOmemoUndecryptable
+                                                  ? cs.onSurfaceVariant
+                                                  : const Color(0xFF22C55E)),
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
+                                      Text(
+                                        DateFormat('HH:mm').format(m.timestamp.toLocal()),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: (m.isOutgoing && !m.retracted)
                                               ? cs.onPrimary.withValues(alpha: 0.75)
                                               : cs.onSurfaceVariant,
                                         ),
                                       ),
+                                      if (m.edited && !m.retracted) ...[
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          context.tr('• bearbeitet', '• edited'),
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontStyle: FontStyle.italic,
+                                            color: m.isOutgoing
+                                                ? cs.onPrimary.withValues(alpha: 0.75)
+                                                : cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                      if (m.isOutgoing && !m.isGroupchat && !m.retracted) ...[
+                                        const SizedBox(width: 4),
+                                        Tooltip(
+                                          message: isReadByPeer
+                                              ? (peerLastReadAt != null
+                                                  ? context.tr(
+                                                      'Gelesen (${DateFormat('HH:mm').format(peerLastReadAt.toLocal())})',
+                                                      'Read (${DateFormat('HH:mm').format(peerLastReadAt.toLocal())})',
+                                                    )
+                                                  : context.tr('Gelesen', 'Read'))
+                                              : (m.delivered
+                                                  ? context.tr('Zugestellt', 'Delivered')
+                                                  : context.tr('Gesendet', 'Sent')),
+                                          child: Icon(
+                                            (isReadByPeer || m.delivered)
+                                                ? Icons.done_all_rounded
+                                                : Icons.done_rounded,
+                                            size: 13.5,
+                                            color: isReadByPeer
+                                                ? const Color(0xFF22C55E)
+                                                : cs.onPrimary.withValues(alpha: 0.82),
+                                          ),
+                                        ),
+                                      ],
+                                      if (canInteract) ...[
+                                        const SizedBox(width: 6),
+                                        InkWell(
+                                          borderRadius: BorderRadius.circular(6),
+                                          onTap: () => _showMessageActions(chatJid, m),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                                            child: Icon(
+                                              Icons.more_horiz_rounded,
+                                              size: 14,
+                                              color: m.isOutgoing
+                                                  ? cs.onPrimary.withValues(alpha: 0.72)
+                                                  : cs.onSurfaceVariant.withValues(alpha: 0.72),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
-                                    if (m.isOutgoing && !m.isGroupchat) ...[
-                                      const SizedBox(width: 4),
-                                      Icon(
-                                        m.delivered ? Icons.done_all_rounded : Icons.done_rounded,
-                                        size: 13,
-                                        color: m.isOutgoing
-                                            ? cs.onPrimary.withValues(alpha: 0.85)
-                                            : cs.onSurfaceVariant,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
+                        if (reactionReactors.isNotEmpty && !m.retracted)
+                          Align(
+                            alignment: m.isOutgoing ? Alignment.centerRight : Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 3),
+                              child: _buildReactionChips(
+                                context,
+                                chatJid: chatJid,
+                                message: m,
+                                reactionReactors: reactionReactors,
+                                myReactedEmojis: myReactedEmojis,
+                                avatarPathsByJid: xmpp.avatarPathsByJid,
+                                roomMembers: xmpp.mucMembersByRoom[chatJid] ?? const {},
+                                cs: cs,
+                              ),
+                            ),
+                          ),
+                        if (mucReaders.isNotEmpty)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 1, bottom: 4),
+                              child: _buildMucReadMarkersRow(
+                                context,
+                                readers: mucReaders,
+                                avatarPathsByJid: xmpp.avatarPathsByJid,
+                                roomMembers: xmpp.mucMembersByRoom[chatJid] ?? const {},
+                                cs: cs,
+                              ),
+                            ),
+                          ),
                       ],
                     );
                   },
@@ -1805,6 +2573,60 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               ],
             ),
           ),
+          if (_editingMessage != null || _replyingTo != null)
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                border: Border(
+                  top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+                  left: BorderSide(color: cs.primary, width: 3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _editingMessage != null ? Icons.edit_rounded : Icons.reply_rounded,
+                    size: 15,
+                    color: cs.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _editingMessage != null
+                              ? context.tr('Nachricht bearbeiten', 'Edit message')
+                              : context.tr(
+                                  'Antwort an ${_replyingTo!.isOutgoing ? "dich" : _replyingTo!.senderName}',
+                                  'Replying to ${_replyingTo!.isOutgoing ? "you" : _replyingTo!.senderName}',
+                                ),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: cs.primary,
+                          ),
+                        ),
+                        Text(
+                          (_editingMessage ?? _replyingTo)!.body.replaceAll('\n', ' '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Abbrechen (Esc)', 'Cancel (Esc)'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded, size: 17),
+                    onPressed: _cancelReplyOrEdit,
+                  ),
+                ],
+              ),
+            ),
           Container(
             padding: const EdgeInsets.fromLTRB(6, 8, 8, 10),
             decoration: BoxDecoration(
@@ -1814,10 +2636,15 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             child: Row(
               children: [
                 IconButton(
-                  tooltip: context.tr(
-                    'Bild oder Datei senden (XEP-0363)',
-                    'Send image or file (XEP-0363)',
-                  ),
+                  tooltip: isOmemoActive
+                      ? context.tr(
+                          'Verschlüsseltes Bild oder Datei senden (XEP-0454)',
+                          'Send encrypted image or file (XEP-0454)',
+                        )
+                      : context.tr(
+                          'Bild oder Datei senden (XEP-0363)',
+                          'Send image or file (XEP-0363)',
+                        ),
                   visualDensity: VisualDensity.compact,
                   onPressed: (_uploadingFile || xmpp.status != XmppConnectionStatus.connected)
                       ? null
@@ -1860,9 +2687,14 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                     },
                     onSubmitted: (_) => sendNow(),
                     decoration: InputDecoration(
-                      hintText: isOmemoActive
-                          ? context.tr('OMEMO-verschlüsselte Nachricht…', 'OMEMO encrypted message…')
-                          : context.tr('XMPP-Nachricht…', 'XMPP message…'),
+                      hintText: _editingMessage != null
+                          ? context.tr('Korrigierten Text eingeben…', 'Enter edited message…')
+                          : (isOmemoActive
+                              ? context.tr(
+                                  'OMEMO-verschlüsselte Nachricht…',
+                                  'OMEMO encrypted message…',
+                                )
+                              : context.tr('XMPP-Nachricht…', 'XMPP message…')),
                       prefixIcon: isOmemoActive
                           ? const Icon(Icons.lock_rounded, size: 17, color: Color(0xFF22C55E))
                           : null,
@@ -1873,14 +2705,587 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 ),
                 const SizedBox(width: 6),
                 IconButton.filled(
-                  tooltip: context.tr('Senden', 'Send'),
+                  tooltip: _editingMessage != null
+                      ? context.tr('Änderung senden', 'Save edit')
+                      : context.tr('Senden', 'Send'),
                   onPressed: sendNow,
-                  icon: const Icon(Icons.send_rounded, size: 18),
+                  icon: Icon(
+                    _editingMessage != null ? Icons.check_rounded : Icons.send_rounded,
+                    size: 18,
+                  ),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showMessageActions(String chatJid, XmppChatMessage m) async {
+    final cs = Theme.of(context).colorScheme;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: responsiveDialogInsetPadding(ctx),
+        contentPadding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // XEP-0444 quick-react strip + full emoji picker button
+              Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                spacing: 4,
+                children: [
+                  for (final emoji in _quickReactions)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        ref.read(xmppProvider.notifier).toggleReaction(chatJid, m, emoji);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Text(emoji, style: const TextStyle(fontSize: 20)),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: ctx.tr('Weitere Emojis…', 'More emojis…'),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.add_reaction_outlined, size: 20),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      final picked = await showEmojiPicker(
+                        context,
+                        includeCustomServerEmojis: false,
+                      );
+                      if (picked != null && mounted) {
+                        ref.read(xmppProvider.notifier).toggleReaction(chatJid, m, picked);
+                      }
+                    },
+                  ),
+                ],
+              ),
+              const Divider(height: 16),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.reply_rounded, size: 19),
+                title: Text(ctx.tr('Antworten', 'Reply')),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    _editingMessage = null;
+                    _replyingTo = m;
+                  });
+                  _msgFocusNode.requestFocus();
+                },
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.copy_rounded, size: 18),
+                title: Text(ctx.tr('Text kopieren', 'Copy text')),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Clipboard.setData(ClipboardData(text: m.body));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(context.tr('Text kopiert.', 'Text copied.')),
+                    ),
+                  );
+                },
+              ),
+              if (m.isOutgoing) ...[
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.edit_outlined, size: 19),
+                  title: Text(ctx.tr('Bearbeiten (XEP-0308)', 'Edit (XEP-0308)')),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _startEditingMessage(m);
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.delete_outline_rounded, size: 19, color: cs.error),
+                  title: Text(
+                    ctx.tr('Nachricht zurückziehen', 'Retract message'),
+                    style: TextStyle(color: cs.error),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (c2) => AlertDialog(
+                        title: Text(c2.tr('Nachricht zurückziehen?', 'Retract message?')),
+                        content: Text(
+                          c2.tr(
+                            'Die Nachricht wird bei unterstützten Clients (z. B. Conversations, Dino, Gajim) entfernt.',
+                            'The message will be retracted on supporting clients (e.g. Conversations, Dino, Gajim).',
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(c2, false),
+                            child: Text(c2.tr('Abbrechen', 'Cancel')),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: cs.error),
+                            onPressed: () => Navigator.pop(c2, true),
+                            child: Text(c2.tr('Zurückziehen', 'Retract')),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true && mounted) {
+                      await ref.read(xmppProvider.notifier).retractMessage(chatJid, m);
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReplyQuoteBox(
+    BuildContext context, {
+    required XmppChatMessage? quotedTarget,
+    required String? fallbackJid,
+    required bool isOutgoing,
+    required ColorScheme cs,
+  }) {
+    final senderLabel = quotedTarget != null
+        ? (quotedTarget.isOutgoing ? context.tr('Ich', 'Me') : quotedTarget.senderName)
+        : (fallbackJid?.split('/').last ?? context.tr('Antwort', 'Reply'));
+    final preview = quotedTarget == null
+        ? context.tr('Ältere Nachricht', 'Earlier message')
+        : (quotedTarget.retracted
+            ? context.tr('Nachricht zurückgezogen', 'Message retracted')
+            : quotedTarget.body.replaceAll('\n', ' '));
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: isOutgoing
+            ? cs.onPrimary.withValues(alpha: 0.14)
+            : cs.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(7),
+        border: Border(
+          left: BorderSide(
+            color: isOutgoing ? cs.onPrimary.withValues(alpha: 0.8) : cs.primary,
+            width: 2.5,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            senderLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: isOutgoing ? cs.onPrimary : cs.primary,
+            ),
+          ),
+          Text(
+            preview,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              color: isOutgoing
+                  ? cs.onPrimary.withValues(alpha: 0.82)
+                  : cs.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String? _resolveXmppAvatarPath(
+    String id,
+    String name,
+    Map<String, String> avatarPathsByJid,
+    Map<String, XmppMucMember> roomMembers,
+  ) {
+    final lowerId = id.trim().toLowerCase();
+    if (lowerId.isNotEmpty) {
+      final direct = avatarPathsByJid[lowerId];
+      if (direct != null && direct.isNotEmpty && File(direct).existsSync()) return direct;
+    }
+    final lowerName = name.trim().toLowerCase();
+    if (lowerName.isNotEmpty) {
+      for (final m in roomMembers.values) {
+        if (m.nick.toLowerCase() == lowerName ||
+            m.displayName.toLowerCase() == lowerName ||
+            (lowerId.isNotEmpty && m.bareJid.toLowerCase() == lowerId)) {
+          if (m.bareJid.isNotEmpty) {
+            final av = avatarPathsByJid[m.bareJid.toLowerCase()];
+            if (av != null && av.isNotEmpty && File(av).existsSync()) return av;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  void _showReactorsDialog(
+    BuildContext context, {
+    required String emoji,
+    required List<_XmppPopupPerson> people,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 20)),
+            const SizedBox(width: 8),
+            Text(ctx.tr('Reaktionen (${people.length})', 'Reactions (${people.length})')),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300, maxHeight: 280),
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: people.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 6),
+            itemBuilder: (_, i) {
+              final p = people[i];
+              final hasAv = p.avatarPath != null && p.avatarPath!.isNotEmpty;
+              return Row(
+                children: [
+                  CircleAvatar(
+                    radius: 12,
+                    backgroundColor: _colorForReader(p.name),
+                    backgroundImage: hasAv ? FileImage(File(p.avatarPath!)) : null,
+                    child: hasAv
+                        ? null
+                        : Text(
+                            p.name.isNotEmpty ? p.name.characters.first.toUpperCase() : '?',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      p.name,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(ctx.tr('Schließen', 'Close')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReactionChips(
+    BuildContext context, {
+    required String chatJid,
+    required XmppChatMessage message,
+    required Map<String, List<({String id, String name})>> reactionReactors,
+    required Set<String> myReactedEmojis,
+    required Map<String, String> avatarPathsByJid,
+    required Map<String, XmppMucMember> roomMembers,
+    required ColorScheme cs,
+  }) {
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final entry in reactionReactors.entries)
+          Builder(
+            builder: (context) {
+              final people = [
+                for (final r in entry.value)
+                  _XmppPopupPerson(
+                    name: r.name,
+                    avatarPath: _resolveXmppAvatarPath(
+                      r.id,
+                      r.name,
+                      avatarPathsByJid,
+                      roomMembers,
+                    ),
+                    fallbackColor: _colorForReader(r.name),
+                  ),
+              ];
+              return _XmppHoverListPopup(
+                headerEmoji: entry.key,
+                headerTitle: context.tr(
+                  'Reaktion (${people.length})',
+                  'Reaction (${people.length})',
+                ),
+                people: people,
+                onOpenAll: () => _showReactorsDialog(
+                  context,
+                  emoji: entry.key,
+                  people: people,
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => ref.read(xmppProvider.notifier).toggleReaction(
+                        chatJid,
+                        message,
+                        entry.key,
+                      ),
+                  onLongPress: () => _showReactorsDialog(
+                    context,
+                    emoji: entry.key,
+                    people: people,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: myReactedEmojis.contains(entry.key)
+                          ? cs.primary.withValues(alpha: 0.18)
+                          : cs.surfaceContainerHighest.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: myReactedEmojis.contains(entry.key)
+                            ? cs.primary.withValues(alpha: 0.7)
+                            : cs.outlineVariant.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(entry.key, style: const TextStyle(fontSize: 12)),
+                        if (entry.value.length > 1) ...[
+                          const SizedBox(width: 3),
+                          Text(
+                            '${entry.value.length}',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: myReactedEmojis.contains(entry.key)
+                                  ? cs.primary
+                                  : cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildMucReadMarkersRow(
+    BuildContext context, {
+    required List<XmppReadMarker> readers,
+    required Map<String, String> avatarPathsByJid,
+    required Map<String, XmppMucMember> roomMembers,
+    required ColorScheme cs,
+  }) {
+    const maxVisible = 5;
+    final visible = readers.take(maxVisible).toList();
+    final overflow = readers.length - visible.length;
+
+    final popupPeople = [
+      for (final r in readers)
+        _XmppPopupPerson(
+          name: r.readerName,
+          trailing: DateFormat('HH:mm').format(r.timestamp.toLocal()),
+          avatarPath: _resolveXmppAvatarPath(
+            r.readerId,
+            r.readerName,
+            avatarPathsByJid,
+            roomMembers,
+          ),
+          fallbackColor: _colorForReader(r.readerName),
+        ),
+    ];
+
+    void openReadersDialog() => showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(
+              ctx.tr(
+                'Gelesen bis hier (${readers.length})',
+                'Read up to here (${readers.length})',
+              ),
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300, maxHeight: 280),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: readers.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                itemBuilder: (_, i) {
+                  final r = readers[i];
+                  final av = _resolveXmppAvatarPath(
+                    r.readerId,
+                    r.readerName,
+                    avatarPathsByJid,
+                    roomMembers,
+                  );
+                  final hasAv = av != null && av.isNotEmpty;
+                  return Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 12,
+                        backgroundColor: _colorForReader(r.readerName),
+                        backgroundImage: hasAv ? FileImage(File(av)) : null,
+                        child: hasAv
+                            ? null
+                            : Text(
+                                r.readerName.isNotEmpty ? r.readerName[0].toUpperCase() : '?',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          r.readerName,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        DateFormat('dd.MM. HH:mm').format(r.timestamp.toLocal()),
+                        style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(ctx.tr('Schließen', 'Close')),
+              ),
+            ],
+          ),
+        );
+
+    return _XmppHoverListPopup(
+      headerIcon: Icons.done_all_rounded,
+      headerTitle: context.tr(
+        'Gelesen bis hier (${readers.length})',
+        'Read up to here (${readers.length})',
+      ),
+      people: popupPeople,
+      onOpenAll: openReadersDialog,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: openReadersDialog,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                height: 17,
+                width: visible.length * 13.0 + 4.0,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    for (int i = 0; i < visible.length; i++)
+                      Positioned(
+                        left: i * 13.0,
+                        child: Builder(
+                          builder: (_) {
+                            final r = visible[i];
+                            final av = _resolveXmppAvatarPath(
+                              r.readerId,
+                              r.readerName,
+                              avatarPathsByJid,
+                              roomMembers,
+                            );
+                            final hasAv = av != null && av.isNotEmpty;
+                            return Container(
+                              width: 17,
+                              height: 17,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _colorForReader(r.readerName),
+                                border: Border.all(
+                                  color: Theme.of(context).scaffoldBackgroundColor,
+                                  width: 1.3,
+                                ),
+                                image: hasAv
+                                    ? DecorationImage(
+                                        image: FileImage(File(av)),
+                                        fit: BoxFit.cover,
+                                      )
+                                    : null,
+                              ),
+                              alignment: Alignment.center,
+                              child: hasAv
+                                  ? null
+                                  : Text(
+                                      r.readerName.isNotEmpty
+                                          ? r.readerName[0].toUpperCase()
+                                          : '?',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w800,
+                                        height: 1.0,
+                                      ),
+                                    ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (overflow > 0) ...[
+                const SizedBox(width: 2),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '+$overflow',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1891,6 +3296,26 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     required ColorScheme cs,
     required List<LightboxItem> chatImageItems,
   }) {
+    if (m.retracted) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.block_rounded, size: 13.5, color: cs.onSurfaceVariant),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              context.tr('Diese Nachricht wurde zurückgezogen', 'This message was retracted'),
+              style: TextStyle(
+                fontSize: 12,
+                fontStyle: FontStyle.italic,
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     final textStyle = TextStyle(
       fontSize: m.isOmemoUndecryptable ? 12 : 13,
       fontStyle: m.isOmemoUndecryptable ? FontStyle.italic : FontStyle.normal,
@@ -1904,12 +3329,14 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       return SelectableText(m.body, style: textStyle);
     }
 
+    // XEP-0454 OMEMO encrypted media (`aesgcm://host/path#HEX_IV_KEY`)
+    final aesGcmUrls = XmppAesGcmMedia.extractUrls(m.body);
     final imgUrls = _imageUrlRegex
         .allMatches(m.body)
         .map((e) => e.group(0)!)
         .toList();
 
-    if (imgUrls.isEmpty) {
+    if (aesGcmUrls.isEmpty && imgUrls.isEmpty) {
       final urls = _anyUrlRegex.allMatches(m.body).map((e) => e.group(0)!).toList();
       if (urls.length == 1 && m.body.trim() == urls.first) {
         return InkWell(
@@ -1939,10 +3366,18 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
           ),
         );
       }
-      return SelectableText(m.body, style: textStyle);
+      return XmppMessageStyling.buildWidget(
+        context,
+        m.body,
+        baseStyle: textStyle,
+        isOutgoing: m.isOutgoing,
+      );
     }
 
     var remainingText = m.body;
+    for (final u in aesGcmUrls) {
+      remainingText = remainingText.replaceFirst(u, '').trim();
+    }
     for (final u in imgUrls) {
       remainingText = remainingText.replaceFirst(u, '').trim();
     }
@@ -1951,6 +3386,16 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        for (final encUrl in aesGcmUrls)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: _AesGcmMediaTile(
+              aesgcmUrl: encUrl,
+              senderName: m.isOutgoing ? context.tr('Ich', 'Me') : m.senderName,
+              isOutgoing: m.isOutgoing,
+              textStyle: textStyle,
+            ),
+          ),
         for (final url in imgUrls)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
@@ -1997,8 +3442,490 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               ),
             ),
           ),
-        if (remainingText.isNotEmpty) SelectableText(remainingText, style: textStyle),
+        if (remainingText.isNotEmpty)
+          XmppMessageStyling.buildWidget(
+            context,
+            remainingText,
+            baseStyle: textStyle,
+            isOutgoing: m.isOutgoing,
+          ),
       ],
+    );
+  }
+}
+
+/// Downloads, decrypts (AES-256-GCM), and renders an XEP-0454 (`aesgcm://`)
+/// OMEMO-encrypted image or file attachment with fullscreen Lightbox support.
+class _AesGcmMediaTile extends StatefulWidget {
+  const _AesGcmMediaTile({
+    required this.aesgcmUrl,
+    required this.senderName,
+    required this.isOutgoing,
+    required this.textStyle,
+  });
+
+  final String aesgcmUrl;
+  final String senderName;
+  final bool isOutgoing;
+  final TextStyle textStyle;
+
+  @override
+  State<_AesGcmMediaTile> createState() => _AesGcmMediaTileState();
+}
+
+class _AesGcmMediaTileState extends State<_AesGcmMediaTile> {
+  late final Future<File?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = XmppAesGcmMedia.downloadAndDecrypt(widget.aesgcmUrl);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final parsed = XmppAesGcmMedia.parseUrl(widget.aesgcmUrl);
+    final isImage = parsed?.isImage ?? false;
+    final filename = parsed?.filename ?? 'encrypted.bin';
+
+    return FutureBuilder<File?>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Container(
+            width: isImage ? 180 : 210,
+            height: isImage ? 110 : 44,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.black26,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    context.tr('Entschlüssele…', 'Decrypting…'),
+                    style: widget.textStyle.copyWith(fontSize: 11.5),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final file = snap.data;
+        if (file == null) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.black26,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline_rounded, size: 14),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    context.tr(
+                      'Verschlüsselte Datei konnte nicht geladen werden ($filename)',
+                      'Encrypted file could not be loaded ($filename)',
+                    ),
+                    style: widget.textStyle.copyWith(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        if (isImage) {
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () => showPhotoLightbox(
+                context,
+                items: [
+                  LightboxItem(
+                    url: widget.aesgcmUrl,
+                    localFile: file,
+                    title: '${widget.senderName} • $filename',
+                  ),
+                ],
+              ),
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 210, maxWidth: 256),
+                      child: Image.file(file, fit: BoxFit.cover),
+                    ),
+                  ),
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_rounded, size: 10, color: Color(0xFF22C55E)),
+                          SizedBox(width: 3),
+                          Text(
+                            'OMEMO',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () async {
+            final dialogTitle = context.tr(
+              'Entschlüsselte Datei speichern',
+              'Save decrypted file',
+            );
+            final bytes = await file.readAsBytes();
+            await FilePicker.saveFile(
+              dialogTitle: dialogTitle,
+              fileName: filename,
+              bytes: bytes,
+            );
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: widget.isOutgoing
+                  ? cs.onPrimary.withValues(alpha: 0.16)
+                  : cs.surfaceContainerHighest.withValues(alpha: 0.8),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_rounded, size: 14, color: Color(0xFF22C55E)),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    filename,
+                    style: widget.textStyle.copyWith(fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.download_rounded,
+                  size: 15,
+                  color: widget.isOutgoing ? cs.onPrimary : cs.primary,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _XmppPopupPerson {
+  const _XmppPopupPerson({
+    required this.name,
+    required this.fallbackColor,
+    this.avatarPath,
+    this.trailing,
+  });
+
+  final String name;
+  final Color fallbackColor;
+  final String? avatarPath;
+  final String? trailing;
+}
+
+/// Themed hover pop-up card (matching the Friendica post reactions pop-up)
+/// showing XMPP avatars and names for emoji reactions and read markers.
+class _XmppHoverListPopup extends StatefulWidget {
+  const _XmppHoverListPopup({
+    required this.headerTitle,
+    required this.people,
+    required this.child,
+    this.headerEmoji,
+    this.headerIcon,
+    this.onOpenAll,
+  });
+
+  final String? headerEmoji;
+  final IconData? headerIcon;
+  final String headerTitle;
+  final List<_XmppPopupPerson> people;
+  final VoidCallback? onOpenAll;
+  final Widget child;
+
+  @override
+  State<_XmppHoverListPopup> createState() => _XmppHoverListPopupState();
+}
+
+class _XmppHoverListPopupState extends State<_XmppHoverListPopup> {
+  static const int _maxShown = 8;
+
+  Timer? _openTimer;
+  Timer? _closeTimer;
+  OverlayEntry? _entry;
+  ScrollPosition? _scrollPosition;
+  bool _onAnchor = false;
+  bool _onPopup = false;
+
+  @override
+  void dispose() {
+    _openTimer?.cancel();
+    _closeTimer?.cancel();
+    _removeOverlay();
+    super.dispose();
+  }
+
+  void _onParentScroll() {
+    _openTimer?.cancel();
+    _removeOverlay();
+  }
+
+  void _removeOverlay() {
+    _scrollPosition?.removeListener(_onParentScroll);
+    _scrollPosition = null;
+    _entry?.remove();
+    _entry = null;
+  }
+
+  void _scheduleClose() {
+    _closeTimer?.cancel();
+    _closeTimer = Timer(const Duration(milliseconds: 160), () {
+      if (!_onAnchor && !_onPopup) {
+        _removeOverlay();
+      }
+    });
+  }
+
+  void _showOverlay() {
+    if (_entry != null || widget.people.isEmpty) return;
+    final overlay = Overlay.maybeOf(context);
+    final box = context.findRenderObject() as RenderBox?;
+    if (overlay == null || box == null || !box.hasSize) return;
+
+    final pos = box.localToGlobal(Offset.zero);
+    final size = box.size;
+    final screen = MediaQuery.sizeOf(context);
+
+    const popupWidth = 224.0;
+    final shownCount = widget.people.length.clamp(1, _maxShown);
+    final estHeight = shownCount * 28.0 + 56.0;
+
+    var left = pos.dx + (size.width / 2) - (popupWidth / 2);
+    left = left.clamp(10.0, (screen.width - popupWidth - 10.0).clamp(10.0, double.infinity));
+
+    final showAbove = pos.dy > estHeight + 16 ||
+        (screen.height - (pos.dy + size.height)) < estHeight + 16;
+    final top = showAbove ? null : (pos.dy + size.height + 6);
+    final bottom = showAbove ? (screen.height - pos.dy + 6) : null;
+
+    _entry = OverlayEntry(
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        final shown = widget.people.take(_maxShown).toList();
+        final remaining = widget.people.length - shown.length;
+
+        return Positioned(
+          left: left,
+          top: top,
+          bottom: bottom,
+          width: popupWidth,
+          child: MouseRegion(
+            onEnter: (_) {
+              _onPopup = true;
+              _closeTimer?.cancel();
+            },
+            onExit: (_) {
+              _onPopup = false;
+              _scheduleClose();
+            },
+            child: Material(
+              elevation: 8,
+              shadowColor: Colors.black.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(12),
+              color: cs.surfaceContainerHigh,
+              surfaceTintColor: Colors.transparent,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: cs.outlineVariant.withValues(alpha: 0.7),
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (widget.headerEmoji != null)
+                          Text(widget.headerEmoji!, style: const TextStyle(fontSize: 13))
+                        else if (widget.headerIcon != null)
+                          Icon(widget.headerIcon!, size: 14, color: cs.primary),
+                        if (widget.headerEmoji != null || widget.headerIcon != null)
+                          const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            widget.headerTitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: cs.onSurface,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    for (final p in shown)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 10,
+                              backgroundColor: p.fallbackColor,
+                              backgroundImage: (p.avatarPath != null && p.avatarPath!.isNotEmpty)
+                                  ? FileImage(File(p.avatarPath!))
+                                  : null,
+                              child: (p.avatarPath != null && p.avatarPath!.isNotEmpty)
+                                  ? null
+                                  : Text(
+                                      p.name.isNotEmpty
+                                          ? p.name.characters.first.toUpperCase()
+                                          : '?',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                p.name,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: cs.onSurface,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (p.trailing != null && p.trailing!.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Text(
+                                p.trailing!,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    if (remaining > 0 && widget.onOpenAll != null) ...[
+                      const SizedBox(height: 4),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () {
+                          _removeOverlay();
+                          widget.onOpenAll!();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  ctx.tr(
+                                    'und $remaining weitere anzeigen…',
+                                    'and $remaining more…',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right_rounded, size: 14, color: cs.primary),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    overlay.insert(_entry!);
+    _scrollPosition = Scrollable.maybeOf(context)?.position;
+    _scrollPosition?.addListener(_onParentScroll);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) {
+        _onAnchor = true;
+        _closeTimer?.cancel();
+        if (_entry != null) return;
+        _openTimer?.cancel();
+        _openTimer = Timer(const Duration(milliseconds: 220), () {
+          if (!mounted || !_onAnchor) return;
+          _showOverlay();
+        });
+      },
+      onExit: (_) {
+        _onAnchor = false;
+        _openTimer?.cancel();
+        _scheduleClose();
+      },
+      child: widget.child,
     );
   }
 }

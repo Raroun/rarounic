@@ -3,13 +3,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../auth/secure_token_store.dart';
 import '../media/exif_utils.dart';
 import '../state/app_providers.dart';
+import '../storage/app_data_dir.dart';
+import 'xmpp_aesgcm_media.dart';
 import 'xmpp_client.dart';
 import 'xmpp_models.dart';
 import 'xmpp_omemo.dart';
@@ -35,6 +39,11 @@ class XmppState {
     this.omemoDeviceId,
     this.omemoOwnFingerprint,
     this.omemoEnabledChats = const {},
+    this.readMarkersByChat = const {},
+    this.reactionsByChat = const {},
+    this.avatarPathsByJid = const {},
+    this.mucMembersByRoom = const {},
+    this.sendReadReceipts = true,
   });
 
   final XmppConnectionStatus status;
@@ -56,6 +65,11 @@ class XmppState {
   final int? omemoDeviceId;
   final String? omemoOwnFingerprint;
   final Set<String> omemoEnabledChats;
+  final Map<String, Map<String, XmppReadMarker>> readMarkersByChat;
+  final Map<String, Map<String, Map<String, XmppReactionEntry>>> reactionsByChat;
+  final Map<String, String> avatarPathsByJid;
+  final Map<String, Map<String, XmppMucMember>> mucMembersByRoom;
+  final bool sendReadReceipts;
 
   int get totalUnread =>
       contacts.values.fold<int>(0, (sum, c) => sum + c.unreadCount) + pendingSubscriptions.length;
@@ -100,6 +114,11 @@ class XmppState {
     int? omemoDeviceId,
     String? omemoOwnFingerprint,
     Set<String>? omemoEnabledChats,
+    Map<String, Map<String, XmppReadMarker>>? readMarkersByChat,
+    Map<String, Map<String, Map<String, XmppReactionEntry>>>? reactionsByChat,
+    Map<String, String>? avatarPathsByJid,
+    Map<String, Map<String, XmppMucMember>>? mucMembersByRoom,
+    bool? sendReadReceipts,
   }) =>
       XmppState(
         status: status ?? this.status,
@@ -121,6 +140,11 @@ class XmppState {
         omemoDeviceId: omemoDeviceId ?? this.omemoDeviceId,
         omemoOwnFingerprint: omemoOwnFingerprint ?? this.omemoOwnFingerprint,
         omemoEnabledChats: omemoEnabledChats ?? this.omemoEnabledChats,
+        readMarkersByChat: readMarkersByChat ?? this.readMarkersByChat,
+        reactionsByChat: reactionsByChat ?? this.reactionsByChat,
+        avatarPathsByJid: avatarPathsByJid ?? this.avatarPathsByJid,
+        mucMembersByRoom: mucMembersByRoom ?? this.mucMembersByRoom,
+        sendReadReceipts: sendReadReceipts ?? this.sendReadReceipts,
       );
 }
 
@@ -129,6 +153,7 @@ class XmppNotifier extends Notifier<XmppState> {
   static const _prefPanelOpenKey = 'xmpp_panel_open_v1';
   static const _prefAutoConnectKey = 'xmpp_auto_connect_v1';
   static const _prefActiveChatKey = 'xmpp_active_chat_v1';
+  static const _prefSendReadReceiptsKey = 'xmpp_send_read_receipts_v1';
   static const _secretPasswordKey = 'rarounic_xmpp_password';
   static const _legacySecretPasswordKey = 'friendiverse_xmpp_password';
 
@@ -142,6 +167,9 @@ class XmppNotifier extends Notifier<XmppState> {
   final Map<String, List<Completer<void>>> _deviceListWaiters = {};
   final Map<String, List<Completer<void>>> _bundleWaiters = {};
   final Set<String> _latestSyncInFlight = {};
+  final Map<String, String> _lastSentDisplayedByChat = {};
+  final Set<String> _requestedAvatarMetaJids = {};
+  final Set<String> _requestedAvatarDataKeys = {};
   Future<void> _decryptQueue = Future<void>.value();
 
   @override
@@ -159,6 +187,12 @@ class XmppNotifier extends Notifier<XmppState> {
     final savedPanel = await db.getPref(_prefPanelOpenKey);
     if (!_panelDirty && savedPanel != null) {
       state = state.copyWith(isPanelOpen: savedPanel == '1' || savedPanel == 'true');
+    }
+    final savedReadReceipts = await db.getPref(_prefSendReadReceiptsKey);
+    if (savedReadReceipts != null) {
+      state = state.copyWith(
+        sendReadReceipts: savedReadReceipts == '1' || savedReadReceipts == 'true',
+      );
     }
 
     final raw = await db.getPref(_prefConfigKey);
@@ -213,6 +247,17 @@ class XmppNotifier extends Notifier<XmppState> {
       contacts: updatedContacts,
     );
     await ref.read(localDatabaseProvider).setPref(_prefPanelOpenKey, open ? '1' : '0');
+    if (open && state.activeChatJid != null) {
+      _sendDisplayedMarkerForChat(state.activeChatJid!);
+    }
+  }
+
+  Future<void> setSendReadReceipts(bool enabled) async {
+    state = state.copyWith(sendReadReceipts: enabled);
+    await ref.read(localDatabaseProvider).setPref(_prefSendReadReceiptsKey, enabled ? '1' : '0');
+    if (enabled && (state.isPanelOpen || state.isSurfaceVisible) && state.activeChatJid != null) {
+      _sendDisplayedMarkerForChat(state.activeChatJid!);
+    }
   }
 
   /// Called by [XmppChatPanel] on mount/unmount so both the desktop docked panel
@@ -226,6 +271,9 @@ class XmppNotifier extends Notifier<XmppState> {
       isSurfaceVisible: visible,
       contacts: updatedContacts,
     );
+    if (visible && state.activeChatJid != null) {
+      _sendDisplayedMarkerForChat(state.activeChatJid!);
+    }
   }
 
   Map<String, XmppContact>? _contactsWithClearedUnread(String? jid) {
@@ -263,11 +311,20 @@ class XmppNotifier extends Notifier<XmppState> {
       onOmemoDeviceListReceived: _onOmemoDeviceListReceived,
       onOmemoBundleReceived: _onOmemoBundleReceived,
       onMucMemberDiscovered: _onMucMemberDiscovered,
+      onMucOccupantUpdated: _onMucOccupantUpdated,
+      onReadMarkerReceived: _onReadMarkerReceived,
+      onReactionReceived: _onReactionReceived,
+      onRetractionReceived: _onRetractionReceived,
+      onAvatarHashReceived: _onAvatarHashReceived,
+      onAvatarDataReceived: _onAvatarDataReceived,
+      onStreamResumed: _onStreamResumed,
       onDiagnosticLog: _onDiagnosticLog,
     );
 
     _fetchedDeviceListJids.clear();
     _inFlightBundles.clear();
+    _requestedAvatarMetaJids.clear();
+    _requestedAvatarDataKeys.clear();
     await _initOmemo(config.bareJid);
     await _client!.connect(config, password);
   }
@@ -325,6 +382,22 @@ class XmppNotifier extends Notifier<XmppState> {
     _client?.requestBookmarks();
   }
 
+  void refreshMucMembers(String roomBareJid) {
+    final clean = roomBareJid.trim().toLowerCase();
+    if (clean.isEmpty || _client == null || !_client!.isConnected) return;
+    final roomMap = state.mucMembersByRoom[clean];
+    final hasOnlineOccupant = roomMap != null && roomMap.values.any((m) => m.isOnline);
+    if (!_client!.hasJoinedMuc(clean) || !hasOnlineOccupant) {
+      final existing = state.contacts[clean];
+      final nick = (existing?.mucNick.isNotEmpty == true)
+          ? existing!.mucNick
+          : (state.config?.localPart ?? 'rarounic');
+      _client!.joinMucRoom(clean, nick, maxHistoryStanzas: 0);
+      return;
+    }
+    _client!.requestMucMembers(clean);
+  }
+
   Future<void> selectChat(String? bareJid) async {
     final db = ref.read(localDatabaseProvider);
     if (bareJid == null) {
@@ -336,15 +409,15 @@ class XmppNotifier extends Notifier<XmppState> {
     await db.setPref(_prefActiveChatKey, clean);
     final updatedContacts = Map<String, XmppContact>.from(state.contacts);
     final existing = updatedContacts[clean] ?? XmppContact(bareJid: clean);
-    // If the user taps a bookmarked MUC room that wasn't auto-joined yet, join it now!
-    if (existing.isMuc && existing.presence == XmppPresenceState.offline) {
+    // If the user opens a MUC room that hasn't actually been joined on this connection yet, join it now!
+    if (existing.isMuc && !(_client?.hasJoinedMuc(clean) ?? false)) {
       final nick = existing.mucNick.isNotEmpty
           ? existing.mucNick
           : (state.config?.localPart ?? 'rarounic');
-      _client?.joinMucRoom(clean, nick);
+      final joined = _client?.joinMucRoom(clean, nick) ?? false;
       updatedContacts[clean] = existing.copyWith(
         unreadCount: 0,
-        presence: XmppPresenceState.online,
+        presence: joined ? XmppPresenceState.online : existing.presence,
         mucNick: nick,
       );
     } else {
@@ -354,17 +427,40 @@ class XmppNotifier extends Notifier<XmppState> {
     state = state.copyWith(activeChatJid: clean, contacts: updatedContacts);
 
     final accJid = state.config?.bareJid;
-    if (accJid != null && !state.messagesByChat.containsKey(clean)) {
-      final history = await ref.read(localDatabaseProvider).loadXmppMessages(accJid, clean);
-      final map = Map<String, List<XmppChatMessage>>.from(state.messagesByChat);
-      map[clean] = history;
-      state = state.copyWith(messagesByChat: map);
+    if (accJid != null) {
+      if (!state.messagesByChat.containsKey(clean)) {
+        final history = await db.loadXmppMessages(accJid, clean);
+        final map = Map<String, List<XmppChatMessage>>.from(state.messagesByChat);
+        map[clean] = history;
+        state = state.copyWith(messagesByChat: map);
+      }
+      if (!state.readMarkersByChat.containsKey(clean)) {
+        final markers = await db.loadXmppReadMarkers(accJid, clean);
+        final rmMap = Map<String, Map<String, XmppReadMarker>>.from(state.readMarkersByChat);
+        rmMap[clean] = {for (final m in markers) m.readerId.toLowerCase(): m};
+        state = state.copyWith(readMarkersByChat: rmMap);
+      }
+      if (!state.reactionsByChat.containsKey(clean)) {
+        final reacts = await db.loadXmppReactions(accJid, clean);
+        final rMap = Map<String, Map<String, Map<String, XmppReactionEntry>>>.from(
+          state.reactionsByChat,
+        );
+        final chatReacts = <String, Map<String, XmppReactionEntry>>{};
+        for (final r in reacts) {
+          (chatReacts[r.messageId] ??= {})[r.senderId.toLowerCase()] = r;
+        }
+        rMap[clean] = chatReacts;
+        state = state.copyWith(reactionsByChat: rMap);
+      }
     }
 
     // Auto-sync recent XEP-0313 MAM server history the first time a chat is opened
     if (_client?.isConnected == true && !state.mamSyncedChats.contains(clean)) {
       syncLatestHistory(clean);
     }
+
+    // Send XEP-0333 displayed marker for the latest received message when visible
+    _sendDisplayedMarkerForChat(clean);
 
     // Proactively prefetch OMEMO device lists for this chat (1:1 or MUC members)
     if (_client?.isConnected == true) {
@@ -546,12 +642,68 @@ class XmppNotifier extends Notifier<XmppState> {
       mamCompleteChats: completeSet,
       mamFirstIdByChat: cursors,
     );
+    if ((state.isPanelOpen || state.isSurfaceVisible) && state.activeChatJid == clean) {
+      _sendDisplayedMarkerForChat(clean);
+    }
+  }
+
+  /// Sends a XEP-0333 `<displayed>` marker for the newest incoming message in
+  /// [chatJid] when read receipts are enabled and the user is actively viewing it.
+  void _sendDisplayedMarkerForChat(String chatJid) {
+    if (!state.sendReadReceipts || _client == null || !_client!.isConnected) return;
+    final clean = chatJid.toLowerCase();
+    final isViewing =
+        (state.isPanelOpen || state.isSurfaceVisible) && state.activeChatJid == clean;
+    if (!isViewing) return;
+    final msgs = state.messagesByChat[clean];
+    if (msgs == null || msgs.isEmpty) return;
+
+    final isMuc = _resolveIsMuc(clean);
+    XmppChatMessage? latestIncoming;
+    for (int i = msgs.length - 1; i >= 0; i--) {
+      final m = msgs[i];
+      if (!m.isOutgoing && !m.retracted) {
+        if (isMuc && (m.stanzaId == null || m.stanzaId!.isEmpty)) {
+          continue; // XEP-0333 MUC requires server-assigned XEP-0359 stanza-id
+        }
+        latestIncoming = m;
+        break;
+      }
+    }
+    if (latestIncoming == null) return;
+    final markerId = latestIncoming.referenceId(preferStanzaId: isMuc);
+    if (markerId.isEmpty || _lastSentDisplayedByChat[clean] == markerId) return;
+    _lastSentDisplayedByChat[clean] = markerId;
+    _client!.sendDisplayedMarker(
+      chatJid: clean,
+      messageId: markerId,
+      isGroupchat: isMuc,
+    );
+  }
+
+  static String _buildReplyFallbackPrefix(XmppChatMessage target) {
+    final cleaned = target.body
+        .replaceAll('\r\n', '\n')
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .take(2)
+        .join('\n');
+    final snippet = cleaned.length > 120 ? '${cleaned.substring(0, 117)}…' : cleaned;
+    if (snippet.isEmpty) return '> \n';
+    return '${snippet.split('\n').map((l) => '> $l').join('\n')}\n';
   }
 
   /// Sends a chat message (plain or OMEMO-encrypted if OMEMO is active for [toBareJid]).
-  /// Returns an error message string if OMEMO encryption could not be completed (never
-  /// silently downgrades to plaintext!), or `null` on success.
-  Future<String?> sendMessage(String toBareJid, String body, {String? oobUrl}) async {
+  /// Supports XEP-0308 Last Message Correction ([editMessageId]) and XEP-0461 Replies ([replyTo]).
+  /// Returns an error message string on failure, or `null` on success.
+  Future<String?> sendMessage(
+    String toBareJid,
+    String body, {
+    String? oobUrl,
+    XmppChatMessage? replyTo,
+    String? editMessageId,
+  }) async {
     final text = body.trim();
     if (text.isEmpty) return null;
     if (_client == null || !_client!.isConnected) {
@@ -560,6 +712,14 @@ class XmppNotifier extends Notifier<XmppState> {
     final clean = toBareJid.toLowerCase();
     final contact = state.contacts[clean];
     final isGroupchat = contact?.isMuc ?? false;
+
+    final replyToId = replyTo?.referenceId(preferStanzaId: isGroupchat);
+    final replyToJid = replyTo == null
+        ? null
+        : (isGroupchat
+            ? replyTo.senderJid
+            : (replyTo.isOutgoing ? state.config?.bareJid : clean));
+    final fallbackPrefix = replyTo != null ? _buildReplyFallbackPrefix(replyTo) : null;
 
     final useOmemo = state.omemoEnabledChats.contains(clean) && _omemo?.isInitialized == true;
     if (useOmemo) {
@@ -616,6 +776,9 @@ class XmppNotifier extends Notifier<XmppState> {
         encryptedXml: enc.encryptedXml!,
         plaintext: text,
         isGroupchat: isGroupchat,
+        replacesId: editMessageId,
+        replyToId: replyToId,
+        replyToJid: replyToJid,
       );
       // Store immediately for BOTH 1:1 and MUC (we don't encrypt a key for our own device!)
       await _appendMessage(sent);
@@ -627,6 +790,10 @@ class XmppNotifier extends Notifier<XmppState> {
       body: text,
       isGroupchat: isGroupchat,
       oobUrl: oobUrl,
+      replacesId: editMessageId,
+      replyToId: replyToId,
+      replyToJid: replyToJid,
+      replyFallbackPrefix: fallbackPrefix,
     );
 
     // Append immediately for BOTH 1:1 chats and MUC rooms so the sent message is
@@ -636,24 +803,118 @@ class XmppNotifier extends Notifier<XmppState> {
     return null;
   }
 
+  /// Toggles an emoji reaction (XEP-0444) on [message] in [chatJid].
+  Future<void> toggleReaction(String chatJid, XmppChatMessage message, String emoji) async {
+    if (_client == null || !_client!.isConnected || emoji.trim().isEmpty) return;
+    final clean = chatJid.toLowerCase();
+    final isGroupchat = _resolveIsMuc(clean);
+    final targetId = message.referenceId(preferStanzaId: isGroupchat);
+    final ownSenderId = _ownActorIdForChat(clean, isGroupchat: isGroupchat);
+    final ownName = isGroupchat
+        ? (state.contacts[clean]?.mucNick.isNotEmpty == true
+            ? state.contacts[clean]!.mucNick
+            : (state.config?.localPart ?? 'Ich'))
+        : (state.config?.localPart ?? 'Ich');
+
+    // Merge any existing reaction entries we stored under either id or stanzaId
+    final chatReacts = state.reactionsByChat[clean] ?? const {};
+    final existingSet = <String>{};
+    for (final key in {message.id, ?message.stanzaId}) {
+      final entry = chatReacts[key]?[ownSenderId];
+      if (entry != null) existingSet.addAll(entry.emojis);
+    }
+
+    if (existingSet.contains(emoji)) {
+      existingSet.remove(emoji);
+    } else {
+      existingSet.add(emoji);
+    }
+    final nextList = existingSet.toList();
+
+    _client!.sendReactions(
+      chatJid: clean,
+      targetMessageId: targetId,
+      emojis: nextList,
+      isGroupchat: isGroupchat,
+    );
+
+    await _applyReactionEntry(
+      XmppReactionEntry(
+        chatJid: clean,
+        messageId: targetId,
+        senderId: ownSenderId,
+        senderName: ownName,
+        emojis: nextList,
+        timestamp: DateTime.now(),
+      ),
+    );
+  }
+
+  /// Retracts our own message (XEP-0424) in [chatJid].
+  Future<void> retractMessage(String chatJid, XmppChatMessage message) async {
+    if (_client == null || !_client!.isConnected || !message.isOutgoing || message.retracted) {
+      return;
+    }
+    final clean = chatJid.toLowerCase();
+    final isGroupchat = _resolveIsMuc(clean);
+    final targetId = message.referenceId(preferStanzaId: isGroupchat);
+    _client!.sendRetraction(
+      chatJid: clean,
+      targetMessageId: targetId,
+      isGroupchat: isGroupchat,
+    );
+    await _applyRetraction(
+      XmppRetractionEvent(
+        chatJid: clean,
+        targetMessageId: targetId,
+        senderId: _ownActorIdForChat(clean, isGroupchat: isGroupchat),
+        senderName: message.senderName,
+        isGroupchat: isGroupchat,
+        isOutgoing: true,
+      ),
+    );
+  }
+
+  String _ownActorIdForChat(String chatJid, {required bool isGroupchat}) {
+    final ownBare = state.config?.bareJid.toLowerCase() ?? '';
+    if (ownBare.isNotEmpty) return ownBare;
+    if (isGroupchat) {
+      final nick = state.contacts[chatJid]?.mucNick ?? state.config?.localPart ?? '';
+      return nick.toLowerCase();
+    }
+    return 'me';
+  }
+
   /// Uploads [file] via XEP-0363 HTTP File Upload (stripping EXIF/GPS per user
-  /// preference) and sends its download URL + XEP-0066 OOB tag to [toBareJid].
+  /// preference). When OMEMO is active on [toBareJid], encrypts the file using
+  /// **XEP-0454 (`aesgcm://`)** AES-256-GCM before uploading so the HTTP server
+  /// only ever sees ciphertext!
   Future<String?> uploadAndSendFile(String toBareJid, File file) async {
     if (_client == null || !_client!.isConnected) {
       return 'XMPP ist gerade nicht verbunden.';
     }
+    final clean = toBareJid.toLowerCase();
+    final useOmemo = state.omemoEnabledChats.contains(clean) && _omemo?.isInitialized == true;
     final stripMode = ref.read(exifStripModeProvider);
     final prepared = await ExifUtils.prepareFileForUpload(file, mode: stripMode);
     try {
-      final bytes = await prepared.file.readAsBytes();
+      final plainBytes = await prepared.file.readAsBytes();
       final filename = prepared.file.uri.pathSegments.isNotEmpty
           ? prepared.file.uri.pathSegments.last
           : 'upload.bin';
-      final contentType = _guessMimeType(filename);
+
+      Uint8List uploadBytes = plainBytes;
+      String contentType = _guessMimeType(filename);
+      EncryptedMediaPayload? encryptedPayload;
+      if (useOmemo) {
+        encryptedPayload = await XmppAesGcmMedia.encryptBytes(plainBytes);
+        uploadBytes = encryptedPayload.ciphertextWithTag;
+        contentType = 'application/octet-stream';
+      }
 
       final slot = await _client!.requestHttpUploadSlot(
         filename: filename,
-        sizeBytes: bytes.length,
+        sizeBytes: uploadBytes.length,
         contentType: contentType,
       );
       if (slot == null) {
@@ -678,11 +939,11 @@ class XmppNotifier extends Notifier<XmppState> {
         };
         await dio.put<dynamic>(
           slot.putUrl,
-          data: Stream.fromIterable([bytes]),
+          data: Stream.fromIterable([uploadBytes]),
           options: Options(
             headers: {
               ...headers,
-              'Content-Length': bytes.length,
+              'Content-Length': uploadBytes.length,
             },
             validateStatus: (s) => s != null && s >= 200 && s < 300,
           ),
@@ -691,6 +952,10 @@ class XmppNotifier extends Notifier<XmppState> {
         dio.close();
       }
 
+      if (encryptedPayload != null) {
+        final aesgcmUrl = encryptedPayload.buildAesGcmUrl(slot.getUrl);
+        return await sendMessage(toBareJid, aesgcmUrl);
+      }
       return await sendMessage(toBareJid, slot.getUrl, oobUrl: slot.getUrl);
     } catch (e) {
       return 'Datei-Upload fehlgeschlagen: $e';
@@ -777,7 +1042,7 @@ class XmppNotifier extends Notifier<XmppState> {
     final nick = (nickname?.trim().isNotEmpty == true)
         ? nickname!.trim()
         : (state.config?.localPart ?? 'rarounic');
-    _client?.joinMucRoom(clean, nick, password: password);
+    final joined = _client?.joinMucRoom(clean, nick, password: password) ?? false;
     if (saveBookmark) {
       _client?.publishMucBookmark(
         roomBareJid: clean,
@@ -793,7 +1058,7 @@ class XmppNotifier extends Notifier<XmppState> {
       name: (name?.trim().isNotEmpty == true) ? name!.trim() : prev?.name,
       isMuc: true,
       mucNick: nick,
-      presence: XmppPresenceState.online,
+      presence: joined ? XmppPresenceState.online : (prev?.presence ?? XmppPresenceState.offline),
     );
     state = state.copyWith(contacts: updated);
     if (openChat) {
@@ -821,9 +1086,12 @@ class XmppNotifier extends Notifier<XmppState> {
       }
     }
 
+    final updatedMucMembers = Map<String, Map<String, XmppMucMember>>.from(state.mucMembersByRoom)
+      ..remove(clean);
     state = state.copyWith(
       contacts: updatedContacts,
       messagesByChat: updatedMessages,
+      mucMembersByRoom: updatedMucMembers,
       clearActiveChat: state.activeChatJid == clean,
     );
   }
@@ -858,9 +1126,12 @@ class XmppNotifier extends Notifier<XmppState> {
         await ref.read(localDatabaseProvider).deleteXmppChat(accJid, clean);
       }
     }
+    final updatedMucMembers = Map<String, Map<String, XmppMucMember>>.from(state.mucMembersByRoom)
+      ..remove(clean);
     state = state.copyWith(
       contacts: updatedContacts,
       messagesByChat: updatedMessages,
+      mucMembersByRoom: updatedMucMembers,
       clearActiveChat: state.activeChatJid == clean,
     );
   }
@@ -876,11 +1147,20 @@ class XmppNotifier extends Notifier<XmppState> {
       final offlineContacts = state.contacts.map(
         (jid, c) => MapEntry(jid, c.copyWith(presence: XmppPresenceState.offline, isTyping: false)),
       );
+      final offlineMucMembers = state.mucMembersByRoom.map(
+        (room, members) => MapEntry(
+          room,
+          members.map(
+            (k, m) => MapEntry(k, m.copyWith(presence: XmppPresenceState.offline)),
+          ),
+        ),
+      );
       state = state.copyWith(
         status: status,
         error: error,
         clearError: error == null,
         contacts: offlineContacts,
+        mucMembersByRoom: offlineMucMembers,
         mamSyncedChats: const {},
         loadingMamChats: const {},
       );
@@ -893,17 +1173,255 @@ class XmppNotifier extends Notifier<XmppState> {
     );
     if (status == XmppConnectionStatus.connected) {
       Future.microtask(_publishOwnOmemoIdentity);
-      if (state.activeChatJid != null) {
-        syncLatestHistory(state.activeChatJid!);
-        _prefetchOmemoForChat(state.activeChatJid!);
+      final active = state.activeChatJid;
+      if (active != null) {
+        if (_resolveIsMuc(active) && !(_client?.hasJoinedMuc(active) ?? false)) {
+          final existing = state.contacts[active];
+          final nick = (existing?.mucNick.isNotEmpty == true)
+              ? existing!.mucNick
+              : (state.config?.localPart ?? 'rarounic');
+          final joined = _client?.joinMucRoom(active, nick) ?? false;
+          if (joined && existing != null) {
+            final updated = Map<String, XmppContact>.from(state.contacts);
+            updated[active] = existing.copyWith(
+              isMuc: true,
+              mucNick: nick,
+              presence: XmppPresenceState.online,
+            );
+            state = state.copyWith(contacts: updated);
+          }
+        }
+        syncLatestHistory(active);
+        _prefetchOmemoForChat(active);
       }
     }
   }
 
   void _onMucMemberDiscovered(String roomJid, String memberBareJid, {String? nick}) {
+    final clean = memberBareJid.toLowerCase();
+    _requestAvatarMetaOnce(clean);
     final omemo = _omemo;
-    if (omemo == null || memberBareJid.toLowerCase() == omemo.ownBareJid) return;
-    _requestDeviceListOnce(memberBareJid);
+    if (omemo == null || clean == omemo.ownBareJid) return;
+    _requestDeviceListOnce(clean);
+  }
+
+  void _onMucOccupantUpdated(XmppMucMember incoming, {bool isAffiliationOnly = false}) {
+    final room = incoming.roomJid.toLowerCase();
+    final key = incoming.key.toLowerCase();
+    if (room.isEmpty || key.isEmpty) return;
+
+    final nextRooms = Map<String, Map<String, XmppMucMember>>.from(state.mucMembersByRoom);
+    final roomMap = Map<String, XmppMucMember>.from(nextRooms[room] ?? const {});
+
+    // Deduplicate if the same person was earlier tracked by nick only and we now know bareJid
+    XmppMucMember? prev = roomMap[key];
+    if (prev == null && incoming.bareJid.isNotEmpty && incoming.nick.isNotEmpty) {
+      final byNickKey = incoming.nick.toLowerCase();
+      final nickEntry = roomMap.remove(byNickKey);
+      if (nickEntry != null) {
+        prev = nickEntry.copyWith(key: key, bareJid: incoming.bareJid);
+      }
+    }
+
+    final merged = prev == null
+        ? incoming
+        : prev.copyWith(
+            nick: incoming.nick.isNotEmpty ? incoming.nick : prev.nick,
+            bareJid: incoming.bareJid.isNotEmpty ? incoming.bareJid : prev.bareJid,
+            affiliation: (incoming.affiliation.isNotEmpty && incoming.affiliation != 'none')
+                ? incoming.affiliation
+                : prev.affiliation,
+            role: (incoming.role.isNotEmpty && incoming.role != 'none') ? incoming.role : prev.role,
+            presence: isAffiliationOnly ? prev.presence : incoming.presence,
+            statusText: isAffiliationOnly ? prev.statusText : incoming.statusText,
+          );
+    roomMap[key] = merged;
+    nextRooms[room] = roomMap;
+    state = state.copyWith(mucMembersByRoom: nextRooms);
+  }
+
+  void _onStreamResumed() {
+    _onDiagnosticLog('XEP-0198 Stream Management erfolgreich fortgesetzt');
+  }
+
+  void _requestAvatarMetaOnce(String bareJid) {
+    final clean = bareJid.toLowerCase();
+    if (clean.isEmpty || !clean.contains('@') || _isLikelyMucJid(clean)) return;
+    if (!_requestedAvatarMetaJids.add(clean)) return;
+    _client?.requestAvatarMetadata(clean);
+  }
+
+  Future<void> _onAvatarHashReceived(String bareJid, String hash) async {
+    final clean = bareJid.toLowerCase();
+    final safeHash = hash.replaceAll(RegExp(r'[^a-fA-F0-9_-]'), '');
+    if (clean.isEmpty || safeHash.isEmpty) return;
+
+    final dir = await resolveAppDataDirectory();
+    final avatarDir = Directory(p.join(dir.path, 'xmpp_avatars'));
+    await avatarDir.create(recursive: true);
+    final cached = File(p.join(avatarDir.path, '$safeHash.img'));
+    if (await cached.exists() && await cached.length() > 0) {
+      if (!_disposed && state.avatarPathsByJid[clean] != cached.path) {
+        state = state.copyWith(
+          avatarPathsByJid: {...state.avatarPathsByJid, clean: cached.path},
+        );
+      }
+      return;
+    }
+
+    final reqKey = '$clean:$safeHash';
+    if (_requestedAvatarDataKeys.add(reqKey)) {
+      _client?.requestAvatarData(clean, hash);
+    }
+  }
+
+  Future<void> _onAvatarDataReceived(String bareJid, String hash, Uint8List bytes) async {
+    final clean = bareJid.toLowerCase();
+    final safeHash = hash.replaceAll(RegExp(r'[^a-fA-F0-9_-]'), '');
+    if (clean.isEmpty || safeHash.isEmpty || bytes.isEmpty) return;
+    try {
+      final dir = await resolveAppDataDirectory();
+      final avatarDir = Directory(p.join(dir.path, 'xmpp_avatars'));
+      await avatarDir.create(recursive: true);
+      final file = File(p.join(avatarDir.path, '$safeHash.img'));
+      await file.writeAsBytes(bytes, flush: true);
+      if (!_disposed) {
+        state = state.copyWith(
+          avatarPathsByJid: {...state.avatarPathsByJid, clean: file.path},
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _onReadMarkerReceived(XmppReadMarker marker) async {
+    final chatJid = marker.chatJid.toLowerCase();
+    final accJid = state.config?.bareJid;
+    final contact = state.contacts[chatJid];
+    final ownBare = accJid?.toLowerCase() ?? '';
+    final ownNick = (contact?.mucNick.isNotEmpty == true)
+        ? contact!.mucNick.toLowerCase()
+        : (state.config?.localPart.toLowerCase() ?? '');
+    final isOwn = marker.isOwnMarker ||
+        (ownBare.isNotEmpty && marker.readerId.toLowerCase() == ownBare) ||
+        (contact?.isMuc == true && ownNick.isNotEmpty && marker.readerName.toLowerCase() == ownNick);
+
+    if (isOwn) {
+      // Multi-client sync: another device (e.g. Conversations) read this chat!
+      final cleared = _contactsWithClearedUnread(chatJid);
+      if (cleared != null) {
+        state = state.copyWith(contacts: cleared);
+      }
+      return;
+    }
+
+    final existingByReader = state.readMarkersByChat[chatJid] ?? const {};
+    final readerKey = marker.readerId.toLowerCase();
+    final prev = existingByReader[readerKey];
+    if (prev != null) {
+      if (prev.messageId == marker.messageId) return;
+      // Never let an older MAM read marker move the reader backwards!
+      final msgs = state.messagesByChat[chatJid] ?? const [];
+      final prevIdx = msgs.indexWhere((m) => m.matchesId(prev.messageId));
+      final nextIdx = msgs.indexWhere((m) => m.matchesId(marker.messageId));
+      if (prevIdx >= 0 && nextIdx >= 0 && nextIdx < prevIdx) {
+        return;
+      }
+      if ((prevIdx < 0 || nextIdx < 0) && marker.timestamp.isBefore(prev.timestamp)) {
+        return;
+      }
+    }
+
+    final nextMap = Map<String, Map<String, XmppReadMarker>>.from(state.readMarkersByChat);
+    final nextChat = Map<String, XmppReadMarker>.from(existingByReader);
+    nextChat[readerKey] = marker;
+    nextMap[chatJid] = nextChat;
+    state = state.copyWith(readMarkersByChat: nextMap);
+
+    if (accJid != null) {
+      await ref.read(localDatabaseProvider).saveXmppReadMarker(accJid, marker);
+    }
+  }
+
+  void _onReactionReceived(XmppReactionEntry entry) {
+    _applyReactionEntry(entry);
+  }
+
+  Future<void> _applyReactionEntry(XmppReactionEntry entry) async {
+    final chatJid = entry.chatJid.toLowerCase();
+    final senderKey = entry.senderId.toLowerCase();
+    final existingChat = state.reactionsByChat[chatJid] ?? const {};
+    final existingMsg = existingChat[entry.messageId] ?? const {};
+    final prev = existingMsg[senderKey];
+    if (prev != null && entry.timestamp.isBefore(prev.timestamp)) {
+      return; // Ignore older MAM snapshot
+    }
+
+    final nextOuter = Map<String, Map<String, Map<String, XmppReactionEntry>>>.from(
+      state.reactionsByChat,
+    );
+    final nextChat = Map<String, Map<String, XmppReactionEntry>>.from(existingChat);
+    final nextMsg = Map<String, XmppReactionEntry>.from(existingMsg);
+    if (entry.emojis.isEmpty) {
+      nextMsg.remove(senderKey);
+    } else {
+      nextMsg[senderKey] = entry;
+    }
+    if (nextMsg.isEmpty) {
+      nextChat.remove(entry.messageId);
+    } else {
+      nextChat[entry.messageId] = nextMsg;
+    }
+    nextOuter[chatJid] = nextChat;
+    state = state.copyWith(reactionsByChat: nextOuter);
+
+    final accJid = state.config?.bareJid;
+    if (accJid != null) {
+      await ref.read(localDatabaseProvider).saveXmppReaction(accJid, entry);
+    }
+  }
+
+  void _onRetractionReceived(XmppRetractionEvent ev) {
+    _applyRetraction(ev);
+  }
+
+  Future<void> _applyRetraction(XmppRetractionEvent ev) async {
+    final chatJid = ev.chatJid.toLowerCase();
+    final accJid = state.config?.bareJid;
+    List<XmppChatMessage>? list = state.messagesByChat[chatJid];
+    if (list == null && accJid != null) {
+      list = await ref.read(localDatabaseProvider).loadXmppMessages(accJid, chatJid);
+    }
+    if (list == null || list.isEmpty) return;
+
+    final idx = list.indexWhere((m) => m.matchesId(ev.targetMessageId));
+    if (idx < 0) return;
+    final target = list[idx];
+    if (target.retracted) return;
+
+    // Authorization check: only allow retracting when sender matches (or own message)
+    final authorized = (ev.isOutgoing && target.isOutgoing) ||
+        target.senderName.toLowerCase() == ev.senderName.toLowerCase() ||
+        target.senderJid.toLowerCase().startsWith(ev.senderId.toLowerCase());
+    if (!authorized) return;
+
+    final updatedMsg = target.copyWith(body: '', retracted: true);
+    final nextList = List<XmppChatMessage>.from(list);
+    nextList[idx] = updatedMsg;
+
+    final nextMap = Map<String, List<XmppChatMessage>>.from(state.messagesByChat);
+    nextMap[chatJid] = nextList;
+
+    final updatedContacts = Map<String, XmppContact>.from(state.contacts);
+    if (idx == nextList.length - 1 && updatedContacts.containsKey(chatJid)) {
+      updatedContacts[chatJid] = updatedContacts[chatJid]!.copyWith(
+        lastMessage: 'Nachricht zurückgezogen',
+      );
+    }
+
+    state = state.copyWith(messagesByChat: nextMap, contacts: updatedContacts);
+    if (accJid != null) {
+      await ref.read(localDatabaseProvider).saveXmppMessage(accJid, updatedMsg);
+    }
   }
 
   Future<void> _onOmemoDeviceListReceived(
@@ -982,14 +1500,24 @@ class XmppNotifier extends Notifier<XmppState> {
         ?.where((m) => m.id == encMsg.id)
         .firstOrNull;
     if (existingInMemory != null && !existingInMemory.isOmemoUndecryptable) {
+      // Still backfill server-stamped XEP-0359 stanzaId on echo/MAM if missing!
+      if (encMsg.stanzaId != null &&
+          encMsg.stanzaId!.isNotEmpty &&
+          (existingInMemory.stanzaId == null || existingInMemory.stanzaId!.isEmpty)) {
+        await _backfillStanzaId(chatJid, existingInMemory.id, encMsg.stanzaId!);
+      }
       return;
     }
     if (accJid != null) {
       final existingInDb =
           await ref.read(localDatabaseProvider).getXmppMessageById(accJid, encMsg.id);
       if (existingInDb != null) {
-        // Ensure it's present in memory list
-        await _appendMessage(existingInDb);
+        final hydrated = (encMsg.stanzaId != null &&
+                encMsg.stanzaId!.isNotEmpty &&
+                (existingInDb.stanzaId == null || existingInDb.stanzaId!.isEmpty))
+            ? existingInDb.copyWith(stanzaId: encMsg.stanzaId)
+            : existingInDb;
+        await _appendMessage(hydrated);
         return;
       }
     }
@@ -1036,6 +1564,9 @@ class XmppNotifier extends Notifier<XmppState> {
             isArchive: encMsg.isArchive,
             replacesId: encMsg.replacesId,
             isEncrypted: true,
+            stanzaId: encMsg.stanzaId,
+            replyToId: encMsg.replyToId,
+            replyToJid: encMsg.replyToJid,
           ),
         );
         break;
@@ -1101,6 +1632,9 @@ class XmppNotifier extends Notifier<XmppState> {
       updated[c.bareJid] = prev != null
           ? prev.copyWith(name: c.name.isNotEmpty ? c.name : prev.name, subscription: c.subscription)
           : c;
+      if (!c.isMuc) {
+        _requestAvatarMetaOnce(c.bareJid);
+      }
     }
     state = state.copyWith(contacts: updated);
   }
@@ -1130,11 +1664,12 @@ class XmppNotifier extends Notifier<XmppState> {
       final clean = b.roomJid.toLowerCase();
       final nick = b.nick.trim().isNotEmpty ? b.nick.trim() : defaultNick;
       final prev = updated[clean];
-      final alreadyJoined = prev?.isMuc == true && prev?.presence != XmppPresenceState.offline;
+      final alreadyJoined = _client?.hasJoinedMuc(clean) ?? false;
 
       if (b.autojoin) {
+        var joined = alreadyJoined;
         if (!alreadyJoined) {
-          _client?.joinMucRoom(clean, nick, password: b.password);
+          joined = _client?.joinMucRoom(clean, nick, password: b.password) ?? false;
           // Sync latest MUC MAM archive after joining so messages sent from mobile
           // or while offline are pulled reliably (also clears any stale pre-bookmark state).
           Future<void>.delayed(const Duration(milliseconds: 350), () {
@@ -1147,7 +1682,7 @@ class XmppNotifier extends Notifier<XmppState> {
           name: b.name.trim().isNotEmpty ? b.name.trim() : prev?.name,
           isMuc: true,
           mucNick: nick,
-          presence: XmppPresenceState.online,
+          presence: joined ? XmppPresenceState.online : (prev?.presence ?? XmppPresenceState.offline),
         );
       } else {
         // Still list non-autojoin bookmarked rooms so 1 tap joins them!
@@ -1192,6 +1727,22 @@ class XmppNotifier extends Notifier<XmppState> {
     _appendMessage(normalized);
   }
 
+  Future<void> _backfillStanzaId(String chatJid, String messageId, String stanzaId) async {
+    final list = state.messagesByChat[chatJid];
+    if (list == null) return;
+    final idx = list.indexWhere((m) => m.id == messageId);
+    if (idx < 0 || list[idx].stanzaId == stanzaId) return;
+    final updated = list[idx].copyWith(stanzaId: stanzaId);
+    final nextList = List<XmppChatMessage>.from(list)..[idx] = updated;
+    final nextMap = Map<String, List<XmppChatMessage>>.from(state.messagesByChat)
+      ..[chatJid] = nextList;
+    state = state.copyWith(messagesByChat: nextMap);
+    final accJid = state.config?.bareJid;
+    if (accJid != null) {
+      await ref.read(localDatabaseProvider).saveXmppMessage(accJid, updated);
+    }
+  }
+
   Future<void> _appendMessage(XmppChatMessage msg) async {
     final chatJid = msg.chatJid.toLowerCase();
     final accJid = state.config?.bareJid;
@@ -1213,12 +1764,19 @@ class XmppNotifier extends Notifier<XmppState> {
     if (msg.replacesId != null && msg.replacesId!.isNotEmpty) {
       final origIdx = list.indexWhere(
         (m) =>
-            m.id == msg.replacesId &&
-            (m.senderName.toLowerCase() == msg.senderName.toLowerCase() ||
+            m.matchesId(msg.replacesId!) &&
+            ((m.isOutgoing && msg.isOutgoing) ||
+                m.senderName.toLowerCase() == msg.senderName.toLowerCase() ||
                 m.senderJid.toLowerCase() == msg.senderJid.toLowerCase()),
       );
       if (origIdx >= 0) {
-        final corrected = list[origIdx].copyWith(body: msg.body, edited: true);
+        final corrected = list[origIdx].copyWith(
+          body: msg.body,
+          edited: true,
+          stanzaId: (msg.stanzaId != null && msg.stanzaId!.isNotEmpty)
+              ? msg.stanzaId
+              : list[origIdx].stanzaId,
+        );
         list[origIdx] = corrected;
         map[chatJid] = list;
         if (accJid != null) {
@@ -1234,9 +1792,14 @@ class XmppNotifier extends Notifier<XmppState> {
       }
     }
 
-    // Deduplicate by exact stanza ID or near-identical MUC/MAM echo/replay
-    final isDuplicate = list.any((m) {
+    // Deduplicate by exact stanza/origin ID or near-identical MUC/MAM echo/replay
+    final dupIdx = list.indexWhere((m) {
       if (m.id == msg.id) return true;
+      if (msg.stanzaId != null &&
+          msg.stanzaId!.isNotEmpty &&
+          m.stanzaId == msg.stanzaId) {
+        return true;
+      }
       final sameSender = m.senderName.toLowerCase() == msg.senderName.toLowerCase() ||
           (m.isOutgoing && msg.isOutgoing);
       if (sameSender &&
@@ -1246,6 +1809,7 @@ class XmppNotifier extends Notifier<XmppState> {
       }
       return false;
     });
+    final isDuplicate = dupIdx >= 0;
 
     if (!isDuplicate) {
       if (accJid != null) {
@@ -1263,6 +1827,17 @@ class XmppNotifier extends Notifier<XmppState> {
         ..clear()
         ..addAll(latestMap);
     } else {
+      // Backfill server-assigned XEP-0359 stanzaId (e.g. MUC echo / MAM) onto stored message!
+      final existing = list[dupIdx];
+      if (msg.stanzaId != null &&
+          msg.stanzaId!.isNotEmpty &&
+          (existing.stanzaId == null || existing.stanzaId!.isEmpty)) {
+        final patched = existing.copyWith(stanzaId: msg.stanzaId);
+        list[dupIdx] = patched;
+        if (accJid != null) {
+          await ref.read(localDatabaseProvider).saveXmppMessage(accJid, patched);
+        }
+      }
       map[chatJid] = list;
     }
 
@@ -1289,6 +1864,9 @@ class XmppNotifier extends Notifier<XmppState> {
     );
 
     state = state.copyWith(messagesByChat: map, contacts: updatedContacts);
+    if (isViewing && !msg.isOutgoing && !msg.isArchive) {
+      _sendDisplayedMarkerForChat(chatJid);
+    }
   }
 
   void _onChatStateReceived(String bareJid, bool isTyping) {
