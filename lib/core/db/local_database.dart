@@ -50,13 +50,16 @@ class LocalDatabase {
 
     return openDatabase(
       dbPath,
-      version: 3,
+      version: 4,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createXmppTable(db);
         }
         if (oldVersion < 3) {
           await _upgradeToV3Omemo(db);
+        }
+        if (oldVersion < 4) {
+          await _upgradeToV4XmppExtensions(db);
         }
       },
       onCreate: (db, version) async {
@@ -159,6 +162,7 @@ class LocalDatabase {
 
         await _createXmppTable(db);
         await _createOmemoTable(db);
+        await _createXmppV4Tables(db);
       },
     );
   }
@@ -177,13 +181,57 @@ class LocalDatabase {
         is_groupchat INTEGER NOT NULL DEFAULT 0,
         delivered INTEGER NOT NULL DEFAULT 0,
         is_encrypted INTEGER NOT NULL DEFAULT 0,
-        edited INTEGER NOT NULL DEFAULT 0
+        edited INTEGER NOT NULL DEFAULT 0,
+        stanza_id TEXT,
+        reply_to_id TEXT,
+        reply_to_jid TEXT,
+        retracted INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''
       CREATE INDEX IF NOT EXISTS idx_xmpp_messages_chat
       ON xmpp_messages (account_jid, chat_jid, timestamp ASC)
     ''');
+  }
+
+  Future<void> _createXmppV4Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS xmpp_read_markers (
+        account_jid TEXT NOT NULL,
+        chat_jid TEXT NOT NULL,
+        reader_id TEXT NOT NULL,
+        reader_name TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        timestamp INTEGER NOT NULL,
+        PRIMARY KEY (account_jid, chat_jid, reader_id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS xmpp_reactions (
+        account_jid TEXT NOT NULL,
+        chat_jid TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        sender_id TEXT NOT NULL,
+        sender_name TEXT NOT NULL,
+        emojis_json TEXT NOT NULL,
+        timestamp INTEGER NOT NULL,
+        PRIMARY KEY (account_jid, chat_jid, message_id, sender_id)
+      )
+    ''');
+  }
+
+  Future<void> _upgradeToV4XmppExtensions(Database db) async {
+    for (final sql in const [
+      'ALTER TABLE xmpp_messages ADD COLUMN stanza_id TEXT',
+      'ALTER TABLE xmpp_messages ADD COLUMN reply_to_id TEXT',
+      'ALTER TABLE xmpp_messages ADD COLUMN reply_to_jid TEXT',
+      'ALTER TABLE xmpp_messages ADD COLUMN retracted INTEGER NOT NULL DEFAULT 0',
+    ]) {
+      try {
+        await db.execute(sql);
+      } catch (_) {}
+    }
+    await _createXmppV4Tables(db);
   }
 
   Future<void> _createOmemoTable(Database db) async {
@@ -606,11 +654,74 @@ class LocalDatabase {
 
   Future<void> deleteXmppChat(String accountJid, String chatJid) async {
     final database = await db;
+    final acc = accountJid.toLowerCase();
+    final chat = chatJid.toLowerCase();
     await database.delete(
       'xmpp_messages',
       where: 'account_jid = ? AND chat_jid = ?',
       whereArgs: [accountJid, chatJid],
     );
+    await database.delete(
+      'xmpp_read_markers',
+      where: 'account_jid = ? AND chat_jid = ?',
+      whereArgs: [acc, chat],
+    );
+    await database.delete(
+      'xmpp_reactions',
+      where: 'account_jid = ? AND chat_jid = ?',
+      whereArgs: [acc, chat],
+    );
+  }
+
+  Future<void> saveXmppReadMarker(String accountJid, XmppReadMarker marker) async {
+    final database = await db;
+    await database.insert(
+      'xmpp_read_markers',
+      marker.toDbMap(accountJid),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<XmppReadMarker>> loadXmppReadMarkers(String accountJid, String chatJid) async {
+    final database = await db;
+    final rows = await database.query(
+      'xmpp_read_markers',
+      where: 'account_jid = ? AND chat_jid = ?',
+      whereArgs: [accountJid.toLowerCase(), chatJid.toLowerCase()],
+    );
+    return rows.map(XmppReadMarker.fromDbMap).toList();
+  }
+
+  Future<void> saveXmppReaction(String accountJid, XmppReactionEntry entry) async {
+    final database = await db;
+    if (entry.emojis.isEmpty) {
+      await database.delete(
+        'xmpp_reactions',
+        where: 'account_jid = ? AND chat_jid = ? AND message_id = ? AND sender_id = ?',
+        whereArgs: [
+          accountJid.toLowerCase(),
+          entry.chatJid.toLowerCase(),
+          entry.messageId,
+          entry.senderId.toLowerCase(),
+        ],
+      );
+      return;
+    }
+    await database.insert(
+      'xmpp_reactions',
+      entry.toDbMap(accountJid),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<XmppReactionEntry>> loadXmppReactions(String accountJid, String chatJid) async {
+    final database = await db;
+    final rows = await database.query(
+      'xmpp_reactions',
+      where: 'account_jid = ? AND chat_jid = ?',
+      whereArgs: [accountJid.toLowerCase(), chatJid.toLowerCase()],
+    );
+    return rows.map(XmppReactionEntry.fromDbMap).toList();
   }
 
   Future<XmppChatMessage?> getXmppMessageById(String accountJid, String messageId) async {

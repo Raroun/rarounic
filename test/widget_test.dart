@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'dart:ui' show Locale;
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
 import 'package:rarounic/core/api/friendica_api_client.dart';
@@ -16,8 +17,11 @@ import 'package:rarounic/core/l10n/app_l10n.dart';
 import 'package:rarounic/core/media/exif_utils.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/state/app_providers.dart';
+import 'package:rarounic/core/xmpp/xmpp_aesgcm_media.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
+import 'package:rarounic/core/xmpp/xmpp_models.dart';
 import 'package:rarounic/core/xmpp/xmpp_omemo.dart';
+import 'package:rarounic/core/xmpp/xmpp_styling.dart';
 import 'package:rarounic/shared/mention_autocomplete.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/features/modules/events_view.dart';
@@ -1219,6 +1223,245 @@ void main() {
         ),
         '[Photo] hi',
       );
+    });
+  });
+
+  group('Modern XMPP XEPs (0333, 0359, 0444, 0461/0428, 0424, 0393, 0454, 0084)', () {
+    test('XEP-0359 stanza-id & XEP-0333 displayed markers work in MUC and 1:1', () {
+      final mucMsgXml = XmlDocument.parse('''
+        <message type="groupchat" from="dev@conference.example.org/feb" id="client-42">
+          <stanza-id xmlns="urn:xmpp:sid:0" by="dev@conference.example.org" id="srv-uuid-99"/>
+          <body>ActivityPub 1.1 ist draußen!</body>
+        </message>
+      ''').rootElement;
+      final parsed = XmppClient.parseChatMessageElement(
+        mucMsgXml,
+        ownBareJid: 'raroun@example.org',
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.id, 'client-42');
+      expect(parsed.stanzaId, 'srv-uuid-99');
+      expect(parsed.matchesId('srv-uuid-99'), isTrue);
+      expect(parsed.matchesId('client-42'), isTrue);
+      expect(parsed.referenceId(), 'srv-uuid-99');
+
+      final displayedXml = XmlDocument.parse('''
+        <message type="groupchat" from="dev@conference.example.org/tuxi">
+          <displayed xmlns="urn:xmpp:chat-markers:0" id="srv-uuid-99"/>
+          <x xmlns="http://jabber.org/protocol/muc#user">
+            <item jid="tuxi@example.org/Conversations"/>
+          </x>
+        </message>
+      ''').rootElement;
+      final marker = XmppClient.parseReadMarkerElement(
+        displayedXml,
+        ownBareJid: 'raroun@example.org',
+      );
+      expect(marker, isNotNull);
+      expect(marker!.chatJid, 'dev@conference.example.org');
+      expect(marker.readerId, 'tuxi@example.org');
+      expect(marker.readerName, 'tuxi');
+      expect(marker.messageId, 'srv-uuid-99');
+      expect(marker.isOwnMarker, isFalse);
+
+      final ownDisplayedXml = XmlDocument.parse('''
+        <message type="groupchat" from="dev@conference.example.org/RarounMobile">
+          <displayed xmlns="urn:xmpp:chat-markers:0" id="srv-uuid-99"/>
+          <x xmlns="http://jabber.org/protocol/muc#user">
+            <item jid="raroun@example.org/Conversations"/>
+          </x>
+        </message>
+      ''').rootElement;
+      final ownMarker = XmppClient.parseReadMarkerElement(
+        ownDisplayedXml,
+        ownBareJid: 'raroun@example.org',
+      );
+      expect(ownMarker, isNotNull);
+      expect(ownMarker!.isOwnMarker, isTrue);
+    });
+
+    test('XEP-0444 emoji reactions parse additions and empty clears', () {
+      final addXml = XmlDocument.parse('''
+        <message type="groupchat" from="dev@conference.example.org/feb">
+          <reactions xmlns="urn:xmpp:reactions:0" id="srv-uuid-99">
+            <reaction>👍</reaction>
+            <reaction>🎉</reaction>
+          </reactions>
+        </message>
+      ''').rootElement;
+      final r1 = XmppClient.parseReactionElement(addXml, ownBareJid: 'raroun@example.org');
+      expect(r1, isNotNull);
+      expect(r1!.messageId, 'srv-uuid-99');
+      expect(r1.emojis, ['👍', '🎉']);
+
+      final clearXml = XmlDocument.parse('''
+        <message type="groupchat" from="dev@conference.example.org/feb">
+          <reactions xmlns="urn:xmpp:reactions:0" id="srv-uuid-99"/>
+        </message>
+      ''').rootElement;
+      final r2 = XmppClient.parseReactionElement(clearXml, ownBareJid: 'raroun@example.org');
+      expect(r2, isNotNull);
+      expect(r2!.emojis, isEmpty);
+    });
+
+    test('XEP-0461 reply & XEP-0428 Unicode codepoint fallback stripping', () {
+      const prefix = '> Hallo 🚀 Welt\n';
+      final endRunes = prefix.runes.length;
+      final replyXml = XmlDocument.parse('''
+        <message type="groupchat" from="dev@conference.example.org/tuxi" id="r-1">
+          <reply xmlns="urn:xmpp:reply:0" to="dev@conference.example.org/feb" id="srv-uuid-99"/>
+          <fallback xmlns="urn:xmpp:fallback:0" for="urn:xmpp:reply:0">
+            <body start="0" end="$endRunes"/>
+          </fallback>
+          <body>${prefix}Danke für den Hinweis!</body>
+        </message>
+      ''').rootElement;
+      final msg = XmppClient.parseChatMessageElement(
+        replyXml,
+        ownBareJid: 'raroun@example.org',
+      );
+      expect(msg, isNotNull);
+      expect(msg!.replyToId, 'srv-uuid-99');
+      expect(msg.replyToJid, 'dev@conference.example.org/feb');
+      expect(msg.body, 'Danke für den Hinweis!');
+    });
+
+    test('XEP-0424 retraction parses modern v1 and legacy v0 fasten stanzas', () {
+      final modern = XmlDocument.parse('''
+        <message type="chat" from="feb@example.org/Conversations" to="raroun@example.org">
+          <retract xmlns="urn:xmpp:message-retract:1" id="msg-123"/>
+          <body>This person attempted to retract a previous message</body>
+        </message>
+      ''').rootElement;
+      final ev1 = XmppClient.parseRetractionElement(modern, ownBareJid: 'raroun@example.org');
+      expect(ev1, isNotNull);
+      expect(ev1!.targetMessageId, 'msg-123');
+
+      final legacy = XmlDocument.parse('''
+        <message type="groupchat" from="dev@conference.example.org/feb">
+          <apply-to xmlns="urn:xmpp:fasten:0" id="srv-uuid-55">
+            <retract xmlns="urn:xmpp:message-retract:0"/>
+          </apply-to>
+        </message>
+      ''').rootElement;
+      final ev2 = XmppClient.parseRetractionElement(legacy, ownBareJid: 'raroun@example.org');
+      expect(ev2, isNotNull);
+      expect(ev2!.targetMessageId, 'srv-uuid-55');
+    });
+
+    test('XEP-0393 styling parses blocks & inline spans without mangling URLs or snake_case', () {
+      const sample = '> Zitat von feb\n'
+          'Das ist *fett*, _kursiv_, ~alt~ und `code` mit my_snake_var und https://example.org/foo_bar_baz.\n'
+          '```\nfinal x = 42;\n```';
+      final blocks = XmppMessageStyling.parseBlocks(sample);
+      expect(blocks.length, 3);
+      expect(blocks[0].kind, XmppBlockKind.quote);
+      expect(blocks[0].text, 'Zitat von feb');
+      expect(blocks[1].kind, XmppBlockKind.paragraph);
+      expect(blocks[2].kind, XmppBlockKind.codeBlock);
+      expect(blocks[2].text, 'final x = 42;');
+
+      final spans = blocks[1].spans;
+      expect(spans.any((s) => s.kind == XmppInlineKind.bold && s.text == 'fett'), isTrue);
+      expect(spans.any((s) => s.kind == XmppInlineKind.italic && s.text == 'kursiv'), isTrue);
+      expect(spans.any((s) => s.kind == XmppInlineKind.strike && s.text == 'alt'), isTrue);
+      expect(spans.any((s) => s.kind == XmppInlineKind.code && s.text == 'code'), isTrue);
+      expect(
+        spans.any((s) => s.kind == XmppInlineKind.link && s.text == 'https://example.org/foo_bar_baz'),
+        isTrue,
+      );
+      expect(
+        spans.any((s) => s.kind == XmppInlineKind.plain && s.text.contains('my_snake_var')),
+        isTrue,
+      );
+    });
+
+    test('XEP-0454 AES-GCM media encrypts/decrypts 12B & 16B IVs and XEP-0084 parses avatar hash', () async {
+      final plain = Uint8List.fromList(utf8.encode('Secret OMEMO photo payload 12345'));
+      final enc = await XmppAesGcmMedia.encryptBytes(plain);
+      final url = enc.buildAesGcmUrl('https://upload.example.org/slots/photo.jpg');
+      expect(url.startsWith('aesgcm://upload.example.org/slots/photo.jpg#'), isTrue);
+      expect(XmppAesGcmMedia.extractUrls('Check $url now'), [url]);
+
+      final parsed = XmppAesGcmMedia.parseUrl(url);
+      expect(parsed, isNotNull);
+      expect(parsed!.httpsUrl, 'https://upload.example.org/slots/photo.jpg');
+      expect(parsed.isImage, isTrue);
+      expect(parsed.iv.length, 12);
+      expect(parsed.key.length, 32);
+
+      final decrypted = await XmppAesGcmMedia.decryptBytes(
+        enc.ciphertextWithTag,
+        iv: parsed.iv,
+        key: parsed.key,
+      );
+      expect(decrypted, plain);
+
+      // Legacy 16-byte IV (96 hex chars) compatibility with older Conversations
+      final iv16 = Uint8List.fromList(List<int>.generate(16, (i) => i + 1));
+      final key32 = Uint8List.fromList(List<int>.generate(32, (i) => 255 - i));
+      final box16 = await AesGcm.with256bits(nonceLength: 16).encrypt(
+        plain,
+        secretKey: SecretKey(key32),
+        nonce: iv16,
+      );
+      final combined16 = Uint8List.fromList([...box16.cipherText, ...box16.mac.bytes]);
+      final hex16 = [
+        for (final b in [...iv16, ...key32]) b.toRadixString(16).padLeft(2, '0'),
+      ].join();
+      final parsed16 = XmppAesGcmMedia.parseUrl('aesgcm://upload.example.org/pic.png#$hex16');
+      expect(parsed16, isNotNull);
+      expect(parsed16!.iv.length, 16);
+      final clear16 = await XmppAesGcmMedia.decryptBytes(
+        combined16,
+        iv: parsed16.iv,
+        key: parsed16.key,
+      );
+      expect(clear16, plain);
+
+      // XEP-0084 User Avatar metadata hash extraction
+      final avatarIq = XmlDocument.parse('''
+        <iq type="result" from="feb@example.org">
+          <pubsub xmlns="http://jabber.org/protocol/pubsub">
+            <items node="urn:xmpp:avatar:metadata">
+              <item id="111f4b3c50d7b0df729d299bc6f8e9ef9066971f">
+                <metadata xmlns="urn:xmpp:avatar:metadata">
+                  <info bytes="12345" id="111f4b3c50d7b0df729d299bc6f8e9ef9066971f" type="image/png"/>
+                </metadata>
+              </item>
+            </items>
+          </pubsub>
+        </iq>
+      ''').rootElement;
+      expect(
+        XmppClient.parseAvatarHashFromElement(avatarIq),
+        '111f4b3c50d7b0df729d299bc6f8e9ef9066971f',
+      );
+    });
+
+    test('XEP-0045 XmppMucMember ranks owners/admins/mods/members and formats displayName & badges', () {
+      const owner = XmppMucMember(
+        roomJid: 'dev@conference.example.org',
+        key: 'feb@example.org',
+        nick: 'feb',
+        bareJid: 'feb@example.org',
+        affiliation: 'owner',
+        role: 'moderator',
+        presence: XmppPresenceState.online,
+      );
+      const offlineMember = XmppMucMember(
+        roomJid: 'dev@conference.example.org',
+        key: 'tuxi@example.org',
+        bareJid: 'tuxi@example.org',
+        affiliation: 'member',
+        presence: XmppPresenceState.offline,
+      );
+      expect(owner.isOnline, isTrue);
+      expect(owner.badgeLabel(true), 'Besitzer');
+      expect(owner.badgeLabel(false), 'Owner');
+      expect(offlineMember.isOnline, isFalse);
+      expect(offlineMember.displayName, 'tuxi');
+      expect(owner.rankWeight, lessThan(offlineMember.rankWeight));
     });
   });
 }
