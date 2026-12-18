@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <html lang="de" data-theme="dark" data-lang="de">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Rarounic — Nativer Friendica-Client für Desktop &amp; Mobil</title>
-  <meta name="description" content="Rarounic ist ein freier, unabhängiger Open-Source-Client speziell für Friendica (und Mastodon + XMPP) — für Windows, macOS, Linux, Android und iOS. Ohne Werbung, ohne Tracking, AGPL-3.0.">
+  <meta name="description"
+    content="Rarounic ist ein freier, unabhängiger Open-Source-Client speziell für Friendica (und Mastodon + XMPP) — für Windows, macOS, Linux, Android und iOS. Ohne Werbung, ohne Tracking, AGPL-3.0.">
   <meta property="og:title" content="Rarounic — Nativer Client für Friendica">
-  <meta property="og:description" content="Multi-Deck, Foto-Studio mit EXIF-Schutz, Kalender, OMEMO-XMPP-Chat und Windows-Portable-Modus. Frei unter AGPL-3.0, ohne Tracking.">
+  <meta property="og:description"
+    content="Multi-Deck, Foto-Studio mit EXIF-Schutz, Kalender, OMEMO-XMPP-Chat und Windows-Portable-Modus. Frei unter AGPL-3.0, ohne Tracking.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://rarounic.app/">
   <meta property="og:image" content="https://rarounic.app/assets/icon/rarounic_logo_square.png">
@@ -56,8 +59,13 @@
       --shadow-md: 0 10px 26px rgba(15, 23, 42, 0.08);
     }
 
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
 
     body {
       margin: 0;
@@ -69,12 +77,20 @@
       overflow-x: hidden;
     }
 
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
 
     /* Bilingual visibility — !important ensures no layout rule can ever unhide the inactive language */
     html[data-lang="de"] [data-i18n-en],
-    html[data-lang="en"] [data-i18n-de] { display: none !important; }
+    html[data-lang="en"] [data-i18n-de] {
+      display: none !important;
+    }
 
     /* Ambient Hero Glow */
     .ambient-bg {
@@ -119,7 +135,11 @@
       font-size: 16px;
       letter-spacing: -0.02em;
     }
-    .brand:hover { text-decoration: none; }
+
+    .brand:hover {
+      text-decoration: none;
+    }
+
     .brand img {
       width: 30px;
       height: 30px;
@@ -127,6 +147,7 @@
       display: block;
       box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
     }
+
     .beta-pill {
       font-size: 10.5px;
       font-weight: 700;
@@ -146,10 +167,12 @@
       font-size: 13.5px;
       font-weight: 600;
     }
+
     .nav-links a {
       color: var(--muted);
       transition: color 0.15s;
     }
+
     .nav-links a:hover {
       color: var(--text);
       text-decoration: none;
@@ -177,6 +200,7 @@
       cursor: pointer;
       transition: border-color 0.15s, background 0.15s, transform 0.12s;
     }
+
     .icon-btn:hover {
       border-color: var(--accent);
       background: var(--card-hover);
@@ -213,6 +237,7 @@
       font-weight: 600;
       margin-bottom: 22px;
     }
+
     .hero-badge .dot {
       width: 8px;
       height: 8px;
@@ -220,7 +245,10 @@
       background: var(--green);
       box-shadow: 0 0 0 3px var(--green-soft);
     }
-    .hero-badge strong { color: var(--text); }
+
+    .hero-badge strong {
+      color: var(--text);
+    }
 
     .hero h1 {
       margin: 0 auto 16px;
@@ -230,6 +258,7 @@
       line-height: 1.08;
       letter-spacing: -0.03em;
     }
+
     .hero h1 .accent-text {
       background: linear-gradient(120deg, var(--accent), color-mix(in srgb, var(--accent-2) 70%, #ffffff));
       -webkit-background-clip: text;
@@ -267,6 +296,7 @@
       box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 30%, transparent);
       transition: transform 0.14s, filter 0.14s;
     }
+
     .btn-primary:hover {
       transform: translateY(-1px);
       filter: brightness(1.06);
@@ -287,6 +317,7 @@
       font-size: 14.5px;
       transition: border-color 0.14s, background 0.14s, transform 0.14s;
     }
+
     .btn-secondary:hover {
       border-color: var(--accent);
       background: var(--card-hover);
@@ -320,19 +351,31 @@
       font-size: 12px;
       color: var(--muted);
     }
+
     .chrome-dots {
       display: flex;
       gap: 7px;
     }
+
     .chrome-dots span {
       width: 10px;
       height: 10px;
       border-radius: 50%;
       opacity: 0.78;
     }
-    .chrome-dots span:nth-child(1) { background: #EF4444; }
-    .chrome-dots span:nth-child(2) { background: #F59E0B; }
-    .chrome-dots span:nth-child(3) { background: #22C55E; }
+
+    .chrome-dots span:nth-child(1) {
+      background: #EF4444;
+    }
+
+    .chrome-dots span:nth-child(2) {
+      background: #F59E0B;
+    }
+
+    .chrome-dots span:nth-child(3) {
+      background: #22C55E;
+    }
+
     .chrome-title {
       display: inline-flex;
       align-items: center;
@@ -341,7 +384,12 @@
       color: var(--text);
       font-size: 12px;
     }
-    .chrome-title img { width: 16px; height: 16px; border-radius: 4px; }
+
+    .chrome-title img {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+    }
 
     .app-layout {
       display: grid;
@@ -363,6 +411,7 @@
       justify-content: center;
       gap: 5px;
     }
+
     .m-xmpp-pill {
       background: rgba(34, 197, 94, 0.16) !important;
       color: #4ADE80 !important;
@@ -377,6 +426,7 @@
       padding: 10px;
       flex: 1;
     }
+
     .m-deck-col {
       background: color-mix(in srgb, var(--sidebar) 65%, var(--bg));
       border: 1px solid var(--border);
@@ -385,6 +435,7 @@
       flex-direction: column;
       overflow: hidden;
     }
+
     .m-deck-col-head {
       height: 34px;
       padding: 0 10px;
@@ -396,6 +447,7 @@
       font-size: 11.5px;
       font-weight: 800;
     }
+
     .m-deck-col-body {
       padding: 8px;
       display: flex;
@@ -403,6 +455,7 @@
       gap: 8px;
       flex: 1;
     }
+
     .m-mini-post {
       background: var(--card);
       border: 1px solid var(--border);
@@ -411,6 +464,7 @@
       font-size: 11px;
       position: relative;
     }
+
     .m-read-divider {
       display: flex;
       align-items: center;
@@ -420,6 +474,7 @@
       font-weight: 700;
       margin: 1px 0;
     }
+
     .m-read-divider::before,
     .m-read-divider::after {
       content: "";
@@ -427,6 +482,7 @@
       height: 1px;
       background: color-mix(in srgb, var(--accent) 40%, transparent);
     }
+
     .m-proto-masto {
       font-size: 9.5px;
       font-weight: 700;
@@ -435,6 +491,7 @@
       background: rgba(99, 100, 255, 0.18);
       color: #A5B4FC;
     }
+
     .m-proto-bsky {
       font-size: 9.5px;
       font-weight: 700;
@@ -443,6 +500,7 @@
       background: rgba(14, 165, 233, 0.18);
       color: #38BDF8;
     }
+
     .m-proto-fr {
       font-size: 9.5px;
       font-weight: 700;
@@ -459,6 +517,7 @@
       display: flex;
       flex-direction: column;
     }
+
     .m-bar {
       height: 48px;
       padding: 0 14px;
@@ -469,6 +528,7 @@
       font-weight: 800;
       font-size: 13px;
     }
+
     .m-nav {
       padding: 10px 8px;
       display: flex;
@@ -476,6 +536,7 @@
       gap: 3px;
       font-size: 12.5px;
     }
+
     .m-nav-item {
       display: flex;
       align-items: center;
@@ -492,18 +553,27 @@
       cursor: pointer;
       transition: background 0.14s, color 0.14s;
     }
+
     .m-nav-item:hover {
       background: color-mix(in srgb, var(--text) 6%, transparent);
       color: var(--text);
     }
+
     .m-nav-item.active {
       background: var(--accent-soft);
       color: var(--accent);
     }
 
     /* Interactive Mockup Views & Friendica UI Components */
-    .m-view { display: none; flex-direction: column; flex: 1; }
-    .m-view.active { display: flex; }
+    .m-view {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+    }
+
+    .m-view.active {
+      display: flex;
+    }
 
     .m-mobile-tabs {
       display: none;
@@ -513,6 +583,7 @@
       border-bottom: 1px solid var(--sidebar-border);
       overflow-x: auto;
     }
+
     .m-mtab {
       border: 1px solid var(--border);
       background: var(--card);
@@ -524,6 +595,7 @@
       white-space: nowrap;
       cursor: pointer;
     }
+
     .m-mtab.active {
       background: var(--accent-soft);
       border-color: var(--accent);
@@ -536,6 +608,7 @@
       gap: 6px;
       margin-bottom: 2px;
     }
+
     .m-chip {
       font-size: 10.5px;
       font-weight: 700;
@@ -548,11 +621,13 @@
       align-items: center;
       gap: 4px;
     }
+
     .m-chip.active {
       background: var(--accent-soft);
       border-color: color-mix(in srgb, var(--accent) 55%, transparent);
       color: var(--accent);
     }
+
     .m-acl-pill {
       font-size: 10px;
       font-weight: 700;
@@ -564,6 +639,7 @@
       align-items: center;
       gap: 4px;
     }
+
     .m-forum-tag {
       color: var(--accent);
       font-weight: 700;
@@ -575,6 +651,7 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
     }
+
     .m-tile {
       height: 92px;
       border-radius: 10px;
@@ -586,11 +663,13 @@
       flex-direction: column;
       justify-content: space-between;
     }
+
     .m-tile-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
+
     .m-tile-foot {
       font-size: 9.5px;
       color: rgba(241, 245, 249, 0.85);
@@ -600,6 +679,7 @@
       margin: -6px;
       padding: 12px 6px 5px;
     }
+
     .m-alt-pill {
       background: rgba(56, 189, 248, 0.9);
       color: #06131E;
@@ -608,6 +688,7 @@
       padding: 1px 5px;
       border-radius: 4px;
     }
+
     .m-lock-pill {
       background: rgba(245, 158, 11, 0.88);
       color: #1F1302;
@@ -624,12 +705,14 @@
       gap: 4px;
       font-size: 10px;
     }
+
     .m-cal-head {
       text-align: center;
       color: var(--muted);
       font-weight: 700;
       padding: 2px 0;
     }
+
     .m-cal-kw {
       display: grid;
       place-items: center;
@@ -639,6 +722,7 @@
       background: var(--surface);
       border-radius: 6px;
     }
+
     .m-cal-day {
       min-height: 46px;
       background: var(--card);
@@ -651,10 +735,12 @@
       color: var(--muted);
       font-weight: 600;
     }
+
     .m-cal-day.today {
       border-color: var(--accent);
       color: var(--accent);
     }
+
     .m-ev-pill {
       font-size: 8.5px;
       font-weight: 700;
@@ -664,8 +750,16 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .m-ev-blue { background: var(--accent-soft); color: var(--accent); }
-    .m-ev-pink { background: rgba(236, 72, 153, 0.2); color: #F472B6; }
+
+    .m-ev-blue {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .m-ev-pink {
+      background: rgba(236, 72, 153, 0.2);
+      color: #F472B6;
+    }
 
     /* Circles & Forums Mockup */
     .m-cf-grid {
@@ -673,12 +767,14 @@
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
+
     .m-cf-card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 12px;
     }
+
     .m-cf-card h4 {
       margin: 0 0 8px;
       font-size: 12px;
@@ -688,6 +784,7 @@
       align-items: center;
       justify-content: space-between;
     }
+
     .m-cf-row {
       display: flex;
       align-items: center;
@@ -699,17 +796,23 @@
       font-size: 11.5px;
       font-weight: 600;
     }
-    .m-cf-row:last-child { margin-bottom: 0; }
+
+    .m-cf-row:last-child {
+      margin-bottom: 0;
+    }
+
     .m-cf-count {
       font-size: 10.5px;
       color: var(--muted);
       font-weight: 700;
     }
+
     .m-nav-left {
       display: inline-flex;
       align-items: center;
       gap: 8px;
     }
+
     .m-badge {
       font-size: 10.5px;
       font-weight: 800;
@@ -718,6 +821,7 @@
       background: var(--accent);
       color: var(--on-accent);
     }
+
     .m-nav-sep {
       margin: 8px 10px 4px;
       font-size: 10px;
@@ -733,12 +837,14 @@
       display: flex;
       flex-direction: column;
     }
+
     .m-stream-body {
       padding: 14px;
       display: flex;
       flex-direction: column;
       gap: 12px;
     }
+
     .m-post {
       background: var(--card);
       border: 1px solid var(--border);
@@ -746,12 +852,14 @@
       padding: 14px;
       position: relative;
     }
+
     .m-post-head {
       display: flex;
       align-items: center;
       gap: 10px;
       margin-bottom: 9px;
     }
+
     .m-avatar {
       width: 34px;
       height: 34px;
@@ -763,10 +871,12 @@
       color: #fff;
       flex-shrink: 0;
     }
+
     .m-post-meta {
       flex: 1;
       min-width: 0;
     }
+
     .m-post-name {
       font-weight: 700;
       font-size: 13px;
@@ -774,10 +884,12 @@
       align-items: center;
       gap: 6px;
     }
+
     .m-post-handle {
       font-size: 11px;
       color: var(--muted);
     }
+
     .m-proto {
       font-size: 10px;
       font-weight: 700;
@@ -786,17 +898,20 @@
       background: var(--accent-soft);
       color: var(--accent);
     }
+
     .m-post-title {
       font-weight: 800;
       font-size: 14px;
       margin: 0 0 5px;
     }
+
     .m-post-text {
       font-size: 12.5px;
       color: color-mix(in srgb, var(--text) 88%, var(--muted));
       margin: 0 0 10px;
       line-height: 1.5;
     }
+
     .m-photo {
       height: 112px;
       border-radius: 10px;
@@ -816,6 +931,7 @@
       font-weight: 600;
       gap: 6px;
     }
+
     .m-alt-badge {
       position: absolute;
       left: 8px;
@@ -828,6 +944,7 @@
       border-radius: 5px;
       letter-spacing: 0.04em;
     }
+
     .m-exif-badge {
       position: absolute;
       right: 8px;
@@ -840,6 +957,7 @@
       padding: 2px 7px;
       border-radius: 5px;
     }
+
     .m-actions {
       display: flex;
       align-items: center;
@@ -848,13 +966,17 @@
       color: var(--muted);
       position: relative;
     }
+
     .m-act {
       display: inline-flex;
       align-items: center;
       gap: 4px;
       font-weight: 600;
     }
-    .m-act.liked { color: var(--accent); }
+
+    .m-act.liked {
+      color: var(--accent);
+    }
 
     /* Floating Friendica-style Reaction Pop-up in Mockup */
     .m-hover-pop {
@@ -870,6 +992,7 @@
       font-size: 11px;
       z-index: 2;
     }
+
     .m-hover-pop-head {
       font-weight: 800;
       margin-bottom: 5px;
@@ -878,6 +1001,7 @@
       align-items: center;
       gap: 5px;
     }
+
     .m-hover-row {
       display: flex;
       align-items: center;
@@ -885,6 +1009,7 @@
       padding: 2px 0;
       color: var(--text);
     }
+
     .m-mini-av {
       width: 16px;
       height: 16px;
@@ -904,6 +1029,7 @@
       display: flex;
       flex-direction: column;
     }
+
     .m-xmpp-head {
       height: 48px;
       padding: 0 12px;
@@ -914,11 +1040,13 @@
       justify-content: space-between;
       gap: 8px;
     }
+
     .m-xmpp-title {
       font-weight: 800;
       font-size: 12.5px;
       line-height: 1.2;
     }
+
     .m-xmpp-sub {
       font-size: 10.5px;
       color: var(--muted);
@@ -926,6 +1054,7 @@
       align-items: center;
       gap: 5px;
     }
+
     .m-online-dot {
       width: 7px;
       height: 7px;
@@ -933,6 +1062,7 @@
       background: var(--green);
       display: inline-block;
     }
+
     .m-xmpp-msgs {
       flex: 1;
       padding: 12px;
@@ -941,33 +1071,39 @@
       gap: 8px;
       font-size: 12px;
     }
+
     .m-bubble {
       max-width: 88%;
       padding: 8px 10px;
       border-radius: 12px;
       line-height: 1.4;
     }
+
     .m-bubble.in {
       background: var(--card);
       border: 1px solid var(--border);
       align-self: flex-start;
     }
+
     .m-bubble.out {
       background: var(--accent);
       color: var(--on-accent);
       align-self: flex-end;
       font-weight: 500;
     }
+
     .m-bubble-sender {
       font-size: 10.5px;
       font-weight: 800;
       margin-bottom: 2px;
     }
+
     .m-bubble-time {
       font-size: 9.5px;
       opacity: 0.72;
       margin-top: 3px;
     }
+
     .m-react-chip {
       display: inline-flex;
       align-items: center;
@@ -981,16 +1117,19 @@
       color: var(--accent);
       align-self: flex-start;
     }
+
     .m-readers {
       display: flex;
       justify-content: flex-end;
       align-items: center;
       margin-top: -2px;
     }
+
     .m-readers .m-mini-av {
       margin-left: -4px;
       border: 1.5px solid var(--bg);
     }
+
     .m-xmpp-input {
       margin: 8px 10px 10px;
       padding: 8px 12px;
@@ -1015,6 +1154,7 @@
       font-size: 12.5px;
       color: var(--muted);
     }
+
     .swatch-row {
       display: inline-flex;
       align-items: center;
@@ -1024,6 +1164,7 @@
       background: var(--card);
       border: 1px solid var(--border);
     }
+
     .swatch {
       width: 20px;
       height: 20px;
@@ -1033,7 +1174,11 @@
       transition: transform 0.14s, border-color 0.14s;
       padding: 0;
     }
-    .swatch:hover { transform: scale(1.16); }
+
+    .swatch:hover {
+      transform: scale(1.16);
+    }
+
     .swatch.active {
       border-color: var(--text);
       transform: scale(1.12);
@@ -1045,6 +1190,7 @@
       max-width: 680px;
       margin: 0 auto 42px;
     }
+
     .section-eyebrow {
       font-size: 12px;
       font-weight: 800;
@@ -1053,6 +1199,7 @@
       color: var(--accent);
       margin-bottom: 8px;
     }
+
     .section-head h2 {
       margin: 0 0 10px;
       font-size: clamp(24px, 3.6vw, 36px);
@@ -1060,6 +1207,7 @@
       letter-spacing: -0.025em;
       line-height: 1.15;
     }
+
     .section-head p {
       margin: 0;
       color: var(--muted);
@@ -1072,6 +1220,7 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 16px;
     }
+
     .feature-card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -1081,11 +1230,13 @@
       flex-direction: column;
       transition: border-color 0.18s, transform 0.18s, background 0.18s;
     }
+
     .feature-card:hover {
       border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
       transform: translateY(-2px);
       background: var(--card-hover);
     }
+
     .f-icon {
       width: 40px;
       height: 40px;
@@ -1096,18 +1247,21 @@
       place-items: center;
       margin-bottom: 16px;
     }
+
     .feature-card h3 {
       margin: 0 0 8px;
       font-size: 16.5px;
       font-weight: 800;
       letter-spacing: -0.01em;
     }
+
     .feature-card p {
       margin: 0;
       font-size: 14px;
       color: var(--muted);
       line-height: 1.6;
     }
+
     .f-tags {
       display: flex;
       flex-wrap: wrap;
@@ -1115,6 +1269,7 @@
       margin-top: auto;
       padding-top: 16px;
     }
+
     .f-tag {
       font-size: 11px;
       font-weight: 600;
@@ -1131,12 +1286,14 @@
       grid-template-columns: 1fr 1fr;
       gap: 18px;
     }
+
     .highlight-panel {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 28px;
     }
+
     .highlight-panel h3 {
       margin: 0 0 12px;
       font-size: 19px;
@@ -1145,7 +1302,12 @@
       align-items: center;
       gap: 10px;
     }
-    .highlight-panel h3 svg { color: var(--accent); flex-shrink: 0; }
+
+    .highlight-panel h3 svg {
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
     .check-list {
       list-style: none;
       padding: 0;
@@ -1154,6 +1316,7 @@
       flex-direction: column;
       gap: 11px;
     }
+
     .check-list li {
       display: flex;
       align-items: flex-start;
@@ -1162,7 +1325,11 @@
       color: var(--muted);
       line-height: 1.5;
     }
-    .check-list li strong { color: var(--text); }
+
+    .check-list li strong {
+      color: var(--text);
+    }
+
     .check-list svg {
       color: var(--green);
       flex-shrink: 0;
@@ -1175,6 +1342,7 @@
       grid-template-columns: repeat(5, 1fr);
       gap: 14px;
     }
+
     .dl-card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -1186,20 +1354,24 @@
       gap: 14px;
       transition: border-color 0.16s, transform 0.16s;
     }
+
     .dl-card:hover {
       border-color: var(--accent);
       transform: translateY(-2px);
     }
+
     .dl-card.recommended {
       border-color: var(--accent);
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow-md);
     }
+
     .dl-top {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
     }
+
     .dl-os {
       font-weight: 800;
       font-size: 15.5px;
@@ -1207,7 +1379,11 @@
       align-items: center;
       gap: 8px;
     }
-    .dl-os svg { color: var(--accent); }
+
+    .dl-os svg {
+      color: var(--accent);
+    }
+
     .dl-rec-pill {
       font-size: 10px;
       font-weight: 800;
@@ -1217,13 +1393,18 @@
       color: var(--accent);
       display: none;
     }
-    .dl-card.recommended .dl-rec-pill { display: inline-block; }
+
+    .dl-card.recommended .dl-rec-pill {
+      display: inline-block;
+    }
+
     .dl-desc {
       margin: 0;
       font-size: 12.5px;
       color: var(--muted);
       line-height: 1.5;
     }
+
     .dl-btn {
       display: inline-flex;
       align-items: center;
@@ -1239,20 +1420,24 @@
       font-size: 13px;
       transition: background 0.14s, border-color 0.14s, color 0.14s;
     }
+
     .dl-btn:hover {
       border-color: var(--accent);
       color: var(--accent);
       text-decoration: none;
     }
+
     .dl-card.recommended .dl-btn {
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       border-color: transparent;
       color: var(--on-accent);
     }
+
     .dl-card.recommended .dl-btn:hover {
       filter: brightness(1.06);
       color: var(--on-accent);
     }
+
     .dl-sublink {
       display: block;
       text-align: center;
@@ -1260,7 +1445,10 @@
       color: var(--muted);
       margin-top: 6px;
     }
-    .dl-sublink:hover { color: var(--accent); }
+
+    .dl-sublink:hover {
+      color: var(--accent);
+    }
 
     .beta-note {
       margin-top: 20px;
@@ -1274,8 +1462,16 @@
       align-items: flex-start;
       gap: 10px;
     }
-    .beta-note svg { color: var(--accent); flex-shrink: 0; margin-top: 2px; }
-    .beta-note strong { color: var(--text); }
+
+    .beta-note svg {
+      color: var(--accent);
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .beta-note strong {
+      color: var(--text);
+    }
 
     /* Open Source Banner */
     .oss-banner {
@@ -1291,12 +1487,14 @@
       justify-content: space-between;
       gap: 24px;
     }
+
     .oss-banner h2 {
       margin: 0 0 8px;
       font-size: clamp(22px, 3vw, 28px);
       font-weight: 850;
       letter-spacing: -0.02em;
     }
+
     .oss-banner p {
       margin: 0;
       max-width: 600px;
@@ -1311,6 +1509,7 @@
       padding: 28px 0;
       margin-top: 24px;
     }
+
     .footer-inner {
       max-width: 1180px;
       margin: 0 auto;
@@ -1323,39 +1522,98 @@
       font-size: 13px;
       color: var(--muted);
     }
+
     .footer-links {
       display: flex;
       flex-wrap: wrap;
       gap: 18px;
     }
-    .footer-links a { color: var(--muted); font-weight: 600; }
-    .footer-links a:hover { color: var(--text); text-decoration: none; }
+
+    .footer-links a {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .footer-links a:hover {
+      color: var(--text);
+      text-decoration: none;
+    }
 
     /* Responsive */
     @media (max-width: 1020px) {
-      .app-layout { grid-template-columns: 180px 1fr; }
-      .m-xmpp { display: none; }
-      .bento-grid { grid-template-columns: repeat(2, 1fr); }
-      .download-grid { grid-template-columns: repeat(3, 1fr); }
+      .app-layout {
+        grid-template-columns: 180px 1fr;
+      }
+
+      .m-xmpp {
+        display: none;
+      }
+
+      .bento-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .download-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
     }
+
     @media (max-width: 760px) {
-      .nav-links { display: none; }
-      .app-layout { grid-template-columns: 1fr; }
-      .m-sidebar { display: none; }
-      .m-mobile-tabs { display: flex; }
-      .m-hover-pop { display: none; }
-      .m-cf-grid, .m-deck-cols { grid-template-columns: 1fr; }
-      .bento-grid, .split-grid { grid-template-columns: 1fr; }
-      .download-grid { grid-template-columns: repeat(2, 1fr); }
-      section { padding: 48px 0; }
-      .hero { padding: 42px 0 28px; }
-      .oss-banner { padding: 26px 22px; }
+      .nav-links {
+        display: none;
+      }
+
+      .app-layout {
+        grid-template-columns: 1fr;
+      }
+
+      .m-sidebar {
+        display: none;
+      }
+
+      .m-mobile-tabs {
+        display: flex;
+      }
+
+      .m-hover-pop {
+        display: none;
+      }
+
+      .m-cf-grid,
+      .m-deck-cols {
+        grid-template-columns: 1fr;
+      }
+
+      .bento-grid,
+      .split-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .download-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      section {
+        padding: 48px 0;
+      }
+
+      .hero {
+        padding: 42px 0 28px;
+      }
+
+      .oss-banner {
+        padding: 26px 22px;
+      }
     }
+
     @media (max-width: 480px) {
-      .download-grid { grid-template-columns: 1fr; }
+      .download-grid {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
+
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
 
@@ -1378,10 +1636,19 @@
       <div class="nav-actions">
         <button class="icon-btn" id="lang-toggle" type="button" title="Sprache wechseln / Switch language">EN</button>
         <button class="icon-btn" id="theme-toggle" type="button" title="Hell / Dunkel umschalten" aria-label="Theme">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
         </button>
-        <a class="icon-btn" href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener" aria-label="GitHub">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.38-1.33-1.75-1.33-1.75-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12 12 0 0 0 12 .5z"/></svg>
+        <a class="icon-btn" href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener"
+          aria-label="GitHub">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.38-1.33-1.75-1.33-1.75-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12 12 0 0 0 12 .5z" />
+          </svg>
           <span>GitHub</span>
         </a>
       </div>
@@ -1392,7 +1659,8 @@
     <!-- Hero Section -->
     <section class="hero">
       <div class="container">
-        <a class="hero-badge" id="release-badge" href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">
+        <a class="hero-badge" id="release-badge" href="https://github.com/Raroun/rarounic/releases" target="_blank"
+          rel="noopener">
           <span class="dot"></span>
           <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.3</strong> · Open Source (AGPL-3.0)</span>
           <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.3</strong> · Open Source (AGPL-3.0)</span>
@@ -1404,18 +1672,31 @@
         </h1>
 
         <p class="hero-sub">
-          <span data-i18n-de>Ein <strong>kostenloser</strong>, freier und unabhängiger Client speziell für <strong>Friendica</strong> — mit Multi-Deck, Foto-Studio, Kalender, OMEMO-XMPP-Chat und optionalem Mastodon-Zweitkonto. Ohne Werbung, ohne Tracking.</span>
-          <span data-i18n-en>A <strong>completely free</strong>, independent open-source client built specifically for <strong>Friendica</strong> — with Multi-Deck, Photo Studio, Calendar, OMEMO XMPP Chat, and optional Mastodon accounts. No ads, no tracking.</span>
+          <span data-i18n-de>Ein <strong>kostenloser</strong>, freier und unabhängiger Client speziell für
+            <strong>Friendica</strong> — mit Multi-Deck, Foto-Studio, Kalender, OMEMO-XMPP-Chat und optionalem
+            Mastodon-Zweitkonto. Ohne Werbung, ohne Tracking.</span>
+          <span data-i18n-en>A <strong>completely free</strong>, independent open-source client built specifically for
+            <strong>Friendica</strong> — with Multi-Deck, Photo Studio, Calendar, OMEMO XMPP Chat, and optional Mastodon
+            accounts. No ads, no tracking.</span>
         </p>
 
         <div class="cta-row">
           <a class="btn-primary" id="hero-dl-btn" href="#download">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
             <span id="hero-dl-label" data-i18n-de>Jetzt herunterladen</span>
             <span id="hero-dl-label-en" data-i18n-en>Download now</span>
           </a>
           <a class="btn-secondary" href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 18 22 12 16 6" />
+              <polyline points="8 6 2 12 8 18" />
+            </svg>
             <span data-i18n-de>Quellcode auf GitHub</span>
             <span data-i18n-en>Source on GitHub</span>
           </a>
@@ -1435,11 +1716,16 @@
 
             <!-- Mobile View Switcher -->
             <div class="m-mobile-tabs" role="tablist">
-              <button class="m-mtab active" type="button" data-mview="deck"><span data-i18n-de>Deck-Modus</span><span data-i18n-en>Deck Mode</span></button>
-              <button class="m-mtab" type="button" data-mview="network"><span data-i18n-de>Netzwerk</span><span data-i18n-en>Network</span></button>
-              <button class="m-mtab" type="button" data-mview="photos"><span data-i18n-de>Foto-Studio</span><span data-i18n-en>Photo Studio</span></button>
-              <button class="m-mtab" type="button" data-mview="calendar"><span data-i18n-de>Kalender</span><span data-i18n-en>Calendar</span></button>
-              <button class="m-mtab" type="button" data-mview="circles"><span data-i18n-de>Kreise &amp; Foren</span><span data-i18n-en>Circles &amp; Forums</span></button>
+              <button class="m-mtab active" type="button" data-mview="deck"><span data-i18n-de>Deck-Modus</span><span
+                  data-i18n-en>Deck Mode</span></button>
+              <button class="m-mtab" type="button" data-mview="network"><span data-i18n-de>Netzwerk</span><span
+                  data-i18n-en>Network</span></button>
+              <button class="m-mtab" type="button" data-mview="photos"><span data-i18n-de>Foto-Studio</span><span
+                  data-i18n-en>Photo Studio</span></button>
+              <button class="m-mtab" type="button" data-mview="calendar"><span data-i18n-de>Kalender</span><span
+                  data-i18n-en>Calendar</span></button>
+              <button class="m-mtab" type="button" data-mview="circles"><span data-i18n-de>Kreise &amp;
+                  Gruppen</span><span data-i18n-en>Circles &amp; Groups</span></button>
             </div>
 
             <div class="app-layout">
@@ -1450,52 +1736,83 @@
                     <span class="m-mini-av" style="width:22px;height:22px;background:#0284C7;font-size:10px;">A</span>
                     <span style="line-height:1.15;">
                       <span style="display:block;font-size:12px;">Alex</span>
-                      <span style="display:block;font-size:9.5px;color:var(--muted);font-weight:500;">@alex@friendica…</span>
+                      <span
+                        style="display:block;font-size:9.5px;color:var(--muted);font-weight:500;">@alex@friendica…</span>
                     </span>
                   </span>
                 </div>
                 <div class="m-compose-btn">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
                   <span data-i18n-de>Neuer Beitrag</span><span data-i18n-en>New Post</span>
                 </div>
                 <div class="m-nav">
                   <div class="m-nav-sep" style="margin-top:2px;">Streams</div>
                   <button class="m-nav-item active" type="button" data-mview="deck">
                     <span class="m-nav-left">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="18" rx="1"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.1">
+                        <rect x="3" y="3" width="7" height="18" rx="1" />
+                        <rect x="14" y="3" width="7" height="18" rx="1" />
+                      </svg>
                       <span data-i18n-de>Deck-Modus</span><span data-i18n-en>Deck Mode</span>
                     </span>
                   </button>
                   <button class="m-nav-item" type="button" data-mview="network">
                     <span class="m-nav-left">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.1">
+                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                      </svg>
                       <span data-i18n-de>Netzwerk</span><span data-i18n-en>Network</span>
                     </span>
                   </button>
-                  <div class="m-nav-sep"><span data-i18n-de>Medien &amp; Module</span><span data-i18n-en>Media &amp; Modules</span></div>
+                  <div class="m-nav-sep"><span data-i18n-de>Medien &amp; Module</span><span data-i18n-en>Media &amp;
+                      Modules</span></div>
                   <button class="m-nav-item" type="button" data-mview="photos">
                     <span class="m-nav-left">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2">
+                        <rect x="3" y="3" width="18" height="18" rx="2" />
+                        <circle cx="8.5" cy="8.5" r="1.5" />
+                        <polyline points="21 15 16 10 5 21" />
+                      </svg>
                       <span data-i18n-de>Foto-Studio</span><span data-i18n-en>Photo Studio</span>
                     </span>
                   </button>
                   <button class="m-nav-item" type="button" data-mview="calendar">
                     <span class="m-nav-left">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2">
+                        <rect x="3" y="4" width="18" height="18" rx="2" />
+                        <line x1="16" y1="2" x2="16" y2="6" />
+                        <line x1="8" y1="2" x2="8" y2="6" />
+                        <line x1="3" y1="10" x2="21" y2="10" />
+                      </svg>
                       <span data-i18n-de>Kalender</span><span data-i18n-en>Calendar</span>
                     </span>
                     <span class="m-badge">2</span>
                   </button>
                   <button class="m-nav-item" type="button" data-mview="circles">
                     <span class="m-nav-left">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
-                      <span data-i18n-de>Kreise &amp; Foren</span><span data-i18n-en>Circles &amp; Forums</span>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2">
+                        <circle cx="12" cy="12" r="9" />
+                        <circle cx="12" cy="12" r="4" />
+                      </svg>
+                      <span data-i18n-de>Kreise &amp; Gruppen</span><span data-i18n-en>Circles &amp; Groups</span>
                     </span>
                   </button>
-                  <div class="m-nav-sep"><span data-i18n-de>Kommunikation</span><span data-i18n-en>Communication</span></div>
+                  <div class="m-nav-sep"><span data-i18n-de>Kommunikation</span><span data-i18n-en>Communication</span>
+                  </div>
                   <div class="m-nav-item m-xmpp-pill" style="cursor:default;">
                     <span class="m-nav-left">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.1">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                      </svg>
                       <span>XMPP (Online)</span>
                     </span>
                   </div>
@@ -1508,7 +1825,11 @@
                 <div class="m-view active" data-mview-panel="deck">
                   <div class="m-bar">
                     <span style="display:inline-flex;align-items:center;gap:6px;">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.1"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="18" rx="1"/></svg>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)"
+                        stroke-width="2.1">
+                        <rect x="3" y="3" width="7" height="18" rx="1" />
+                        <rect x="14" y="3" width="7" height="18" rx="1" />
+                      </svg>
                       <span data-i18n-de>Deck-Modus (Live-Spalten)</span>
                       <span data-i18n-en>Deck Mode (Live Columns)</span>
                     </span>
@@ -1526,34 +1847,57 @@
                       </div>
                       <div class="m-deck-col-body">
                         <div class="m-mini-post">
-                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                          <div
+                            style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
                             <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
                               <span class="m-mini-av" style="background:#0EA5E9;">E</span>
                               <span>Elena</span>
                             </span>
                             <span class="m-proto-fr">Friendica</span>
                           </div>
-                          <div style="font-weight:700;margin-bottom:3px;"><span data-i18n-de>Sonnenuntergang am See</span><span data-i18n-en>Sunset by the lake</span></div>
-                          <div class="m-photo" style="height:68px;margin-bottom:6px;background:linear-gradient(180deg,#0F2940 0%,#1B4B6B 52%,#D97706 100%);">
-                            <svg viewBox="0 0 300 75" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:.72;">
-                              <circle cx="72" cy="30" r="12" fill="#FDE68A" opacity="0.85"/>
-                              <path d="M0 62 L55 34 L120 58 L195 28 L255 56 L300 40 L300 75 L0 75 Z" fill="#0D2234"/>
+                          <div style="font-weight:700;margin-bottom:3px;"><span data-i18n-de>Sonnenuntergang am
+                              See</span><span data-i18n-en>Sunset by the lake</span></div>
+                          <div class="m-photo"
+                            style="height:68px;margin-bottom:6px;background:linear-gradient(180deg,#0F2940 0%,#1B4B6B 52%,#D97706 100%);">
+                            <svg viewBox="0 0 300 75" preserveAspectRatio="none"
+                              style="position:absolute;inset:0;width:100%;height:100%;opacity:.72;">
+                              <circle cx="72" cy="30" r="12" fill="#FDE68A" opacity="0.85" />
+                              <path d="M0 62 L55 34 L120 58 L195 28 L255 56 L300 40 L300 75 L0 75 Z" fill="#0D2234" />
                             </svg>
                             <span class="m-alt-badge" style="left:6px;bottom:6px;font-size:8.5px;">ALT</span>
-                            <span class="m-exif-badge" style="right:6px;bottom:6px;font-size:8.5px;"><span data-i18n-de>GPS bereinigt</span><span data-i18n-en>GPS stripped</span></span>
+                            <span class="m-exif-badge" style="right:6px;bottom:6px;font-size:8.5px;"><span
+                                data-i18n-de>GPS bereinigt</span><span data-i18n-en>GPS stripped</span></span>
                           </div>
                           <div class="m-actions" style="gap:10px;font-size:10.5px;">
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 4</span>
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg> 2</span>
-                            <span class="m-act liked"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg> 3</span>
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg></span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                              </svg> 4</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <polyline points="17 1 21 5 17 9" />
+                                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                                <polyline points="7 23 3 19 7 15" />
+                                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                              </svg> 2</span>
+                            <span class="m-act liked"><svg width="11" height="11" viewBox="0 0 24 24"
+                                fill="currentColor">
+                                <path
+                                  d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z" />
+                              </svg> 3</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z" />
+                              </svg></span>
                           </div>
                         </div>
 
-                        <div class="m-read-divider"><span data-i18n-de>Zuletzt bis hier gelesen</span><span data-i18n-en>Read up to here</span></div>
+                        <div class="m-read-divider"><span data-i18n-de>Zuletzt bis hier gelesen</span><span
+                            data-i18n-en>Read up to here</span></div>
 
                         <div class="m-mini-post">
-                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                          <div
+                            style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
                             <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
                               <span class="m-mini-av" style="background:#6364FF;">L</span>
                               <span>Lukas</span>
@@ -1561,13 +1905,27 @@
                             <span class="m-proto-masto">Mastodon</span>
                           </div>
                           <div style="color:var(--muted);line-height:1.4;margin-bottom:5px;">
-                            <span data-i18n-de>Alle Protokolle in einer Timeline — Friendica, Mastodon, Bluesky &amp; RSS vereint.</span>
-                            <span data-i18n-en>Every protocol in one timeline — Friendica, Mastodon, Bluesky &amp; RSS unified.</span>
+                            <span data-i18n-de>Alle Protokolle in einer Timeline — Friendica, Mastodon, Bluesky &amp;
+                              RSS vereint.</span>
+                            <span data-i18n-en>Every protocol in one timeline — Friendica, Mastodon, Bluesky &amp; RSS
+                              unified.</span>
                           </div>
                           <div class="m-actions" style="gap:10px;font-size:10.5px;">
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 2</span>
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg> 5</span>
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/></svg> 9</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                              </svg> 2</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <polyline points="17 1 21 5 17 9" />
+                                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                                <polyline points="7 23 3 19 7 15" />
+                                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                              </svg> 5</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z" />
+                              </svg> 9</span>
                           </div>
                         </div>
                       </div>
@@ -1576,31 +1934,47 @@
                     <!-- Column 2: Forum / Kreis -->
                     <div class="m-deck-col">
                       <div class="m-deck-col-head">
-                        <span style="color:var(--accent);"><span data-i18n-de>!fotografie · Forum</span><span data-i18n-en>!photography · Forum</span></span>
+                        <span style="color:var(--accent);"><span data-i18n-de>!fotografie · Gruppe</span><span
+                            data-i18n-en>!photography · Group</span></span>
                         <span style="font-size:10px;color:var(--muted);">⟳ ×</span>
                       </div>
                       <div class="m-deck-col-body">
                         <div class="m-mini-post">
-                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                          <div
+                            style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
                             <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
                               <span class="m-mini-av" style="background:#10B981;">J</span>
                               <span>Jonas</span>
                             </span>
-                            <span class="m-acl-pill" style="font-size:9px;padding:1px 5px;"><span data-i18n-de>Kreis</span><span data-i18n-en>Circle</span></span>
+                            <span class="m-acl-pill" style="font-size:9px;padding:1px 5px;"><span
+                                data-i18n-de>Kreis</span><span data-i18n-en>Circle</span></span>
                           </div>
                           <div style="color:var(--muted);line-height:1.4;margin-bottom:5px;">
-                            <span data-i18n-de>Neues Album mit 18 Bildern im Foto-Studio freigegeben. Alle ALT-Texte sind dabei!</span>
-                            <span data-i18n-en>Shared a new 18-photo album from Photo Studio with full ALT descriptions!</span>
+                            <span data-i18n-de>Neues Album mit 18 Bildern im Foto-Studio freigegeben. Alle ALT-Texte
+                              sind dabei!</span>
+                            <span data-i18n-en>Shared a new 18-photo album from Photo Studio with full ALT
+                              descriptions!</span>
                           </div>
                           <div class="m-actions" style="gap:10px;font-size:10.5px;">
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 6</span>
-                            <span class="m-act liked"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg> 7</span>
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg></span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                              </svg> 6</span>
+                            <span class="m-act liked"><svg width="11" height="11" viewBox="0 0 24 24"
+                                fill="currentColor">
+                                <path
+                                  d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z" />
+                              </svg> 7</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z" />
+                              </svg></span>
                           </div>
                         </div>
 
                         <div class="m-mini-post">
-                          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                          <div
+                            style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
                             <span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;">
                               <span class="m-mini-av" style="background:#0EA5E9;">M</span>
                               <span>Maya</span>
@@ -1608,13 +1982,27 @@
                             <span class="m-proto-bsky">Bluesky</span>
                           </div>
                           <div style="color:var(--muted);line-height:1.4;margin-bottom:5px;">
-                            <span data-i18n-de>Dank Multi-Deck habe ich Netzwerk, Foren und XMPP-Chat gleichzeitig im Blick.</span>
-                            <span data-i18n-en>With Multi-Deck I keep Network, Forums, and XMPP chat visible side by side.</span>
+                            <span data-i18n-de>Dank Multi-Deck habe ich Netzwerk, Gruppen und XMPP-Chat gleichzeitig im
+                              Blick.</span>
+                            <span data-i18n-en>With Multi-Deck I keep Network, Groups, and XMPP chat visible side by
+                              side.</span>
                           </div>
                           <div class="m-actions" style="gap:10px;font-size:10.5px;">
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 1</span>
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg> 3</span>
-                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"/></svg> 5</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                              </svg> 1</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <polyline points="17 1 21 5 17 9" />
+                                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                                <polyline points="7 23 3 19 7 15" />
+                                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                              </svg> 3</span>
+                            <span class="m-act"><svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2.1">
+                                <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z" />
+                              </svg> 5</span>
                           </div>
                         </div>
                       </div>
@@ -1627,7 +2015,8 @@
                   <div class="m-bar">
                     <span data-i18n-de>Netzwerk (Home)</span>
                     <span data-i18n-en>Network (Home)</span>
-                    <span style="font-size:11px;color:var(--muted);font-weight:600;"><span data-i18n-de>Multi-Deck · Aktivität</span><span data-i18n-en>Multi-Deck · Activity</span></span>
+                    <span style="font-size:11px;color:var(--muted);font-weight:600;"><span data-i18n-de>Multi-Deck ·
+                        Aktivität</span><span data-i18n-en>Multi-Deck · Activity</span></span>
                   </div>
                   <div class="m-stream-body">
                     <div class="m-filter-row">
@@ -1635,7 +2024,8 @@
                       <span class="m-chip">Friendica</span>
                       <span class="m-chip">Mastodon</span>
                       <span class="m-chip">Bluesky</span>
-                      <span class="m-chip"><span data-i18n-de>Kreis: Freunde</span><span data-i18n-en>Circle: Friends</span></span>
+                      <span class="m-chip"><span data-i18n-de>Kreis: Freunde</span><span data-i18n-en>Circle:
+                          Friends</span></span>
                     </div>
 
                     <div class="m-post">
@@ -1646,11 +2036,16 @@
                             Elena
                             <span class="m-proto">Friendica</span>
                             <span class="m-acl-pill">
-                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.4">
+                                <rect x="3" y="11" width="18" height="11" rx="2" />
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                              </svg>
                               <span data-i18n-de>Freunde</span><span data-i18n-en>Friends</span>
                             </span>
                           </div>
-                          <div class="m-post-handle">@elena@friendica.example · <span data-i18n-de>vor 12 Min.</span><span data-i18n-en>12m ago</span></div>
+                          <div class="m-post-handle">@elena@friendica.example · <span data-i18n-de>vor 12
+                              Min.</span><span data-i18n-en>12m ago</span></div>
                         </div>
                       </div>
                       <div class="m-post-title">
@@ -1658,46 +2053,72 @@
                         <span data-i18n-en>Sunset by the lake</span>
                       </div>
                       <p class="m-post-text">
-                        <span data-i18n-de>Neues Album im Foto-Studio hochgeladen — GPS-Daten wurden automatisch entfernt. Schaut mal rein in <span class="m-forum-tag">!fotografie</span>!</span>
-                        <span data-i18n-en>Uploaded a new album in Photo Studio — GPS metadata was stripped automatically. Check it out in <span class="m-forum-tag">!photography</span>!</span>
+                        <span data-i18n-de>Neues Album im Foto-Studio hochgeladen — GPS-Daten wurden automatisch
+                          entfernt. Schaut mal rein in <span class="m-forum-tag">!fotografie</span>!</span>
+                        <span data-i18n-en>Uploaded a new album in Photo Studio — GPS metadata was stripped
+                          automatically. Check it out in <span class="m-forum-tag">!photography</span>!</span>
                       </p>
-                      <div class="m-photo" style="height:102px;background:linear-gradient(180deg,#0F2940 0%,#1B4B6B 52%,#D97706 100%);">
-                        <svg viewBox="0 0 420 110" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:.72;">
-                          <circle cx="96" cy="48" r="18" fill="#FDE68A" opacity="0.85"/>
-                          <path d="M0 90 L70 54 L145 84 L235 42 L330 82 L420 58 L420 110 L0 110 Z" fill="#0D2234"/>
-                          <path d="M0 98 L110 74 L210 92 L310 70 L420 94 L420 110 L0 110 Z" fill="#091825"/>
+                      <div class="m-photo"
+                        style="height:102px;background:linear-gradient(180deg,#0F2940 0%,#1B4B6B 52%,#D97706 100%);">
+                        <svg viewBox="0 0 420 110" preserveAspectRatio="none"
+                          style="position:absolute;inset:0;width:100%;height:100%;opacity:.72;">
+                          <circle cx="96" cy="48" r="18" fill="#FDE68A" opacity="0.85" />
+                          <path d="M0 90 L70 54 L145 84 L235 42 L330 82 L420 58 L420 110 L0 110 Z" fill="#0D2234" />
+                          <path d="M0 98 L110 74 L210 92 L310 70 L420 94 L420 110 L0 110 Z" fill="#091825" />
                         </svg>
                         <span class="m-alt-badge">ALT</span>
-                        <span class="m-exif-badge" style="left:46px;right:auto;"><span data-i18n-de>GPS bereinigt</span><span data-i18n-en>GPS stripped</span></span>
+                        <span class="m-exif-badge" style="left:46px;right:auto;"><span data-i18n-de>GPS
+                            bereinigt</span><span data-i18n-en>GPS stripped</span></span>
                       </div>
                       <div class="m-actions">
                         <span class="m-act">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                          </svg>
                           4
                         </span>
                         <span class="m-act">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <polyline points="17 1 21 5 17 9" />
+                            <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                            <polyline points="7 23 3 19 7 15" />
+                            <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                          </svg>
                           2
                         </span>
                         <span class="m-act liked">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                            <path
+                              d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z" />
+                          </svg>
                           3
                         </span>
                         <span class="m-act" title="Friendica Dislike">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"/></svg>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z" />
+                          </svg>
                         </span>
                       </div>
 
                       <!-- Reaction Hover Pop-up Preview (cleanly positioned) -->
                       <div class="m-hover-pop" aria-hidden="true">
                         <div class="m-hover-pop-head">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--accent)"><path d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z"/></svg>
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--accent)">
+                            <path
+                              d="M2 20h2c.55 0 1-.45 1-1v-9c0-.55-.45-1-1-1H2v11zm19.83-7.12c.11-.25.17-.52.17-.8V11c0-1.1-.9-2-2-2h-5.5l.92-4.65c.05-.22.02-.46-.08-.66-.23-.45-.52-.86-.88-1.22L14 2 7.59 8.41C7.21 8.79 7 9.3 7 9.83v7.84C7 18.95 8.05 20 9.34 20h8.11c.7 0 1.36-.37 1.72-.97l2.66-6.15z" />
+                          </svg>
                           <span data-i18n-de>Gefällt mir (3)</span>
                           <span data-i18n-en>Liked by (3)</span>
                         </div>
-                        <div class="m-hover-row"><span class="m-mini-av" style="background:#EC4899;">L</span><span>Lukas</span></div>
-                        <div class="m-hover-row"><span class="m-mini-av" style="background:#0EA5E9;">M</span><span>Maya</span></div>
-                        <div class="m-hover-row"><span class="m-mini-av" style="background:#10B981;">J</span><span>Jonas</span></div>
+                        <div class="m-hover-row"><span class="m-mini-av"
+                            style="background:#EC4899;">L</span><span>Lukas</span></div>
+                        <div class="m-hover-row"><span class="m-mini-av"
+                            style="background:#0EA5E9;">M</span><span>Maya</span></div>
+                        <div class="m-hover-row"><span class="m-mini-av"
+                            style="background:#10B981;">J</span><span>Jonas</span></div>
                       </div>
                     </div>
                   </div>
@@ -1708,13 +2129,17 @@
                   <div class="m-bar">
                     <span data-i18n-de>Foto-Studio &amp; Alben</span>
                     <span data-i18n-en>Photo Studio &amp; Albums</span>
-                    <span class="m-acl-pill"><span data-i18n-de>EXIF/GPS-Schutz aktiv</span><span data-i18n-en>EXIF/GPS strip on</span></span>
+                    <span class="m-acl-pill"><span data-i18n-de>EXIF/GPS-Schutz aktiv</span><span data-i18n-en>EXIF/GPS
+                        strip on</span></span>
                   </div>
                   <div class="m-stream-body">
                     <div class="m-filter-row">
-                      <span class="m-chip active"><span data-i18n-de>Natur 2026 (18)</span><span data-i18n-en>Nature 2026 (18)</span></span>
-                      <span class="m-chip"><span data-i18n-de>Familie (9)</span><span data-i18n-en>Family (9)</span></span>
-                      <span class="m-chip"><span data-i18n-de>Rezepte (12)</span><span data-i18n-en>Recipes (12)</span></span>
+                      <span class="m-chip active"><span data-i18n-de>Natur 2026 (18)</span><span data-i18n-en>Nature
+                          2026 (18)</span></span>
+                      <span class="m-chip"><span data-i18n-de>Familie (9)</span><span data-i18n-en>Family
+                          (9)</span></span>
+                      <span class="m-chip"><span data-i18n-de>Rezepte (12)</span><span data-i18n-en>Recipes
+                          (12)</span></span>
                     </div>
                     <div class="m-photo-grid">
                       <div class="m-tile" style="background:linear-gradient(135deg,#0F4C81,#38BDF8);">
@@ -1726,7 +2151,8 @@
                         <div class="m-tile-foot"><span>waldweg.jpg</span><span>3.1 MB</span></div>
                       </div>
                       <div class="m-tile" style="background:linear-gradient(135deg,#7C2D12,#FB923C);">
-                        <div class="m-tile-top"><span class="m-alt-pill">ALT</span><span class="m-lock-pill">Kreis</span></div>
+                        <div class="m-tile-top"><span class="m-alt-pill">ALT</span><span
+                            class="m-lock-pill">Kreis</span></div>
                         <div class="m-tile-foot"><span>lagerfeuer.jpg</span><span>1.9 MB</span></div>
                       </div>
                       <div class="m-tile" style="background:linear-gradient(135deg,#312E81,#818CF8);">
@@ -1742,9 +2168,11 @@
                         <div class="m-tile-foot"><span>kueste_nord.jpg</span><span>3.5 MB</span></div>
                       </div>
                     </div>
-                    <div style="font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;padding-top:2px;">
+                    <div
+                      style="font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;padding-top:2px;">
                       <span data-i18n-de>Sammel-Aktionen · Vollbild-Diashow · Direkt in DMs/Beiträge einfügen</span>
-                      <span data-i18n-en>Bulk actions · Fullscreen slideshow · Insert directly into posts &amp; DMs</span>
+                      <span data-i18n-en>Bulk actions · Fullscreen slideshow · Insert directly into posts &amp;
+                        DMs</span>
                     </div>
                   </div>
                 </div>
@@ -1770,7 +2198,8 @@
                       <div class="m-cal-kw">51</div>
                       <div class="m-cal-day">14</div>
                       <div class="m-cal-day">15</div>
-                      <div class="m-cal-day">16<span class="m-ev-pill m-ev-blue"><span data-i18n-de>Plausch</span><span data-i18n-en>Meetup</span></span></div>
+                      <div class="m-cal-day">16<span class="m-ev-pill m-ev-blue"><span data-i18n-de>Plausch</span><span
+                            data-i18n-en>Meetup</span></span></div>
                       <div class="m-cal-day">17</div>
                       <div class="m-cal-day today">18<span class="m-ev-pill m-ev-blue">Release</span></div>
                       <div class="m-cal-day">19</div>
@@ -1786,10 +2215,13 @@
                       <div class="m-cal-day">27</div>
                     </div>
                     <div class="m-cf-card" style="padding:10px 12px;">
-                      <div style="font-size:11px;font-weight:800;color:var(--accent);margin-bottom:5px;"><span data-i18n-de>Als Nächstes</span><span data-i18n-en>Up Next</span></div>
+                      <div style="font-size:11px;font-weight:800;color:var(--accent);margin-bottom:5px;"><span
+                          data-i18n-de>Als Nächstes</span><span data-i18n-en>Up Next</span></div>
                       <div style="display:flex;justify-content:space-between;font-size:12px;">
-                        <span><strong><span data-i18n-de>Community-Treffen (Videocall)</span><span data-i18n-en>Community Meetup (Video Call)</span></strong></span>
-                        <span style="color:var(--muted);"><span data-i18n-de>Heute · 19:00</span><span data-i18n-en>Today · 19:00</span></span>
+                        <span><strong><span data-i18n-de>Community-Treffen (Videocall)</span><span
+                              data-i18n-en>Community Meetup (Video Call)</span></strong></span>
+                        <span style="color:var(--muted);"><span data-i18n-de>Heute · 19:00</span><span
+                            data-i18n-en>Today · 19:00</span></span>
                       </div>
                     </div>
                   </div>
@@ -1798,8 +2230,8 @@
                 <!-- VIEW 4: Kreise & Foren (Friendica Circles ACL + Forums) -->
                 <div class="m-view" data-mview-panel="circles">
                   <div class="m-bar">
-                    <span data-i18n-de>Kreise &amp; Foren</span>
-                    <span data-i18n-en>Circles &amp; Forums</span>
+                    <span data-i18n-de>Kreise &amp; Gruppen</span>
+                    <span data-i18n-en>Circles &amp; Groups</span>
                     <span style="font-size:11px;color:var(--muted);font-weight:600;">Friendica ACL</span>
                   </div>
                   <div class="m-stream-body">
@@ -1809,25 +2241,35 @@
                           <span data-i18n-de>Deine Kreise</span><span data-i18n-en>Your Circles</span>
                           <span class="m-acl-pill">ACL</span>
                         </h4>
-                        <div class="m-cf-row"><span><span data-i18n-de>Familie</span><span data-i18n-en>Family</span></span><span class="m-cf-count">8</span></div>
-                        <div class="m-cf-row"><span><span data-i18n-de>Freunde</span><span data-i18n-en>Friends</span></span><span class="m-cf-count">24</span></div>
-                        <div class="m-cf-row"><span><span data-i18n-de>Fotografie</span><span data-i18n-en>Photography</span></span><span class="m-cf-count">15</span></div>
+                        <div class="m-cf-row"><span><span data-i18n-de>Familie</span><span
+                              data-i18n-en>Family</span></span><span class="m-cf-count">8</span></div>
+                        <div class="m-cf-row"><span><span data-i18n-de>Freunde</span><span
+                              data-i18n-en>Friends</span></span><span class="m-cf-count">24</span></div>
+                        <div class="m-cf-row"><span><span data-i18n-de>Fotografie</span><span
+                              data-i18n-en>Photography</span></span><span class="m-cf-count">15</span></div>
                         <div class="m-cf-row"><span>Open Source</span><span class="m-cf-count">19</span></div>
                       </div>
                       <div class="m-cf-card">
                         <h4>
-                          <span data-i18n-de>Abonnierte Foren</span><span data-i18n-en>Subscribed Forums</span>
+                          <span data-i18n-de>Abonnierte Gruppen</span><span data-i18n-en>Subscribed Groups</span>
                           <span class="m-proto">!</span>
                         </h4>
-                        <div class="m-cf-row"><span class="m-forum-tag">!friendica</span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
-                        <div class="m-cf-row"><span class="m-forum-tag"><span data-i18n-de>!fotografie</span><span data-i18n-en>!photography</span></span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
-                        <div class="m-cf-row"><span class="m-forum-tag">!opensource</span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
-                        <div class="m-cf-row"><span class="m-forum-tag">!fediverse</span><span class="m-cf-count"><span data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                        <div class="m-cf-row"><span class="m-forum-tag">!friendica</span><span class="m-cf-count"><span
+                              data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                        <div class="m-cf-row"><span class="m-forum-tag"><span data-i18n-de>!fotografie</span><span
+                              data-i18n-en>!photography</span></span><span class="m-cf-count"><span
+                              data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                        <div class="m-cf-row"><span class="m-forum-tag">!opensource</span><span class="m-cf-count"><span
+                              data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
+                        <div class="m-cf-row"><span class="m-forum-tag">!fediverse</span><span class="m-cf-count"><span
+                              data-i18n-de>Aktiv</span><span data-i18n-en>Active</span></span></div>
                       </div>
                     </div>
                     <div style="font-size:11.5px;color:var(--muted);">
-                      <span data-i18n-de>Jeder Kreis und jedes Forum lässt sich als eigene Multi-Deck-Spalte anheften oder direkt als Sichtbarkeitsgruppe beim Schreiben wählen.</span>
-                      <span data-i18n-en>Pin any circle or forum as its own Multi-Deck column, or pick it as your post audience right in the composer.</span>
+                      <span data-i18n-de>Jeder Kreis und jede Gruppe lässt sich als eigene Multi-Deck-Spalte anheften
+                        oder direkt als Sichtbarkeitsgruppe beim Schreiben wählen.</span>
+                      <span data-i18n-en>Pin any circle or group as its own Multi-Deck column, or pick it as your post
+                        audience right in the composer.</span>
                     </div>
                   </div>
                 </div>
@@ -1838,18 +2280,25 @@
                 <div class="m-xmpp-head">
                   <div>
                     <div class="m-xmpp-title">Fediverse Café</div>
-                    <div class="m-xmpp-sub"><span class="m-online-dot"></span> 6 online · 12 <span data-i18n-de>Mitglieder</span><span data-i18n-en>members</span> ›</div>
+                    <div class="m-xmpp-sub"><span class="m-online-dot"></span> 6 online · 12 <span
+                        data-i18n-de>Mitglieder</span><span data-i18n-en>members</span> ›</div>
                   </div>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.2" title="OMEMO"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.2"
+                    title="OMEMO">
+                    <rect x="3" y="11" width="18" height="11" rx="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
                 </div>
                 <div class="m-xmpp-msgs">
                   <div class="m-bubble in">
                     <div class="m-bubble-sender" style="color:#F59E0B;">Maya</div>
-                    <div><span data-i18n-de>OMEMO &amp; Reaktionen laufen direkt mit Conversations!</span><span data-i18n-en>OMEMO &amp; reactions sync cleanly with Conversations!</span></div>
+                    <div><span data-i18n-de>OMEMO &amp; Reaktionen laufen direkt mit Conversations!</span><span
+                        data-i18n-en>OMEMO &amp; reactions sync cleanly with Conversations!</span></div>
                     <div class="m-bubble-time">20:14</div>
                   </div>
                   <div class="m-bubble out">
-                    <div><span data-i18n-de>Und die Mitgliederliste zeigt direkt alle aktiven Leute.</span><span data-i18n-en>And the member list shows everyone online right away.</span></div>
+                    <div><span data-i18n-de>Und die Mitgliederliste zeigt direkt alle aktiven Leute.</span><span
+                        data-i18n-en>And the member list shows everyone online right away.</span></div>
                     <div class="m-bubble-time">20:15 ✓✓</div>
                   </div>
                   <div class="m-react-chip">👍 3</div>
@@ -1857,13 +2306,17 @@
                     <span class="m-mini-av" style="background:#0EA5E9;">L</span>
                     <span class="m-mini-av" style="background:#F59E0B;">M</span>
                     <span class="m-mini-av" style="background:#8B5CF6;">J</span>
-                    <span class="m-mini-av" style="background:var(--card);color:var(--muted);font-size:8px;width:19px;">+2</span>
+                    <span class="m-mini-av"
+                      style="background:var(--card);color:var(--muted);font-size:8px;width:19px;">+2</span>
                   </div>
                 </div>
                 <div class="m-xmpp-input">
                   <span data-i18n-de>XMPP-Nachricht…</span>
                   <span data-i18n-en>XMPP message…</span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2">
+                    <line x1="22" y1="2" x2="11" y2="13" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                  </svg>
                 </div>
               </aside>
             </div>
@@ -1874,12 +2327,18 @@
             <span data-i18n-de>Links im Fenster durch die Friendica-Module klicken · Akzentfarbe:</span>
             <span data-i18n-en>Click the Friendica modules in the sidebar · Accent:</span>
             <div class="swatch-row" role="group" aria-label="Akzentfarben">
-              <button class="swatch active" type="button" style="background:#38BDF8;" data-accent="#38BDF8" data-accent2="#0284C7" data-on-accent="#06131E" title="Frio Petrol"></button>
-              <button class="swatch" type="button" style="background:#0EA5E9;" data-accent="#0EA5E9" data-accent2="#2563EB" data-on-accent="#FFFFFF" title="Friendica Ocean"></button>
-              <button class="swatch" type="button" style="background:#6364FF;" data-accent="#6364FF" data-accent2="#563ACC" data-on-accent="#FFFFFF" title="Mastodon Blurple"></button>
-              <button class="swatch" type="button" style="background:#10B981;" data-accent="#10B981" data-accent2="#059669" data-on-accent="#041E15" title="Forest Emerald"></button>
-              <button class="swatch" type="button" style="background:#F59E0B;" data-accent="#F59E0B" data-accent2="#D97706" data-on-accent="#1F1302" title="Solar Amber"></button>
-              <button class="swatch" type="button" style="background:#F43F5E;" data-accent="#F43F5E" data-accent2="#E11D48" data-on-accent="#FFFFFF" title="Crimson Rose"></button>
+              <button class="swatch active" type="button" style="background:#38BDF8;" data-accent="#38BDF8"
+                data-accent2="#0284C7" data-on-accent="#06131E" title="Frio Petrol"></button>
+              <button class="swatch" type="button" style="background:#0EA5E9;" data-accent="#0EA5E9"
+                data-accent2="#2563EB" data-on-accent="#FFFFFF" title="Friendica Ocean"></button>
+              <button class="swatch" type="button" style="background:#6364FF;" data-accent="#6364FF"
+                data-accent2="#563ACC" data-on-accent="#FFFFFF" title="Mastodon Blurple"></button>
+              <button class="swatch" type="button" style="background:#10B981;" data-accent="#10B981"
+                data-accent2="#059669" data-on-accent="#041E15" title="Forest Emerald"></button>
+              <button class="swatch" type="button" style="background:#F59E0B;" data-accent="#F59E0B"
+                data-accent2="#D97706" data-on-accent="#1F1302" title="Solar Amber"></button>
+              <button class="swatch" type="button" style="background:#F43F5E;" data-accent="#F43F5E"
+                data-accent2="#E11D48" data-on-accent="#FFFFFF" title="Crimson Rose"></button>
             </div>
           </div>
         </div>
@@ -1899,20 +2358,29 @@
             <span data-i18n-en>Not a retrofitted Mastodon client.</span>
           </h2>
           <p>
-            <span data-i18n-de>Rarounic wurde von Grund auf für die Stärken von Friendica entwickelt — und unterstützt Mastodon-Konten trotzdem sauber als Zweitkonto.</span>
-            <span data-i18n-en>Rarounic is designed from the ground up around Friendica's full feature set — while still cleanly supporting Mastodon as secondary accounts.</span>
+            <span data-i18n-de>Rarounic wurde von Grund auf für die Stärken von Friendica entwickelt — und unterstützt
+              Mastodon-Konten trotzdem sauber als Zweitkonto.</span>
+            <span data-i18n-en>Rarounic is designed from the ground up around Friendica's full feature set — while still
+              cleanly supporting Mastodon as secondary accounts.</span>
           </p>
         </div>
 
         <div class="bento-grid">
           <article class="feature-card">
             <div class="f-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="18" rx="1"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="18" rx="1" />
+                <rect x="14" y="3" width="7" height="18" rx="1" />
+              </svg>
             </div>
-            <h3><span data-i18n-de>Multi-Deck &amp; Split-View</span><span data-i18n-en>Multi-Deck &amp; Split-View</span></h3>
+            <h3><span data-i18n-de>Multi-Deck &amp; Split-View</span><span data-i18n-en>Multi-Deck &amp;
+                Split-View</span></h3>
             <p>
-              <span data-i18n-de>Hefte Netzwerk, Kreise, Foren oder #Hashtags als parallele Spalten an, lies Threads direkt neben der Timeline und navigiere blitzschnell per Tastatur.</span>
-              <span data-i18n-en>Pin Network, Circles, Forums, or #Hashtags as side-by-side columns, open threads beside your timeline, and navigate effortlessly via keyboard shortcuts.</span>
+              <span data-i18n-de>Hefte Netzwerk, Kreise, Gruppen oder #Hashtags als parallele Spalten an, lies Threads
+                direkt neben der Timeline und navigiere blitzschnell per Tastatur.</span>
+              <span data-i18n-en>Pin Network, Circles, Groups, or #Hashtags as side-by-side columns, open threads beside
+                your timeline, and navigate effortlessly via keyboard shortcuts.</span>
             </p>
             <div class="f-tags">
               <span class="f-tag"><span data-i18n-de>Strg+D Deck</span><span data-i18n-en>Ctrl+D Deck</span></span>
@@ -1923,15 +2391,24 @@
 
           <article class="feature-card">
             <div class="f-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="3" x2="12" y2="8"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="4" />
+                <line x1="12" y1="3" x2="12" y2="8" />
+              </svg>
             </div>
-            <h3><span data-i18n-de>Echte Friendica-Funktionen</span><span data-i18n-en>True Friendica Features</span></h3>
+            <h3><span data-i18n-de>Echte Friendica-Funktionen</span><span data-i18n-en>True Friendica Features</span>
+            </h3>
             <p>
-              <span data-i18n-de>Feine Sichtbarkeit über Kreise &amp; ACLs, Foren (!gruppe), Beitragstitel, Dislikes, BBCode/Markdown mit Live-Vorschau, Reaktions-Pop-ups und direkte Moderation.</span>
-              <span data-i18n-en>Fine-grained Circles &amp; ACL visibility, forums (!group), post titles, dislikes, live BBCode/Markdown preview, reaction pop-ups, and direct post moderation.</span>
+              <span data-i18n-de>Feine Sichtbarkeit über Kreise &amp; ACLs, Gruppen (!gruppe), Beitragstitel, Dislikes,
+                BBCode/Markdown mit Live-Vorschau, Reaktions-Pop-ups und direkte Moderation.</span>
+              <span data-i18n-en>Fine-grained Circles &amp; ACL visibility, groups (!group), post titles, dislikes, live
+                BBCode/Markdown preview, reaction pop-ups, and direct post moderation.</span>
             </p>
             <div class="f-tags">
-              <span class="f-tag"><span data-i18n-de>Kreise &amp; Foren</span><span data-i18n-en>Circles &amp; Forums</span></span>
+              <span class="f-tag"><span data-i18n-de>Kreise &amp; Gruppen</span><span data-i18n-en>Circles &amp;
+                  Groups</span></span>
               <span class="f-tag">BBCode + MD</span>
               <span class="f-tag">Multi-Account</span>
             </div>
@@ -1939,12 +2416,20 @@
 
           <article class="feature-card">
             <div class="f-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
             </div>
-            <h3><span data-i18n-de>Foto-Studio &amp; EXIF-Schutz</span><span data-i18n-en>Photo Studio &amp; EXIF Protection</span></h3>
+            <h3><span data-i18n-de>Foto-Studio &amp; EXIF-Schutz</span><span data-i18n-en>Photo Studio &amp; EXIF
+                Protection</span></h3>
             <p>
-              <span data-i18n-de>Verwalte Fotoalben mit Sammel-Aktionen, Vollbild-Lightbox inkl. Diashow und ALT-Badges. GPS-Koordinaten werden vor dem Upload verlustfrei lokal entfernt.</span>
-              <span data-i18n-en>Manage photo albums with bulk actions, fullscreen slideshow lightbox, and ALT badges. GPS coordinates are losslessly stripped on-device before upload.</span>
+              <span data-i18n-de>Verwalte Fotoalben mit Sammel-Aktionen, Vollbild-Lightbox inkl. Diashow und ALT-Badges.
+                GPS-Koordinaten werden vor dem Upload verlustfrei lokal entfernt.</span>
+              <span data-i18n-en>Manage photo albums with bulk actions, fullscreen slideshow lightbox, and ALT badges.
+                GPS coordinates are losslessly stripped on-device before upload.</span>
             </p>
             <div class="f-tags">
               <span class="f-tag">GPS-Strip</span>
@@ -1955,44 +2440,66 @@
 
           <article class="feature-card">
             <div class="f-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
             </div>
             <h3><span data-i18n-de>XMPP-Chat mit OMEMO</span><span data-i18n-en>XMPP Chat with OMEMO</span></h3>
             <p>
-              <span data-i18n-de>Direkt angedockt neben dem Stream: Ende-zu-Ende-Verschlüsselung, Gruppenräume mit Mitgliederliste, Lesebestätigungen, Reaktionen, Antworten &amp; verschlüsselte Dateien.</span>
-              <span data-i18n-en>Docked right beside your stream: end-to-end encryption, group rooms with live member lists, read receipts, emoji reactions, replies, and encrypted files.</span>
+              <span data-i18n-de>Direkt angedockt neben dem Stream: Ende-zu-Ende-Verschlüsselung, Gruppenräume mit
+                Mitgliederliste, Lesebestätigungen, Reaktionen, Antworten &amp; verschlüsselte Dateien.</span>
+              <span data-i18n-en>Docked right beside your stream: end-to-end encryption, group rooms with live member
+                lists, read receipts, emoji reactions, replies, and encrypted files.</span>
             </p>
             <div class="f-tags">
               <span class="f-tag">OMEMO</span>
-              <span class="f-tag"><span data-i18n-de>Conversations-kompatibel</span><span data-i18n-en>Conversations-compatible</span></span>
+              <span class="f-tag"><span data-i18n-de>Conversations-kompatibel</span><span
+                  data-i18n-en>Conversations-compatible</span></span>
               <span class="f-tag"><span data-i18n-de>Gruppenräume</span><span data-i18n-en>Group Rooms</span></span>
             </div>
           </article>
 
           <article class="feature-card">
             <div class="f-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
             </div>
-            <h3><span data-i18n-de>Kalender, DMs &amp; Entwürfe</span><span data-i18n-en>Calendar, DMs &amp; Drafts</span></h3>
+            <h3><span data-i18n-de>Kalender, DMs &amp; Entwürfe</span><span data-i18n-en>Calendar, DMs &amp;
+                Drafts</span></h3>
             <p>
-              <span data-i18n-de>Monatskalender mit Kalenderwochen, Geburtstags-Abgleich und .ics-Export, Private Nachrichten mit Album-Fotoauswahl und automatisch gespeicherte Entwürfe je Gespräch.</span>
-              <span data-i18n-en>Monthly calendar with ISO weeks, deduplicated birthdays &amp; .ics export, Direct Messages with album photo picker, and automatic per-conversation drafts.</span>
+              <span data-i18n-de>Monatskalender mit Kalenderwochen, Geburtstags-Abgleich und .ics-Export, Private
+                Nachrichten mit Album-Fotoauswahl und automatisch gespeicherte Entwürfe je Gespräch.</span>
+              <span data-i18n-en>Monthly calendar with ISO weeks, deduplicated birthdays &amp; .ics export, Direct
+                Messages with album photo picker, and automatic per-conversation drafts.</span>
             </p>
             <div class="f-tags">
               <span class="f-tag">.ics Export</span>
               <span class="f-tag"><span data-i18n-de>Auto-Entwürfe</span><span data-i18n-en>Auto-Drafts</span></span>
-              <span class="f-tag"><span data-i18n-de>12 Akzentfarben</span><span data-i18n-en>12 Accent Colors</span></span>
+              <span class="f-tag"><span data-i18n-de>12 Akzentfarben</span><span data-i18n-en>12 Accent
+                  Colors</span></span>
             </div>
           </article>
 
           <article class="feature-card">
             <div class="f-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
             </div>
             <h3><span data-i18n-de>Portable &amp; Sicher</span><span data-i18n-en>Portable &amp; Secure</span></h3>
             <p>
-              <span data-i18n-de>Zugangsdaten bleiben sicher im System-Tresor (DPAPI, Keychain, KeyStore). Unter Windows gibt es zusätzlich eine einzelne Portable-EXE mit optionalem Master-Kennwort.</span>
-              <span data-i18n-en>Credentials stay protected in your OS vault (DPAPI, Keychain, KeyStore). On Windows, a single-file Portable EXE with optional AES-256-GCM master password is included.</span>
+              <span data-i18n-de>Zugangsdaten bleiben sicher im System-Tresor (DPAPI, Keychain, KeyStore). Unter Windows
+                gibt es zusätzlich eine einzelne Portable-EXE mit optionalem Master-Kennwort.</span>
+              <span data-i18n-en>Credentials stay protected in your OS vault (DPAPI, Keychain, KeyStore). On Windows, a
+                single-file Portable EXE with optional AES-256-GCM master password is included.</span>
             </p>
             <div class="f-tags">
               <span class="f-tag">USB-Portable</span>
@@ -2010,44 +2517,84 @@
         <div class="split-grid">
           <div class="highlight-panel">
             <h3>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path
+                  d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+              </svg>
               <span data-i18n-de>Vollwertiger XMPP-Chat an Bord</span>
               <span data-i18n-en>Full-Featured XMPP Chat Built In</span>
             </h3>
             <ul class="check-list">
               <li>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                <span><strong data-i18n-de>Ende-zu-Ende-Verschlüsselung (OMEMO):</strong><strong data-i18n-en>End-to-End Encryption (OMEMO):</strong> <span data-i18n-de>Textnachrichten sowie verschlüsselte Fotos &amp; Dateien, kompatibel mit Conversations, Dino &amp; Gajim.</span><span data-i18n-en>Encrypted messages, photos, and files interoperable with Conversations, Dino &amp; Gajim.</span></span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span><strong data-i18n-de>Ende-zu-Ende-Verschlüsselung (OMEMO):</strong><strong data-i18n-en>End-to-End
+                    Encryption (OMEMO):</strong> <span data-i18n-de>Textnachrichten sowie verschlüsselte Fotos &amp;
+                    Dateien, kompatibel mit Conversations, Dino &amp; Gajim.</span><span data-i18n-en>Encrypted
+                    messages, photos, and files interoperable with Conversations, Dino &amp; Gajim.</span></span>
               </li>
               <li>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                <span><strong data-i18n-de>Moderne Chat-Funktionen:</strong><strong data-i18n-en>Modern Messaging:</strong> <span data-i18n-de>Lesebestätigungen mit Avataren, Emoji-Reaktionen, Antworten, Bearbeiten &amp; Zurückziehen, Textformatierung und Multi-Client-Synchronisation.</span><span data-i18n-en>Read receipts with avatars, emoji reactions, replies, editing &amp; retraction, text styling, and multi-client history sync.</span></span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span><strong data-i18n-de>Moderne Chat-Funktionen:</strong><strong data-i18n-en>Modern
+                    Messaging:</strong> <span data-i18n-de>Lesebestätigungen mit Avataren, Emoji-Reaktionen, Antworten,
+                    Bearbeiten &amp; Zurückziehen, Textformatierung und Multi-Client-Synchronisation.</span><span
+                    data-i18n-en>Read receipts with avatars, emoji reactions, replies, editing &amp; retraction, text
+                    styling, and multi-client history sync.</span></span>
               </li>
               <li>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                <span><strong data-i18n-de>Gruppenräume mit Überblick:</strong><strong data-i18n-en>Group Rooms with Clarity:</strong> <span data-i18n-de>Einsehbare Mitgliederliste mit Live-Online-Status, Rollen-Badges, Suche, @-Erwähnen und 1-Klick-Direktchat.</span><span data-i18n-en>Inspectable member list with live online presence, role badges, search, @mentions, and 1-click direct chats.</span></span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span><strong data-i18n-de>Gruppenräume mit Überblick:</strong><strong data-i18n-en>Group Rooms with
+                    Clarity:</strong> <span data-i18n-de>Einsehbare Mitgliederliste mit Live-Online-Status,
+                    Rollen-Badges, Suche, @-Erwähnen und 1-Klick-Direktchat.</span><span data-i18n-en>Inspectable member
+                    list with live online presence, role badges, search, @mentions, and 1-click direct
+                    chats.</span></span>
               </li>
             </ul>
           </div>
 
           <div class="highlight-panel">
             <h3>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
               <span data-i18n-de>Datenschutz ohne Kompromisse</span>
               <span data-i18n-en>Privacy Without Compromise</span>
             </h3>
             <ul class="check-list">
               <li>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                <span><strong data-i18n-de>Keine zentralen Server:</strong><strong data-i18n-en>No Central Servers:</strong> <span data-i18n-de>Rarounic spricht ausschließlich direkt mit deiner Friendica-, Mastodon- und XMPP-Instanz.</span><span data-i18n-en>Rarounic connects directly and exclusively to your own Friendica, Mastodon, and XMPP servers.</span></span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span><strong data-i18n-de>Keine zentralen Server:</strong><strong data-i18n-en>No Central
+                    Servers:</strong> <span data-i18n-de>Rarounic spricht ausschließlich direkt mit deiner Friendica-,
+                    Mastodon- und XMPP-Instanz.</span><span data-i18n-en>Rarounic connects directly and exclusively to
+                    your own Friendica, Mastodon, and XMPP servers.</span></span>
               </li>
               <li>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                <span><strong data-i18n-de>Kein Tracking, keine Werbung:</strong><strong data-i18n-en>Zero Tracking, Zero Ads:</strong> <span data-i18n-de>Keine Analyse-SDKs, keine Telemetrie — auch diese Webseite lädt keinerlei Tracker oder Drittanbieter-Schriften.</span><span data-i18n-en>No analytics SDKs or telemetry — even this website loads zero trackers or third-party fonts.</span></span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span><strong data-i18n-de>Kein Tracking, keine Werbung:</strong><strong data-i18n-en>Zero Tracking,
+                    Zero Ads:</strong> <span data-i18n-de>Keine Analyse-SDKs, keine Telemetrie — auch diese Webseite
+                    lädt keinerlei Tracker oder Drittanbieter-Schriften.</span><span data-i18n-en>No analytics SDKs or
+                    telemetry — even this website loads zero trackers or third-party fonts.</span></span>
               </li>
               <li>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                <span><strong data-i18n-de>Transparenter Quellcode:</strong><strong data-i18n-en>Transparent Open Source:</strong> <span data-i18n-de>Vollständig unter AGPL-3.0 einsehbar, plus klare <a href="privacy/">Datenschutzerklärung</a>.</span><span data-i18n-en>Fully auditable under AGPL-3.0, with a clear <a href="privacy/">Privacy Policy</a>.</span></span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span><strong data-i18n-de>Transparenter Quellcode:</strong><strong data-i18n-en>Transparent Open
+                    Source:</strong> <span data-i18n-de>Vollständig unter AGPL-3.0 einsehbar, plus klare <a
+                      href="privacy/">Datenschutzerklärung</a>.</span><span data-i18n-en>Fully auditable under AGPL-3.0,
+                    with a clear <a href="privacy/">Privacy Policy</a>.</span></span>
               </li>
             </ul>
           </div>
@@ -2065,8 +2612,10 @@
             <span data-i18n-en>For all your devices.</span>
           </h2>
           <p>
-            <span data-i18n-de><strong>Kostenlos</strong> und ohne Anmeldung — direkte Builds aus den offiziellen GitHub Releases für jedes System.</span>
-            <span data-i18n-en><strong>Completely free</strong> with no strings attached — direct builds from the official GitHub Releases for every platform.</span>
+            <span data-i18n-de><strong>Kostenlos</strong> und ohne Anmeldung — direkte Builds aus den offiziellen GitHub
+              Releases für jedes System.</span>
+            <span data-i18n-en><strong>Completely free</strong> with no strings attached — direct builds from the
+              official GitHub Releases for every platform.</span>
           </p>
         </div>
 
@@ -2076,21 +2625,27 @@
             <div>
               <div class="dl-top">
                 <div class="dl-os">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.55 10.62 4.5v7.35H3V5.55zm0 12.9 7.62 1.05v-7.25H3v6.2zm8.48 1.17L21 21v-8.75h-9.52v7.37zm0-15.24v7.47H21V3l-9.52 1.38z"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                      d="M3 5.55 10.62 4.5v7.35H3V5.55zm0 12.9 7.62 1.05v-7.25H3v6.2zm8.48 1.17L21 21v-8.75h-9.52v7.37zm0-15.24v7.47H21V3l-9.52 1.38z" />
+                  </svg>
                   Windows
                 </div>
                 <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
               </div>
               <p class="dl-desc" style="margin-top:10px;">
-                <span data-i18n-de><strong>Portable Einzel-EXE</strong> ohne Installation (ideal für USB-Stick) oder klassisches ZIP.</span>
-                <span data-i18n-en><strong>Single-file Portable EXE</strong> with zero install (great for USB) or standard ZIP.</span>
+                <span data-i18n-de><strong>Portable Einzel-EXE</strong> ohne Installation (ideal für USB-Stick) oder
+                  klassisches ZIP.</span>
+                <span data-i18n-en><strong>Single-file Portable EXE</strong> with zero install (great for USB) or
+                  standard ZIP.</span>
               </p>
             </div>
             <div>
               <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">
                 <span data-i18n-de>Portable ZIP</span><span data-i18n-en>Portable ZIP</span>
               </a>
-              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Windows x64 ZIP</a>
+              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Windows
+                x64 ZIP</a>
             </div>
           </div>
 
@@ -2099,14 +2654,19 @@
             <div>
               <div class="dl-top">
                 <div class="dl-os">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3z"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                      d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3z" />
+                  </svg>
                   macOS
                 </div>
                 <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
               </div>
               <p class="dl-desc" style="margin-top:10px;">
-                <span data-i18n-de>Universelles <code>.app</code>-Archiv für Apple Silicon &amp; Intel Macs mit Keychain-Anbindung.</span>
-                <span data-i18n-en>Universal <code>.app</code> archive for Apple Silicon &amp; Intel Macs with Keychain support.</span>
+                <span data-i18n-de>Universelles <code>.app</code>-Archiv für Apple Silicon &amp; Intel Macs mit
+                  Keychain-Anbindung.</span>
+                <span data-i18n-en>Universal <code>.app</code> archive for Apple Silicon &amp; Intel Macs with Keychain
+                  support.</span>
               </p>
             </div>
             <div>
@@ -2120,18 +2680,25 @@
             <div>
               <div class="dl-top">
                 <div class="dl-os">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 17 10 11 4 5" />
+                    <line x1="12" y1="19" x2="20" y2="19" />
+                  </svg>
                   Linux
                 </div>
                 <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
               </div>
               <p class="dl-desc" style="margin-top:10px;">
-                <span data-i18n-de>Natives x64 GTK-Bundle als <code>.tar.gz</code> mit Secret-Service-Integration.</span>
-                <span data-i18n-en>Native x64 GTK bundle as <code>.tar.gz</code> with Secret Service keyring integration.</span>
+                <span data-i18n-de>Natives x64 GTK-Bundle als <code>.tar.gz</code> mit
+                  Secret-Service-Integration.</span>
+                <span data-i18n-en>Native x64 GTK bundle as <code>.tar.gz</code> with Secret Service keyring
+                  integration.</span>
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Linux x64 tar.gz</a>
+              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Linux x64
+                tar.gz</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
           </div>
@@ -2141,18 +2708,25 @@
             <div>
               <div class="dl-top">
                 <div class="dl-os">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="5" y="2" width="14" height="20" rx="2" />
+                    <line x1="12" y1="18" x2="12.01" y2="18" />
+                  </svg>
                   Android
                 </div>
                 <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
               </div>
               <p class="dl-desc" style="margin-top:10px;">
-                <span data-i18n-de>Eine universelle <strong>APK</strong> für alle Geräte (ARM64, ARMv7, x86_64) — direkt installierbar.</span>
-                <span data-i18n-en>Single universal <strong>APK</strong> for all devices (ARM64, ARMv7, x86_64) — ready to install.</span>
+                <span data-i18n-de>Eine universelle <strong>APK</strong> für alle Geräte (ARM64, ARMv7, x86_64) — direkt
+                  installierbar.</span>
+                <span data-i18n-en>Single universal <strong>APK</strong> for all devices (ARM64, ARMv7, x86_64) — ready
+                  to install.</span>
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Android APK</a>
+              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Android
+                APK</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
           </div>
@@ -2162,28 +2736,47 @@
             <div>
               <div class="dl-top">
                 <div class="dl-os">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><line x1="10" y1="19" x2="14" y2="19"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="2" width="12" height="20" rx="3" />
+                    <line x1="10" y1="19" x2="14" y2="19" />
+                  </svg>
                   iOS
                 </div>
                 <span class="dl-rec-pill"><span data-i18n-de>Dein System</span><span data-i18n-en>Your OS</span></span>
               </div>
               <p class="dl-desc" style="margin-top:10px;">
-                <span data-i18n-de>Unsigniertes Build-Archiv zum eigenen Signieren (z. B. AltStore / Xcode). Noch experimentell.</span>
+                <span data-i18n-de>Unsigniertes Build-Archiv zum eigenen Signieren (z. B. AltStore / Xcode). Noch
+                  experimentell.</span>
                 <span data-i18n-en>Unsigned archive for self-signing (e.g. AltStore / Xcode). Experimental build.</span>
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">iOS Unsigned ZIP</a>
+              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">iOS Unsigned
+                ZIP</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
           </div>
         </div>
 
         <div class="beta-note">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
           <div>
-            <span data-i18n-de><strong>Beta-Hinweis:</strong> Rarounic befindet sich in aktiver Weiterentwicklung. Empfohlen und intensiv getestet sind <strong>Windows</strong> (insbesondere die Portable-Version), <strong>macOS</strong>, <strong>Linux</strong> und <strong>Android</strong>. Alle Releases und Änderungsprotokolle findest du auf <a href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">GitHub Releases</a>.</span>
-            <span data-i18n-en><strong>Beta Notice:</strong> Rarounic is under active development. Recommended and actively tested are <strong>Windows</strong> (especially Portable), <strong>macOS</strong>, <strong>Linux</strong>, and <strong>Android</strong>. Browse all versions and changelogs on <a href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">GitHub Releases</a>.</span>
+            <span data-i18n-de><strong>Beta-Hinweis:</strong> Rarounic befindet sich in aktiver Weiterentwicklung.
+              Empfohlen und intensiv getestet sind <strong>Windows</strong> (insbesondere die Portable-Version),
+              <strong>macOS</strong>, <strong>Linux</strong> und <strong>Android</strong>. Alle Releases und
+              Änderungsprotokolle findest du auf <a href="https://github.com/Raroun/rarounic/releases" target="_blank"
+                rel="noopener">GitHub Releases</a>.</span>
+            <span data-i18n-en><strong>Beta Notice:</strong> Rarounic is under active development. Recommended and
+              actively tested are <strong>Windows</strong> (especially Portable), <strong>macOS</strong>,
+              <strong>Linux</strong>, and <strong>Android</strong>. Browse all versions and changelogs on <a
+                href="https://github.com/Raroun/rarounic/releases" target="_blank" rel="noopener">GitHub
+                Releases</a>.</span>
           </div>
         </div>
       </div>
@@ -2199,8 +2792,10 @@
               <span data-i18n-en>Free software for the open web.</span>
             </h2>
             <p>
-              <span data-i18n-de>Rarounic steht unter der GNU AGPL-3.0. Feedback, Ideen, Übersetzungen und Fehlerberichte sind im GitHub-Repository jederzeit herzlich willkommen.</span>
-              <span data-i18n-en>Rarounic is licensed under GNU AGPL-3.0. Feedback, ideas, translations, and bug reports are always welcome on GitHub.</span>
+              <span data-i18n-de>Rarounic steht unter der GNU AGPL-3.0. Feedback, Ideen, Übersetzungen und
+                Fehlerberichte sind im GitHub-Repository jederzeit herzlich willkommen.</span>
+              <span data-i18n-en>Rarounic is licensed under GNU AGPL-3.0. Feedback, ideas, translations, and bug reports
+                are always welcome on GitHub.</span>
             </p>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:10px;">
@@ -2292,7 +2887,7 @@
         try {
           const p = JSON.parse(savedAccent);
           if (p.accent && p.accent2) applyAccent(p.accent, p.accent2, p.onAccent, false);
-        } catch (_) {}
+        } catch (_) { }
       }
 
       document.getElementById('theme-toggle').addEventListener('click', function () {
@@ -2369,8 +2964,9 @@
             document.querySelectorAll(pair[0]).forEach(function (el) { el.href = url; });
           });
         })
-        .catch(function () {});
+        .catch(function () { });
     })();
   </script>
 </body>
+
 </html>
