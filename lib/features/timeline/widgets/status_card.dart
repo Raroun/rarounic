@@ -2,6 +2,7 @@
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,17 +10,19 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/models/friendica_models.dart';
+import '../../../core/state/app_providers.dart';
 import '../../../shared/photo_lightbox.dart';
 import '../../../shared/platform_logo.dart';
+import '../../../shared/status_reactions_popup.dart';
 import 'friendica_html_body.dart';
 
-class StatusCard extends StatefulWidget {
+class StatusCard extends ConsumerStatefulWidget {
   const StatusCard({
     super.key,
     required this.status,
     this.isSelected = false,
     this.isCompact = false,
-    this.showDislike = true,
+    this.showDislike,
     this.onTap,
     this.onReply,
     this.onQuote,
@@ -39,7 +42,7 @@ class StatusCard extends StatefulWidget {
   final FriendicaStatus status;
   final bool isSelected;
   final bool isCompact;
-  final bool showDislike;
+  final bool? showDislike;
   final VoidCallback? onTap;
   final VoidCallback? onReply;
   final VoidCallback? onQuote;
@@ -76,16 +79,307 @@ class StatusCard extends StatefulWidget {
       _StatusCardState.filterNonInlineAttachments(s);
 
   @override
-  State<StatusCard> createState() => _StatusCardState();
+  ConsumerState<StatusCard> createState() => _StatusCardState();
 }
 
-class _StatusCardState extends State<StatusCard> {
+class _StatusCardState extends ConsumerState<StatusCard> {
   bool _cwExpanded = false;
   bool _sensitiveMediaRevealed = false;
   bool _hovered = false;
 
+  static String? _extractRemoteDomain(FriendicaAccount account, String? ownInstanceUrl) {
+    String? domain;
+    final acct = account.acct.trim().toLowerCase();
+    if (acct.contains('@')) {
+      final candidate = acct.split('@').last.trim();
+      if (candidate.isNotEmpty) domain = candidate;
+    }
+    domain ??= Uri.tryParse(account.url)?.host.trim().toLowerCase();
+    if (domain == null || domain.isEmpty) return null;
+    final ownHost = Uri.tryParse(ownInstanceUrl ?? '')?.host.trim().toLowerCase();
+    if (ownHost != null && ownHost.isNotEmpty && domain == ownHost) {
+      return null;
+    }
+    return domain;
+  }
+
+  Future<void> _confirmMuteAccount(FriendicaAccount account) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          ctx.tr(
+            '${account.effectiveName} stummschalten?',
+            'Mute ${account.effectiveName}?',
+          ),
+        ),
+        content: Text(
+          ctx.tr(
+            'Beiträge von @${account.acct} werden in deinen Timelines ausgeblendet. Die Person wird darüber nicht informiert.',
+            'Posts from @${account.acct} will be hidden from your timelines. They will not be notified.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Stummschalten', 'Mute')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await client.muteAccount(account.id);
+      ref.read(statusSyncProvider.notifier).notifyAccountHidden(account.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                '${account.effectiveName} stummgeschaltet.',
+                'Muted ${account.effectiveName}.',
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmBlockAccount(FriendicaAccount account) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          ctx.tr(
+            '${account.effectiveName} blockieren?',
+            'Block ${account.effectiveName}?',
+          ),
+        ),
+        content: Text(
+          ctx.tr(
+            'Du siehst keine Beiträge oder Benachrichtigungen von @${account.acct} mehr, und bestehende Verbindungen werden getrennt.',
+            'You will no longer see posts or notifications from @${account.acct}, and existing follow relationships will be removed.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Blockieren', 'Block')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await client.blockAccount(account.id);
+      ref.read(statusSyncProvider.notifier).notifyAccountHidden(account.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                '${account.effectiveName} blockiert.',
+                'Blocked ${account.effectiveName}.',
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmBlockDomain(String domain) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          ctx.tr(
+            'Server „$domain“ blockieren?',
+            'Block server “$domain”?',
+          ),
+        ),
+        content: Text(
+          ctx.tr(
+            'Alle Beiträge und Interaktionen von Konten auf $domain werden für dein Konto ausgeblendet.',
+            'All posts and interactions from accounts on $domain will be hidden for your account.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Server blockieren', 'Block server')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await client.blockDomain(domain);
+      ref.read(statusSyncProvider.notifier).notifyDomainBlocked(domain);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Server $domain blockiert.',
+                'Blocked server $domain.',
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showReportDialog(FriendicaStatus target, {String? remoteDomain}) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    var reason = '';
+    var forward = false;
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(ctx.tr('Beitrag melden', 'Report post')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                ctx.tr(
+                  'Melde diesen Beitrag von ${target.account.effectiveName} (@${target.account.acct}) an die Moderation deines Servers.',
+                  'Report this post by ${target.account.effectiveName} (@${target.account.acct}) to your server moderators.',
+                ),
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: ctx.tr('Grund (optional)', 'Reason (optional)'),
+                  hintText: ctx.tr(
+                    'z. B. Spam, Belästigung, Regelverstoß…',
+                    'e.g. spam, harassment, rule violation…',
+                  ),
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (v) => reason = v,
+              ),
+              if (remoteDomain != null) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: forward,
+                  onChanged: (v) => setDialogState(() => forward = v ?? false),
+                  title: Text(
+                    ctx.tr(
+                      'Auch an $remoteDomain weiterleiten',
+                      'Also forward to $remoteDomain',
+                    ),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ctx.tr('Melden', 'Report')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (submitted != true || !mounted) return;
+    try {
+      await client.reportStatus(
+        accountId: target.account.id,
+        statusId: target.id,
+        comment: reason,
+        forward: forward,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Beitrag wurde an die Moderation gemeldet.',
+                'Post reported to moderators.',
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final caps = ref.watch(serverCapabilitiesProvider);
+    final activeAcc = ref.watch(accountsProvider).activeAccount;
+    final effectiveShowDislike = widget.showDislike ?? caps.supportsDislikes;
+    final isMastodon = !effectiveShowDislike;
     final cs = Theme.of(context).colorScheme;
     final outer = widget.status;
     final isBoost = outer.reblog != null;
@@ -164,10 +458,15 @@ class _StatusCardState extends State<StatusCard> {
                           child: InkWell(
                             onTap: () => widget.onAccountTap?.call(outer.account),
                             child: Text(
-                              context.tr(
-                                '${outer.account.effectiveName} hat dies geteilt',
-                                '${outer.account.effectiveName} shared this',
-                              ),
+                              isMastodon
+                                  ? context.tr(
+                                      '${outer.account.effectiveName} hat dies geboostet',
+                                      '${outer.account.effectiveName} boosted this',
+                                    )
+                                  : context.tr(
+                                      '${outer.account.effectiveName} hat dies geteilt',
+                                      '${outer.account.effectiveName} shared this',
+                                    ),
                               style: Theme.of(context)
                                   .textTheme
                                   .labelMedium
@@ -498,40 +797,58 @@ class _StatusCardState extends State<StatusCard> {
                     tooltip: context.tr('Antworten / Thread öffnen', 'Reply / Open thread'),
                     onPressed: widget.onReply ?? widget.onTap,
                   ),
-                  _ActionButton(
+                  ReactionActionButton(
+                    status: s,
+                    kind: StatusReactionKind.reblog,
                     icon: Icons.repeat_rounded,
                     count: s.reblogsCount,
+                    showDislikes: effectiveShowDislike,
                     active: s.reblogged,
                     activeColor: Colors.green,
-                    tooltip: context.tr('Teilen (Reshare)', 'Share (Reshare)'),
-                    onPressed: widget.onToggleReblog,
+                    tooltip: isMastodon
+                        ? context.tr('Boosten (Boost)', 'Boost')
+                        : context.tr('Teilen (Reshare)', 'Share (Reshare)'),
+                    onToggle: widget.onToggleReblog,
+                    onAccountTap: widget.onAccountTap,
                   ),
                   _ActionButton(
                     icon: Icons.format_quote_rounded,
                     tooltip: context.tr('Zitieren (Quote-Post)', 'Quote post'),
                     onPressed: widget.onQuote,
                   ),
-                  _ActionButton(
-                    icon: s.favourited ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
+                  ReactionActionButton(
+                    status: s,
+                    kind: StatusReactionKind.like,
+                    icon: isMastodon
+                        ? (s.favourited ? Icons.star_rounded : Icons.star_outline_rounded)
+                        : (s.favourited ? Icons.thumb_up_rounded : Icons.thumb_up_outlined),
                     count: s.favouritesCount,
+                    showDislikes: effectiveShowDislike,
                     active: s.favourited,
-                    activeColor: cs.primary,
-                    tooltip: context.tr('Gefällt mir', 'Like'),
-                    onPressed: widget.onToggleFavourite,
+                    activeColor: isMastodon ? const Color(0xFFF59E0B) : cs.primary,
+                    tooltip: isMastodon
+                        ? context.tr('Favorit', 'Favourite')
+                        : context.tr('Gefällt mir', 'Like'),
+                    onToggle: widget.onToggleFavourite,
+                    onAccountTap: widget.onAccountTap,
                   ),
-                  if (widget.showDislike)
-                    _ActionButton(
+                  if (effectiveShowDislike)
+                    ReactionActionButton(
+                      status: s,
+                      kind: StatusReactionKind.dislike,
                       icon: (ext?.disliked ?? false)
                           ? Icons.thumb_down_rounded
                           : Icons.thumb_down_outlined,
                       count: ext?.dislikesCount ?? 0,
+                      showDislikes: effectiveShowDislike,
                       active: ext?.disliked ?? false,
                       activeColor: cs.error,
                       tooltip: context.tr(
                         'Gefällt mir nicht (Friendica Dislike)',
                         'Dislike (Friendica Dislike)',
                       ),
-                      onPressed: widget.onToggleDislike,
+                      onToggle: widget.onToggleDislike,
+                      onAccountTap: widget.onAccountTap,
                     ),
                   const Spacer(),
                   IconButton(
@@ -547,61 +864,174 @@ class _StatusCardState extends State<StatusCard> {
                   PopupMenuButton<String>(
                     iconSize: 19,
                     padding: EdgeInsets.zero,
-                    itemBuilder: (context) => [
-                      if (widget.onShowReactions != null)
-                        PopupMenuItem(
-                          value: 'reactions',
-                          child: Text(
-                            context.tr('Wer hat reagiert / geteilt?', 'Who reacted / shared?'),
+                    itemBuilder: (context) {
+                      PopupMenuItem<String> entry({
+                        required String value,
+                        required IconData icon,
+                        required String label,
+                        Color? color,
+                      }) =>
+                          PopupMenuItem<String>(
+                            value: value,
+                            height: 40,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 22,
+                                  child: Center(
+                                    child: Icon(
+                                      icon,
+                                      size: 18,
+                                      color: color ?? cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(fontSize: 13.5, color: color),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+
+                      final isOwnPost = activeAcc != null && s.account.id == activeAcc.accountId;
+                      final remoteDomain = _extractRemoteDomain(s.account, activeAcc?.instanceUrl);
+                      final hasClient = ref.read(apiClientProvider) != null;
+
+                      final postSection = <PopupMenuEntry<String>>[
+                        if (widget.onShowReactions != null || hasClient)
+                          entry(
+                            value: 'reactions',
+                            icon: Icons.people_outline_rounded,
+                            label: isMastodon
+                                ? context.tr(
+                                    'Favoriten & Boosts',
+                                    'Favourites & Boosts',
+                                  )
+                                : context.tr('Reaktionen & Teilen', 'Reactions & Shares'),
                           ),
-                        ),
-                      if (widget.onEdit != null)
-                        PopupMenuItem(
-                          value: 'edit',
-                          child: Text(context.tr('Beitrag bearbeiten', 'Edit post')),
-                        ),
-                      if (widget.onTogglePin != null)
-                        PopupMenuItem(
-                          value: 'pin',
-                          child: Text(
-                            s.pinned
-                                ? context.tr('Nicht mehr anpinnen', 'Unpin from profile')
-                                : context.tr('Am Profil anpinnen', 'Pin to profile'),
-                          ),
-                        ),
-                      if (widget.onToggleMute != null)
-                        PopupMenuItem(
-                          value: 'mute',
-                          child: Text(
-                            s.muted
+                        if (widget.onToggleMute != null)
+                          entry(
+                            value: 'mute',
+                            icon: s.muted
+                                ? Icons.notifications_active_outlined
+                                : Icons.notifications_off_outlined,
+                            label: s.muted
                                 ? context.tr('Thread wieder laut stellen', 'Unmute thread')
                                 : context.tr('Thread stummschalten', 'Mute thread'),
                           ),
-                        ),
-                      if (s.plainText.trim().isNotEmpty)
-                        PopupMenuItem(
-                          value: 'copy_text',
-                          child: Text(context.tr('Text kopieren', 'Copy text')),
-                        ),
-                      if (s.url != null && s.url!.isNotEmpty)
-                        PopupMenuItem(
-                          value: 'copy_link',
-                          child: Text(context.tr('Link kopieren', 'Copy link')),
-                        ),
-                      if (s.url != null && s.url!.isNotEmpty)
-                        PopupMenuItem(
-                          value: 'open',
-                          child: Text(context.tr('Im Browser öffnen', 'Open in browser')),
-                        ),
-                      if (widget.onDelete != null)
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Text(context.tr('Beitrag löschen', 'Delete post')),
-                        ),
-                    ],
+                        if (widget.onEdit != null)
+                          entry(
+                            value: 'edit',
+                            icon: Icons.edit_outlined,
+                            label: context.tr('Beitrag bearbeiten', 'Edit post'),
+                          ),
+                        if (widget.onTogglePin != null)
+                          entry(
+                            value: 'pin',
+                            icon: s.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                            label: s.pinned
+                                ? context.tr('Nicht mehr anpinnen', 'Unpin from profile')
+                                : context.tr('Am Profil anpinnen', 'Pin to profile'),
+                          ),
+                      ];
+
+                      final shareSection = <PopupMenuEntry<String>>[
+                        if (s.plainText.trim().isNotEmpty)
+                          entry(
+                            value: 'copy_text',
+                            icon: Icons.content_copy_rounded,
+                            label: context.tr('Text kopieren', 'Copy text'),
+                          ),
+                        if (s.url != null && s.url!.isNotEmpty)
+                          entry(
+                            value: 'copy_link',
+                            icon: Icons.link_rounded,
+                            label: context.tr('Link kopieren', 'Copy link'),
+                          ),
+                        if (s.url != null && s.url!.isNotEmpty)
+                          entry(
+                            value: 'open',
+                            icon: Icons.open_in_new_rounded,
+                            label: context.tr('Im Browser öffnen', 'Open in browser'),
+                          ),
+                      ];
+
+                      final moderationSection = <PopupMenuEntry<String>>[
+                        if (!isOwnPost && hasClient) ...[
+                          entry(
+                            value: 'mute_account',
+                            icon: Icons.volume_off_outlined,
+                            label: context.tr(
+                              '${s.account.effectiveName} stummschalten',
+                              'Mute ${s.account.effectiveName}',
+                            ),
+                          ),
+                          entry(
+                            value: 'block_account',
+                            icon: Icons.block_rounded,
+                            label: context.tr(
+                              '${s.account.effectiveName} blockieren',
+                              'Block ${s.account.effectiveName}',
+                            ),
+                          ),
+                          if (remoteDomain != null)
+                            entry(
+                              value: 'block_domain',
+                              icon: Icons.dns_outlined,
+                              label: context.tr(
+                                '$remoteDomain blockieren',
+                                'Block $remoteDomain',
+                              ),
+                            ),
+                          entry(
+                            value: 'report',
+                            icon: Icons.flag_outlined,
+                            color: cs.error,
+                            label: context.tr('Beitrag melden', 'Report post'),
+                          ),
+                        ],
+                        if (widget.onDelete != null)
+                          entry(
+                            value: 'delete',
+                            icon: Icons.delete_outline_rounded,
+                            color: cs.error,
+                            label: context.tr('Beitrag löschen', 'Delete post'),
+                          ),
+                      ];
+
+                      return [
+                        ...postSection,
+                        if (postSection.isNotEmpty && shareSection.isNotEmpty)
+                          const PopupMenuDivider(height: 8),
+                        ...shareSection,
+                        if ((postSection.isNotEmpty || shareSection.isNotEmpty) &&
+                            moderationSection.isNotEmpty)
+                          const PopupMenuDivider(height: 8),
+                        ...moderationSection,
+                      ];
+                    },
                     onSelected: (value) {
                       if (value == 'reactions') {
-                        widget.onShowReactions?.call();
+                        if (widget.onShowReactions != null) {
+                          widget.onShowReactions!.call();
+                        } else {
+                          final client = ref.read(apiClientProvider);
+                          if (client != null) {
+                            showStatusReactionsDialog(
+                              context: context,
+                              client: client,
+                              status: s,
+                              showDislikes: effectiveShowDislike,
+                              onAccountTap: widget.onAccountTap,
+                            );
+                          }
+                        }
                       } else if (value == 'edit') {
                         widget.onEdit?.call();
                       } else if (value == 'pin') {
@@ -628,6 +1058,16 @@ class _StatusCardState extends State<StatusCard> {
                         );
                       } else if (value == 'open' && s.url != null) {
                         launchUrl(Uri.parse(s.url!), mode: LaunchMode.externalApplication);
+                      } else if (value == 'mute_account') {
+                        _confirmMuteAccount(s.account);
+                      } else if (value == 'block_account') {
+                        _confirmBlockAccount(s.account);
+                      } else if (value == 'block_domain') {
+                        final dom = _extractRemoteDomain(s.account, activeAcc?.instanceUrl);
+                        if (dom != null) _confirmBlockDomain(dom);
+                      } else if (value == 'report') {
+                        final dom = _extractRemoteDomain(s.account, activeAcc?.instanceUrl);
+                        _showReportDialog(s, remoteDomain: dom);
                       } else if (value == 'delete') {
                         widget.onDelete?.call();
                       }
@@ -966,22 +1406,17 @@ class _ActionButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     this.count = 0,
-    this.active = false,
-    this.activeColor,
     this.onPressed,
   });
 
   final IconData icon;
   final String tooltip;
   final int count;
-  final bool active;
-  final Color? activeColor;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final color = active ? (activeColor ?? cs.primary) : cs.onSurfaceVariant;
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
     return Tooltip(
       message: tooltip,
       child: InkWell(
@@ -1000,7 +1435,6 @@ class _ActionButton extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     color: color,
-                    fontWeight: active ? FontWeight.bold : FontWeight.normal,
                   ),
                 ),
               ],

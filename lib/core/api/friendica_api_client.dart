@@ -281,6 +281,38 @@ class FriendicaApiClient {
     return (await _postJson('/api/v1/accounts/$accountId/unblock')) as Map<String, dynamic>;
   }
 
+  /// Blocks a remote Fediverse server/domain (`POST /api/v1/domain_blocks`).
+  Future<void> blockDomain(String domain) async {
+    final clean = domain.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    await _postJson('/api/v1/domain_blocks', data: {'domain': clean});
+  }
+
+  /// Unblocks a previously blocked domain (`DELETE /api/v1/domain_blocks`).
+  Future<void> unblockDomain(String domain) async {
+    final clean = domain.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    await _deleteJson('/api/v1/domain_blocks', data: {'domain': clean});
+  }
+
+  /// Reports an account/status to instance moderators (`POST /api/v1/reports`).
+  Future<void> reportStatus({
+    required String accountId,
+    required String statusId,
+    String comment = '',
+    bool forward = false,
+  }) async {
+    await _postJson(
+      '/api/v1/reports',
+      data: {
+        'account_id': accountId,
+        'status_ids': [statusId],
+        if (comment.trim().isNotEmpty) 'comment': comment.trim(),
+        'forward': forward,
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> updateAccountNote(String accountId, String comment) async {
     return (await _postJson('/api/v1/accounts/$accountId/note', data: {'comment': comment}))
         as Map<String, dynamic>;

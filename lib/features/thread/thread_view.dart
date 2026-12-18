@@ -310,6 +310,37 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
             );
           });
         }
+      } else if (event.hiddenAccountId != null && _context != null) {
+        final accId = event.hiddenAccountId!;
+        final hadMatch = _context!.ancestors.any((s) => s.account.id == accId) ||
+            _context!.descendants.any((s) => s.account.id == accId);
+        if (hadMatch) {
+          setState(() {
+            _context = ThreadContext(
+              ancestors: _context!.ancestors.where((s) => s.account.id != accId).toList(),
+              descendants: _context!.descendants.where((s) => s.account.id != accId).toList(),
+              nextCursor: _context!.nextCursor,
+            );
+          });
+        }
+      } else if (event.blockedDomain != null && _context != null) {
+        final dom = event.blockedDomain!;
+        bool isDom(FriendicaStatus s) {
+          final acct = s.account.acct.toLowerCase();
+          if (acct.contains('@') && acct.split('@').last == dom) return true;
+          return Uri.tryParse(s.account.url)?.host.toLowerCase() == dom;
+        }
+
+        final hadMatch = _context!.ancestors.any(isDom) || _context!.descendants.any(isDom);
+        if (hadMatch) {
+          setState(() {
+            _context = ThreadContext(
+              ancestors: _context!.ancestors.where((s) => !isDom(s)).toList(),
+              descendants: _context!.descendants.where((s) => !isDom(s)).toList(),
+              nextCursor: _context!.nextCursor,
+            );
+          });
+        }
       }
     });
     final cs = Theme.of(context).colorScheme;

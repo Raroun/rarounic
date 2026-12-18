@@ -1155,6 +1155,8 @@ class StatusSyncEvent {
     required this.seq,
     this.updatedStatus,
     this.deletedStatusId,
+    this.hiddenAccountId,
+    this.blockedDomain,
   });
 
   factory StatusSyncEvent.updated(int seq, FriendicaStatus status) =>
@@ -1163,9 +1165,17 @@ class StatusSyncEvent {
   factory StatusSyncEvent.deleted(int seq, String statusId) =>
       StatusSyncEvent._(seq: seq, deletedStatusId: statusId);
 
+  factory StatusSyncEvent.accountHidden(int seq, String accountId) =>
+      StatusSyncEvent._(seq: seq, hiddenAccountId: accountId);
+
+  factory StatusSyncEvent.domainBlocked(int seq, String domain) =>
+      StatusSyncEvent._(seq: seq, blockedDomain: domain.trim().toLowerCase());
+
   final int seq;
   final FriendicaStatus? updatedStatus;
   final String? deletedStatusId;
+  final String? hiddenAccountId;
+  final String? blockedDomain;
 }
 
 class StatusSyncNotifier extends Notifier<StatusSyncEvent?> {
@@ -1183,6 +1193,18 @@ class StatusSyncNotifier extends Notifier<StatusSyncEvent?> {
   int notifyDeleted(String statusId) {
     final nextSeq = ++_seq;
     state = StatusSyncEvent.deleted(nextSeq, statusId);
+    return nextSeq;
+  }
+
+  int notifyAccountHidden(String accountId) {
+    final nextSeq = ++_seq;
+    state = StatusSyncEvent.accountHidden(nextSeq, accountId);
+    return nextSeq;
+  }
+
+  int notifyDomainBlocked(String domain) {
+    final nextSeq = ++_seq;
+    state = StatusSyncEvent.domainBlocked(nextSeq, domain);
     return nextSeq;
   }
 }
