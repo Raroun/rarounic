@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Datenschutzerklärung / Privacy Policy — Rarounic</title>
+  <meta name="description" content="Datenschutzerklärung und Privacy Policy für Rarounic (space.opensocial.rarounic). Keine Werbung, kein Tracking, keine zentralen Server.">
+  <link rel="icon" type="image/png" href="../assets/icon/rarounic_logo.png">
+  <style>
+    :root {
+      --bg: #15222E;
+      --sidebar: #111C26;
+      --card: #1E2F3D;
+      --card-elevated: #1A2936;
+      --border: #2B4154;
+      --text: #F1F5F9;
+      --muted: #8FA6BA;
+      --accent: #38BDF8;
+      --accent-2: #0284C7;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --radius: 16px;
+    }
+
+    [data-theme="light"] {
+      --bg: #EEF3F7;
+      --sidebar: #F8FAFC;
+      --card: #FFFFFF;
+      --card-elevated: #F8FAFC;
+      --border: #DCE5EE;
+      --text: #0F172A;
+      --muted: #5A6E82;
+      --accent: #0284C7;
+      --accent-2: #0EA5E9;
+      --accent-soft: rgba(2, 132, 199, 0.10);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 56px;
+      background: color-mix(in srgb, var(--sidebar) 90%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 880px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      display: block;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .pill-btn:hover {
+      border-color: var(--accent);
+      text-decoration: none;
+    }
+
+    main {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 36px 20px 72px;
+    }
+
+    .hero-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 30px;
+      margin-bottom: 24px;
+    }
+    .hero-card h1 {
+      margin: 0 0 8px;
+      font-size: clamp(24px, 3.6vw, 32px);
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 12px;
+    }
+    .meta-row code {
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .summary-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-top: 18px;
+      font-size: 14px;
+    }
+    .summary-banner svg {
+      flex-shrink: 0;
+      margin-top: 2px;
+      color: var(--accent);
+    }
+
+    .policy-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 26px 30px;
+    }
+    .policy-card h2 {
+      margin: 26px 0 10px;
+      font-size: 17px;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+    .policy-card h2:first-child { margin-top: 0; }
+    .policy-card p {
+      margin: 0 0 12px;
+      color: color-mix(in srgb, var(--text) 90%, var(--muted));
+      font-size: 14.5px;
+    }
+    .policy-card ul {
+      margin: 0 0 14px;
+      padding-left: 20px;
+    }
+    .policy-card li {
+      margin-bottom: 8px;
+      font-size: 14.5px;
+      color: color-mix(in srgb, var(--text) 90%, var(--muted));
+    }
+    .policy-card strong { color: var(--text); }
+
+    [data-lang-block] { display: none; }
+    html[data-lang="de"] [data-lang-block="de"],
+    html[data-lang="en"] [data-lang-block="en"] { display: block; }
+
+    footer {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 0 20px 44px;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    @media (max-width: 600px) {
+      .hero-card, .policy-card { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="../">
+        <img src="../assets/icon/rarounic_logo.png" alt="Rarounic Logo">
+        <span>Rarounic</span>
+      </a>
+      <div class="controls">
+        <a class="pill-btn" href="../" id="back-link">← Startseite</a>
+        <button class="pill-btn" id="lang-toggle" type="button" aria-label="Sprache wechseln">EN</button>
+        <button class="pill-btn" id="theme-toggle" type="button" aria-label="Design wechseln">
+          <svg id="theme-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div data-lang-block="de">
+      <section class="hero-card">
+        <h1>Datenschutzerklärung — Rarounic</h1>
+        <div class="meta-row">
+          <span>Stand: <strong>18.12.2026</strong></span>
+          <span>App-ID: <code>space.opensocial.rarounic</code></span>
+          <span>Lizenz: <strong>AGPL-3.0-or-later</strong></span>
+          <span>Quellcode: <a href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener">github.com/Raroun/rarounic</a></span>
+        </div>
+        <div class="summary-banner">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <div><strong>Kurzfassung:</strong> Rarounic betreibt keine zentralen Server, erhebt keine personenbezogenen Daten und enthält weder Werbung noch Tracking oder Telemetrie. Die App spricht ausschließlich direkt mit den von dir selbst gewählten Servern.</div>
+        </div>
+      </section>
+
+      <article class="policy-card">
+        <h2>1. Grundsatz: Keine Datenerhebung durch den Entwickler</h2>
+        <p><strong>Rarounic</strong> ist eine freie Open-Source-Client-App (Lizenz: AGPL-3.0-or-later) für das dezentrale Fediverse (insbesondere <strong>Friendica</strong> sowie optional <strong>Mastodon</strong> und <strong>XMPP</strong>).</p>
+        <p>Der Entwickler von Rarounic betreibt <strong>keine zentralen Server</strong>, erhebt <strong>keine personenbezogenen Daten</strong> und integriert <strong>keine Werbung, keine Analyse-/Tracking-SDKs, keine Telemetrie und keine Crash-Reporting-Dienste von Drittanbietern</strong>.</p>
+
+        <h2>2. Verbindung zu von dir gewählten Servern</h2>
+        <p>Rarounic stellt ausschließlich direkte Verbindungen zu den Servern her, die du selbst in der App konfigurierst:</p>
+        <ul>
+          <li><strong>Deine Friendica- (oder Mastodon-)Instanz:</strong> Beim Anmelden (z. B. über OAuth2) und bei der Nutzung werden deine erstellten Inhalte und Abfragen (Beiträge, Kommentare, Direktnachrichten, Fotos/Alben, Kalender-Events, Kontakte/Kreise, Einstellungen) direkt zwischen deinem Gerät und deiner gewählten Instanz übertragen.</li>
+          <li><strong>Dein XMPP-Server (optional):</strong> Wenn du den integrierten XMPP-Chat aktivierst, verbindet sich die App direkt mit dem von dir angegebenen XMPP-Server (inkl. optionaler OMEMO-Ende-zu-Ende-Verschlüsselung, Server-Verlauf via MAM und Datei-Upload via XEP-0363).</li>
+        </ul>
+        <p>Für die Verarbeitung deiner Daten auf diesen Servern gilt ausschließlich die Datenschutzerklärung des jeweiligen Instanz- bzw. Server-Betreibers.</p>
+
+        <h2>3. Lokale Speicherung &amp; Sicherheit auf deinem Gerät</h2>
+        <p>Um Offline-Nutzung, Suche und schnellen Start zu ermöglichen, speichert Rarounic bestimmte Daten ausschließlich <strong>lokal auf deinem Gerät</strong>:</p>
+        <ul>
+          <li><strong>Lokale SQLite-Datenbank:</strong> Zwischengespeicherte Timelines, Beitrags- und Konversations-Entwürfe, lokale Filterregeln, App-Einstellungen sowie (bei aktiviertem XMPP) Chat-Verläufe.</li>
+          <li><strong>Geschützte Zugangsdaten &amp; Schlüssel:</strong> Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden im sicheren System-Tresor deines Betriebssystems gespeichert (Android KeyStore, iOS/macOS Keychain, Windows DPAPI, Linux Secret Service) bzw. im Windows-Portable-Modus auf Wunsch mit deinem Master-Kennwort (AES-256-GCM) verschlüsselt.</li>
+        </ul>
+
+        <h2>4. Fotos &amp; EXIF-/GPS-Schutz</h2>
+        <p>Wenn du Fotos zum Hochladen auswählst, entfernt Rarounic standardmäßig verlustfrei alle <strong>GPS-Standortdaten</strong> (oder auf Wunsch sämtliche EXIF-Metadaten) bereits lokal auf deinem Gerät, bevor das Bild an deinen Server übertragen wird. Die App greift nur dann auf Dateien oder Fotos zu, wenn du diese aktiv über den System-Auswahldialog auswählst.</p>
+
+        <h2>5. Berechtigungen</h2>
+        <ul>
+          <li><strong>Internet / Netzwerkzugriff:</strong> Ausschließlich für die direkte Kommunikation mit deiner gewählten Friendica-/Mastodon-Instanz sowie optional deinem XMPP-Server.</li>
+          <li><strong>Dateien / Medien:</strong> Zugriff erfolgt bedarfsbezogen über den System-Dateiwähler, wenn du Bilder/Dateien hochlädst oder exportierst (z. B. <code>.ics</code>-Kalenderdateien oder Fotos).</li>
+        </ul>
+
+        <h2>6. Datenlöschung</h2>
+        <ul>
+          <li><strong>Lokale Daten:</strong> Du kannst ein Konto jederzeit in Rarounic abmelden/entfernen (wodurch zugehörige lokale Tokens und zwischengespeicherte Daten gelöscht werden) oder die App deinstallieren, um sämtliche lokal gespeicherten Daten vollständig von deinem Gerät zu entfernen.</li>
+          <li><strong>Serverseitige Daten:</strong> Da der Entwickler keinen Zugriff auf deine Server hat, erfolgt die Löschung deines Kontos oder deiner Beiträge direkt über deine Friendica-, Mastodon- bzw. XMPP-Instanz.</li>
+        </ul>
+
+        <h2>7. Jugendschutz / Kinder</h2>
+        <p>Rarounic richtet sich nicht an Kinder unter 13 Jahren (bzw. unter dem jeweils geltenden gesetzlichen Mindestalter für digitale Dienste).</p>
+
+        <h2>8. Kontakt</h2>
+        <p>Bei Fragen zum Datenschutz oder zur App erreichst du das Projekt über den öffentlichen Issue-Tracker auf GitHub:<br>
+        <a href="https://github.com/Raroun/rarounic/issues" target="_blank" rel="noopener">https://github.com/Raroun/rarounic/issues</a></p>
+      </article>
+    </div>
+
+    <div data-lang-block="en">
+      <section class="hero-card">
+        <h1>Privacy Policy — Rarounic</h1>
+        <div class="meta-row">
+          <span>Last updated: <strong>2026-12-18</strong></span>
+          <span>Package Name: <code>space.opensocial.rarounic</code></span>
+          <span>License: <strong>AGPL-3.0-or-later</strong></span>
+          <span>Source Code: <a href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener">github.com/Raroun/rarounic</a></span>
+        </div>
+        <div class="summary-banner">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <div><strong>In short:</strong> Rarounic operates no central backend servers, collects no personal data, and includes no ads, analytics, tracking, or telemetry. The app communicates directly and exclusively with the servers you choose.</div>
+        </div>
+      </section>
+
+      <article class="policy-card">
+        <h2>1. Core Principle: No Data Collection by the Developer</h2>
+        <p><strong>Rarounic</strong> is a free, open-source client application (licensed under AGPL-3.0-or-later) for the decentralized Fediverse (primarily <strong>Friendica</strong>, with optional support for <strong>Mastodon</strong> and <strong>XMPP</strong>).</p>
+        <p>The developer of Rarounic operates <strong>no central backend servers</strong>, collects <strong>no personal data</strong>, and includes <strong>no advertising, no analytics or tracking SDKs, no telemetry, and no third-party crash reporting services</strong>.</p>
+
+        <h2>2. Connections to User-Chosen Servers</h2>
+        <p>Rarounic communicates exclusively and directly with the servers that you explicitly configure in the app:</p>
+        <ul>
+          <li><strong>Your Friendica (or Mastodon) instance:</strong> When signing in (e.g., via OAuth2) and using the app, your requests and user-generated content (posts, replies, direct messages, photos/albums, calendar events, contacts/circles, settings) are transmitted directly between your device and the instance you chose.</li>
+          <li><strong>Your XMPP server (optional):</strong> If you enable the built-in XMPP chat, the app connects directly to the XMPP server you specify (including optional OMEMO end-to-end encryption, MAM message history, and XEP-0363 file uploads).</li>
+        </ul>
+        <p>Data processed by those servers is governed solely by the privacy policy of the respective server operator.</p>
+
+        <h2>3. Local On-Device Storage &amp; Security</h2>
+        <p>To provide offline caching, fast startup, and drafts, Rarounic stores certain data strictly <strong>locally on your device</strong>:</p>
+        <ul>
+          <li><strong>Local SQLite database:</strong> Cached timelines, post and per-conversation drafts, local filter rules, app preferences, and (when XMPP is enabled) local chat history.</li>
+          <li><strong>Protected credentials &amp; keys:</strong> Login tokens, XMPP credentials, and OMEMO encryption keys are protected using your operating system's secure credential store (Android KeyStore, iOS/macOS Keychain, Windows DPAPI, Linux Secret Service), or encrypted with AES-256-GCM using your optional master password in Windows Portable mode.</li>
+        </ul>
+
+        <h2>4. Photos &amp; EXIF/GPS Stripping</h2>
+        <p>By default, Rarounic losslessly strips <strong>GPS location coordinates</strong> (or optionally all EXIF metadata) locally on your device before uploading any photo to your server. The app only accesses files or images that you explicitly select via the operating system's file/photo picker.</p>
+
+        <h2>5. Permissions</h2>
+        <ul>
+          <li><strong>Internet / Network access:</strong> Used solely to communicate directly with your chosen Friendica/Mastodon instance and optional XMPP server.</li>
+          <li><strong>Files / Media:</strong> Accessed on demand via the system picker only when you explicitly choose to upload images/files or save exported files (such as <code>.ics</code> calendar exports or downloaded photos).</li>
+        </ul>
+
+        <h2>6. Data Deletion</h2>
+        <ul>
+          <li><strong>Local data:</strong> You can sign out / remove an account inside Rarounic at any time (deleting locally stored tokens and cached data for that account) or uninstall the app to permanently remove all local app data from your device.</li>
+          <li><strong>Server-side data:</strong> Because the developer does not operate or have access to your servers, deleting your account or server-side content is handled directly through your Friendica, Mastodon, or XMPP server.</li>
+        </ul>
+
+        <h2>7. Children's Privacy</h2>
+        <p>Rarounic is not directed at children under the age of 13 (or the applicable age of digital consent in your jurisdiction).</p>
+
+        <h2>8. Contact</h2>
+        <p>If you have questions about privacy or the app, please reach out via the project's public issue tracker on GitHub:<br>
+        <a href="https://github.com/Raroun/rarounic/issues" target="_blank" rel="noopener">https://github.com/Raroun/rarounic/issues</a></p>
+      </article>
+    </div>
+  </main>
+
+  <footer>
+    <span>Rarounic · AGPL-3.0-or-later</span>
+    <span><a href="../">rarounic.app</a> · <a href="https://github.com/Raroun/rarounic" target="_blank" rel="noopener">GitHub</a></span>
+  </footer>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const savedTheme = localStorage.getItem('rarounic_web_theme') || 'dark';
+      const savedLang = localStorage.getItem('rarounic_web_lang') || ((navigator.language || 'de').toLowerCase().startsWith('de') ? 'de' : 'en');
+      const savedAccent = localStorage.getItem('rarounic_web_accent');
+      if (savedAccent) {
+        try {
+          const parsed = JSON.parse(savedAccent);
+          if (parsed.accent) root.style.setProperty('--accent', parsed.accent);
+          if (parsed.accent2) root.style.setProperty('--accent-2', parsed.accent2);
+          if (parsed.soft) root.style.setProperty('--accent-soft', parsed.soft);
+        } catch (_) {}
+      }
+
+      function applyTheme(theme) {
+        root.setAttribute('data-theme', theme);
+        localStorage.setItem('rarounic_web_theme', theme);
+      }
+      function applyLang(lang) {
+        root.setAttribute('data-lang', lang);
+        root.setAttribute('lang', lang);
+        localStorage.setItem('rarounic_web_lang', lang);
+        document.getElementById('lang-toggle').textContent = lang === 'de' ? 'EN' : 'DE';
+        document.getElementById('back-link').textContent = lang === 'de' ? '← Startseite' : '← Home';
+      }
+
+      applyTheme(savedTheme);
+      applyLang(savedLang);
+
+      document.getElementById('theme-toggle').addEventListener('click', function () {
+        applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      });
+      document.getElementById('lang-toggle').addEventListener('click', function () {
+        applyLang(root.getAttribute('data-lang') === 'de' ? 'en' : 'de');
+      });
+    })();
+  </script>
+</body>
+</html>
