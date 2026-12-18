@@ -711,7 +711,6 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final xmpp = ref.watch(xmppProvider);
-    final drafts = ref.watch(conversationDraftsProvider);
     final connected = xmpp.status == XmppConnectionStatus.connected;
 
     // Auto-scroll when messages arrive & swap persisted drafts when active chat changes
@@ -1004,7 +1003,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             child: !connected
                 ? _buildLoginForm(context, xmpp)
                 : xmpp.activeChatJid == null
-                    ? _buildRosterView(context, xmpp, drafts)
+                    ? _buildRosterView(context, xmpp)
                     : _buildChatView(context, xmpp, xmpp.activeChatJid!),
           ),
         ],
@@ -1177,7 +1176,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
     );
   }
 
-  Widget _buildRosterView(BuildContext context, XmppState xmpp, Map<String, String> drafts) {
+  Widget _buildRosterView(BuildContext context, XmppState xmpp) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final draftAccent = isDark ? const Color(0xFFF59E0B) : const Color(0xFFB45309);
@@ -1315,14 +1314,20 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    Builder(
-                                      builder: (context) {
-                                        final rawDraft = ownBareJid.isNotEmpty
-                                            ? (drafts[ConversationDraftsNotifier.xmppKey(
-                                                  ownBareJid,
-                                                  c.bareJid,
-                                                )] ??
-                                                '')
+                                    Consumer(
+                                      builder: (context, itemRef, _) {
+                                        final draftKey = ownBareJid.isNotEmpty
+                                            ? ConversationDraftsNotifier.xmppKey(
+                                                ownBareJid,
+                                                c.bareJid,
+                                              )
+                                            : '';
+                                        final rawDraft = draftKey.isNotEmpty
+                                            ? itemRef.watch(
+                                                conversationDraftsProvider.select(
+                                                  (map) => map[draftKey] ?? '',
+                                                ),
+                                              )
                                             : '';
                                         if (!c.isTyping && rawDraft.trim().isNotEmpty) {
                                           final preview = ConversationDraftsNotifier.previewText(

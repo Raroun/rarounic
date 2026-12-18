@@ -1110,6 +1110,72 @@ void main() {
       expect(icsEvent, contains('LOCATION:Castrop-Rauxel'));
       expect(icsEvent, contains('DESCRIPTION:Gemütlicher Austausch!'));
       expect(icsEvent, contains('DTSTART:20261220T180000Z'));
+
+      // Ownership check: only own non-birthday events may be deleted
+      final ownLocal = FriendicaEvent.fromJson({
+        'id': 10,
+        'uid': 1,
+        'cid': 0,
+        'name': 'Mein Event',
+        'type': 'event',
+        'uri': 'https://friendica.opensocial.space/event/10',
+        'start_time': '2026-12-20 18:00:00',
+      });
+      final ownSelfCid = FriendicaEvent.fromJson({
+        'id': 11,
+        'uid': 1,
+        'cid': 7,
+        'name': 'Eigenes Event mit Self-CID',
+        'type': 'event',
+        'uri': 'https://friendica.opensocial.space/event/11',
+        'start_time': '2026-12-20 18:00:00',
+      });
+      final foreignSameServer = FriendicaEvent.fromJson({
+        'id': 12,
+        'uid': 1,
+        'cid': 42,
+        'name': 'Fremdes Event gleicher Server',
+        'type': 'event',
+        'uri': 'https://friendica.opensocial.space/event/12',
+        'start_time': '2026-12-20 18:00:00',
+      });
+      final foreignRemoteServer = FriendicaEvent.fromJson({
+        'id': 13,
+        'uid': 1,
+        'cid': 0,
+        'name': 'Fremdes Event anderer Server',
+        'type': 'event',
+        'uri': 'https://other.friendica.example/event/13',
+        'start_time': '2026-12-20 18:00:00',
+      });
+      final birthdayEv = deduped.first;
+
+      expect(
+        ownLocal.isOwnedBy(myAccountId: '7', myInstanceUrl: 'https://friendica.opensocial.space'),
+        isTrue,
+      );
+      expect(
+        ownSelfCid.isOwnedBy(myAccountId: '7', myInstanceUrl: 'https://friendica.opensocial.space'),
+        isTrue,
+      );
+      expect(
+        foreignSameServer.isOwnedBy(
+          myAccountId: '7',
+          myInstanceUrl: 'https://friendica.opensocial.space',
+        ),
+        isFalse,
+      );
+      expect(
+        foreignRemoteServer.isOwnedBy(
+          myAccountId: '7',
+          myInstanceUrl: 'https://friendica.opensocial.space',
+        ),
+        isFalse,
+      );
+      expect(
+        birthdayEv.isOwnedBy(myAccountId: '7', myInstanceUrl: 'https://friendica.opensocial.space'),
+        isFalse,
+      );
     });
   });
 

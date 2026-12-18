@@ -1074,6 +1074,8 @@ class FriendicaEvent {
     this.uri = '',
     this.noFinish = false,
     this.ignored = false,
+    this.uid,
+    this.cid,
   });
 
   final int id;
@@ -1086,8 +1088,39 @@ class FriendicaEvent {
   final String uri;
   final bool noFinish;
   final bool ignored;
+  final int? uid;
+  final int? cid;
 
   bool get isBirthday => type == 'birthday';
+
+  /// Returns `true` only when this event belongs to the currently logged-in
+  /// user (and can therefore be deleted by them).
+  ///
+  /// In Friendica's `/api/friendica/events` response:
+  /// - Contact birthdays have `type == 'birthday'` and a contact `cid > 0`.
+  /// - Own events have `cid == 0` (or the user's own self-contact `cid`).
+  /// - Shared events from other contacts/servers carry that contact's `cid > 0`
+  ///   and/or an external `uri` pointing to another host.
+  bool isOwnedBy({
+    String? myAccountId,
+    String? myInstanceUrl,
+  }) {
+    if (isBirthday) return false;
+    if (uri.isNotEmpty && myInstanceUrl != null && myInstanceUrl.isNotEmpty) {
+      final evHost = Uri.tryParse(uri)?.host.toLowerCase() ?? '';
+      final myHost = Uri.tryParse(myInstanceUrl)?.host.toLowerCase() ?? '';
+      if (evHost.isNotEmpty && myHost.isNotEmpty && evHost != myHost) {
+        return false;
+      }
+    }
+    if (cid != null) {
+      if (cid == 0) return true;
+      final myCid = int.tryParse(myAccountId ?? '');
+      if (myCid != null && myCid > 0 && cid == myCid) return true;
+      return false;
+    }
+    return true;
+  }
 
   factory FriendicaEvent.fromJson(Map<String, dynamic> json) {
     final endStr = json['end_time']?.toString() ?? '';
@@ -1103,6 +1136,8 @@ class FriendicaEvent {
       uri: json['uri']?.toString() ?? '',
       noFinish: _asBool(json['nofinish']),
       ignored: _asBool(json['ignore']),
+      uid: json['uid'] != null ? _asInt(json['uid']) : null,
+      cid: json['cid'] != null ? _asInt(json['cid']) : null,
     );
   }
 }
