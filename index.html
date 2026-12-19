@@ -2919,14 +2919,41 @@
         });
       });
 
-      // Highlight visitor's OS in Download Grid (pure local UA check, no tracking)
+      // Highlight visitor's OS in Download Grid (pure local check, no tracking)
+      // Handles Android tablets (e.g. Honor MagicPad / MagicOS, Galaxy Tab) & iPadOS
+      // that default to "Desktop site" mode (spoofing Linux x86_64 or Macintosh).
       const ua = (navigator.userAgent || '').toLowerCase();
+      const plat = (navigator.platform || '').toLowerCase();
+      const uaDataPlat = (navigator.userAgentData && navigator.userAgentData.platform
+        ? navigator.userAgentData.platform
+        : '').toLowerCase();
+      const touchPoints = navigator.maxTouchPoints || 0;
+      const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      const isArmLinux = plat.includes('arm') || plat.includes('aarch64');
+
       let detectedOs = null;
-      if (ua.includes('android')) detectedOs = 'android';
-      else if (ua.includes('iphone') || ua.includes('ipad')) detectedOs = 'ios';
-      else if (ua.includes('windows')) detectedOs = 'windows';
-      else if (ua.includes('mac os') || ua.includes('macintosh')) detectedOs = 'macos';
-      else if (ua.includes('linux')) detectedOs = 'linux';
+      if (
+        uaDataPlat === 'android' ||
+        ua.includes('android') ||
+        ua.includes('magicos') ||
+        ua.includes('harmonyos') ||
+        ua.includes('openharmony')
+      ) {
+        detectedOs = 'android';
+      } else if (
+        ua.includes('iphone') ||
+        ua.includes('ipad') ||
+        ((ua.includes('mac os') || ua.includes('macintosh')) && touchPoints > 1)
+      ) {
+        detectedOs = 'ios';
+      } else if (uaDataPlat === 'windows' || ua.includes('windows')) {
+        detectedOs = 'windows';
+      } else if (uaDataPlat === 'macos' || ua.includes('mac os') || ua.includes('macintosh')) {
+        detectedOs = 'macos';
+      } else if (ua.includes('linux')) {
+        // Android tablets in desktop mode spoof "X11; Linux x86_64" but expose coarse touch or ARM platform
+        detectedOs = (touchPoints > 1 && (isCoarsePointer || isArmLinux)) ? 'android' : 'linux';
+      }
 
       if (detectedOs) {
         const card = document.querySelector('.dl-card[data-os="' + detectedOs + '"]');
