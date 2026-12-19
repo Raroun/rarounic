@@ -239,6 +239,10 @@ jobs:
           (cd artifacts/rarounic-windows-x64 && zip -r -9 "${{ github.workspace }}/release-assets/Rarounic-Windows-x64.zip" .)
           cp artifacts/rarounic-macos/Rarounic-macOS.zip release-assets/Rarounic-macOS.zip
           (cd artifacts/rarounic-linux-x64 && tar -czf "${{ github.workspace }}/release-assets/Rarounic-Linux-x64.tar.gz" .)
+          mkdir -p linux-portable-stage
+          cp -a artifacts/rarounic-linux-x64/. linux-portable-stage/
+          printf 'Rarounic Portable Mode - all data stays in RarounicData next to the binary.\n' > linux-portable-stage/portable.txt
+          (cd linux-portable-stage && tar -czf "${{ github.workspace }}/release-assets/Rarounic-Linux-Portable.tar.gz" .)
           cp artifacts/rarounic-android-apk/app-release.apk release-assets/Rarounic-Android.apk
           cp artifacts/rarounic-android-playstore-aab/app-release.aab release-assets/Rarounic-Android-PlayStore.aab
           cp artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip release-assets/Rarounic-iOS-unsigned.zip

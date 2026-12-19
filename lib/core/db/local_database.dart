@@ -50,7 +50,7 @@ class LocalDatabase {
 
     return openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createXmppTable(db);
@@ -60,6 +60,9 @@ class LocalDatabase {
         }
         if (oldVersion < 4) {
           await _upgradeToV4XmppExtensions(db);
+        }
+        if (oldVersion < 5) {
+          await _createDirectMessagesTable(db);
         }
       },
       onCreate: (db, version) async {
@@ -163,8 +166,31 @@ class LocalDatabase {
         await _createXmppTable(db);
         await _createOmemoTable(db);
         await _createXmppV4Tables(db);
+        await _createDirectMessagesTable(db);
       },
     );
+  }
+
+  Future<void> _createDirectMessagesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cached_direct_messages (
+        account_id TEXT NOT NULL,
+        msg_id INTEGER NOT NULL,
+        thread_uri TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL,
+        seen INTEGER NOT NULL DEFAULT 1,
+        json_payload TEXT NOT NULL,
+        PRIMARY KEY (account_id, msg_id)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_cached_dm_account_id
+      ON cached_direct_messages (account_id, msg_id DESC)
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_cached_dm_thread
+      ON cached_direct_messages (account_id, thread_uri, msg_id DESC)
+    ''');
   }
 
   Future<void> _createXmppTable(Database db) async {
@@ -299,6 +325,7 @@ class LocalDatabase {
     final database = await db;
     await database.delete('accounts', where: 'id = ?', whereArgs: [accountId]);
     await database.delete('cached_statuses', where: 'account_id = ?', whereArgs: [accountId]);
+    await database.delete('cached_direct_messages', where: 'account_id = ?', whereArgs: [accountId]);
     await database.delete('drafts', where: 'account_id = ?', whereArgs: [accountId]);
   }
 
@@ -818,15 +845,15 @@ class LocalDatabase {
       for (final r in rows) {
         final raw = r['v'] as String;
         String? plain = raw;
-        if (raw.startsWith('aes256gcm:')) {
+        if (SecureTokenStore.isEncryptedPayload(raw)) {
           if (oldKey == null) continue;
           try {
-            plain = await SecureTokenStore.decryptAes256Gcm(raw, oldKey);
+            plain = await SecureTokenStore.decryptVaultValue(raw, oldKey);
           } catch (_) {
             continue;
           }
         }
-        final encrypted = await SecureTokenStore.encryptAes256Gcm(plain, newKey);
+        final encrypted = await SecureTokenStore.encryptVaultValue(plain, newKey);
         await txn.update(
           'xmpp_omemo_kv',
           {'v': encrypted},
@@ -840,15 +867,15 @@ class LocalDatabase {
   Future<String> _encodeOmemoValue(String plain) async {
     final mk = MasterPasswordService.activeKey;
     if (mk == null) return plain;
-    return SecureTokenStore.encryptAes256Gcm(plain, mk);
+    return SecureTokenStore.encryptVaultValue(plain, mk);
   }
 
   Future<String?> _decodeOmemoValue(String stored) async {
-    if (!stored.startsWith('aes256gcm:')) return stored;
+    if (!SecureTokenStore.isEncryptedPayload(stored)) return stored;
     final mk = MasterPasswordService.activeKey;
     if (mk == null) return null;
     try {
-      return await SecureTokenStore.decryptAes256Gcm(stored, mk);
+      return await SecureTokenStore.decryptVaultValue(stored, mk);
     } catch (_) {
       return null;
     }
@@ -940,6 +967,114 @@ class LocalDatabase {
   Future<void> saveLocalEmptyAlbums(String accountId, List<String> names) async {
     final unique = <String>{...names.map((e) => e.trim()).where((e) => e.isNotEmpty)}.toList();
     await setPref('local_empty_albums_$accountId', jsonEncode(unique));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Offline Direct Messages Cache
+  // ---------------------------------------------------------------------------
+
+  Future<List<FriendicaDirectMessage>> loadCachedDirectMessages(
+    String accountId, {
+    int limit = 500,
+  }) async {
+    if (accountId.isEmpty) return const [];
+    final database = await db;
+    final rows = await database.query(
+      'cached_direct_messages',
+      columns: ['json_payload'],
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+      orderBy: 'msg_id DESC',
+      limit: limit,
+    );
+    final out = <FriendicaDirectMessage>[];
+    for (final r in rows) {
+      try {
+        final map = jsonDecode(r['json_payload'] as String);
+        if (map is Map<String, dynamic>) {
+          out.add(FriendicaDirectMessage.fromJson(map));
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  Future<void> upsertDirectMessages(
+    String accountId,
+    Iterable<FriendicaDirectMessage> messages,
+  ) async {
+    if (accountId.isEmpty) return;
+    final list = messages.toList();
+    if (list.isEmpty) return;
+    final database = await db;
+    await database.transaction((txn) async {
+      final batch = txn.batch();
+      for (final m in list) {
+        if (m.id <= 0) continue;
+        batch.insert(
+          'cached_direct_messages',
+          {
+            'account_id': accountId,
+            'msg_id': m.id,
+            'thread_uri': m.threadUri,
+            'created_at_ms': m.createdAt.millisecondsSinceEpoch,
+            'seen': m.seen ? 1 : 0,
+            'json_payload': jsonEncode(m.toJson()),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> deleteCachedDirectMessages(
+    String accountId,
+    Iterable<int> msgIds,
+  ) async {
+    if (accountId.isEmpty) return;
+    final ids = msgIds.where((id) => id > 0).toList();
+    if (ids.isEmpty) return;
+    final database = await db;
+    await database.transaction((txn) async {
+      final batch = txn.batch();
+      for (final id in ids) {
+        batch.delete(
+          'cached_direct_messages',
+          where: 'account_id = ? AND msg_id = ?',
+          whereArgs: [accountId, id],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// Reconciles the latest ID window on manual refresh so messages deleted on
+  /// another device inside `[minId..maxId]` are pruned cleanly from SQLite.
+  Future<void> pruneMissingDirectMessagesInRange(
+    String accountId, {
+    required int minId,
+    required int maxId,
+    required Set<int> keepIds,
+  }) async {
+    if (accountId.isEmpty || minId <= 0 || maxId < minId) return;
+    final database = await db;
+    final rows = await database.query(
+      'cached_direct_messages',
+      columns: ['msg_id'],
+      where: 'account_id = ? AND msg_id >= ? AND msg_id <= ?',
+      whereArgs: [accountId, minId, maxId],
+    );
+    final stale = <int>[];
+    for (final r in rows) {
+      final id = (r['msg_id'] as num?)?.toInt() ?? 0;
+      if (id > 0 && !keepIds.contains(id)) {
+        stale.add(id);
+      }
+    }
+    if (stale.isNotEmpty) {
+      await deleteCachedDirectMessages(accountId, stale);
+    }
   }
 
   List<int> _decodeIntList(String raw) {

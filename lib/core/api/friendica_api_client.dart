@@ -859,11 +859,24 @@ class FriendicaApiClient {
   // Direct Messages (Native Friendica Private Messages)
   // ---------------------------------------------------------------------------
 
-  Future<List<FriendicaDirectMessage>> getDirectMessages({int count = 100, int page = 1}) async {
-    final data = await _getJson(
-      '/api/direct_messages/all',
-      query: {'count': count, 'page': page, 'getText': 'html'},
-    );
+  Future<List<FriendicaDirectMessage>> getDirectMessages({
+    int count = 35,
+    int page = 1,
+    int? sinceId,
+    int? maxId,
+  }) async {
+    final query = <String, dynamic>{
+      'count': count,
+      'getText': 'html',
+    };
+    if (sinceId != null && sinceId > 0) {
+      query['since_id'] = sinceId;
+    } else if (maxId != null && maxId > 0) {
+      query['max_id'] = maxId;
+    } else {
+      query['page'] = page;
+    }
+    final data = await _getJson('/api/direct_messages/all', query: query);
     if (data is! List) return const [];
     return data
         .whereType<Map<String, dynamic>>()
@@ -871,11 +884,24 @@ class FriendicaApiClient {
         .toList();
   }
 
-  Future<List<FriendicaDirectMessage>> getDirectMessageConversation(String parentUri) async {
-    final data = await _getJson(
-      '/api/direct_messages/conversation',
-      query: {'uri': parentUri, 'count': 100, 'getText': 'html'},
-    );
+  Future<List<FriendicaDirectMessage>> getDirectMessageConversation(
+    String parentUri, {
+    int count = 30,
+    int? maxId,
+    int? sinceId,
+  }) async {
+    final query = <String, dynamic>{
+      'uri': parentUri,
+      'count': count,
+      'getText': 'html',
+    };
+    if (sinceId != null && sinceId > 0) {
+      query['since_id'] = sinceId;
+    }
+    if (maxId != null && maxId > 0) {
+      query['max_id'] = maxId;
+    }
+    final data = await _getJson('/api/direct_messages/conversation', query: query);
     if (data is! List) return const [];
     return data
         .whereType<Map<String, dynamic>>()
@@ -897,29 +923,47 @@ class FriendicaApiClient {
     return const [];
   }
 
-  Future<void> sendDirectMessage({
+  /// Sends a Direct Message and returns the created message returned by
+  /// Friendica's `/api/direct_messages/new` endpoint (so callers can insert it
+  /// directly into cache without re-fetching the entire inbox/thread).
+  Future<FriendicaDirectMessage?> sendDirectMessage({
     required int recipientUserId,
     required String text,
     String title = '',
     int? replyToId,
   }) async {
-    await _postJson(
+    final data = await _postJson(
       '/api/direct_messages/new',
       data: {
         'user_id': recipientUserId,
         'text': text,
+        'getText': 'html',
         if (title.isNotEmpty) 'title': title,
         'replyto': ?replyToId,
       },
     );
+    return parseSingleDirectMessage(data);
   }
 
-  /// Counts unread incoming Direct Messages using the lightweight received-only
-  /// `/api/direct_messages` endpoint (without HTML rendering).
+  /// Parses a single `FriendicaDirectMessage` JSON payload returned by
+  /// `/api/direct_messages/new` (either top-level map or wrapped under `direct_message`).
+  static FriendicaDirectMessage? parseSingleDirectMessage(dynamic data) {
+    if (data is! Map) return null;
+    final map = Map<String, dynamic>.from(data);
+    final inner = map['direct_message'] is Map
+        ? Map<String, dynamic>.from(map['direct_message'] as Map)
+        : map;
+    if (inner['error'] != null) return null;
+    final parsed = FriendicaDirectMessage.fromJson(inner);
+    return parsed.id > 0 ? parsed : null;
+  }
+
+  /// Counts unread incoming Direct Messages using the received-only
+  /// `/api/direct_messages` endpoint with a small page size (`count: 20`).
   Future<int> getUnreadDirectMessageCount() async {
     final data = await _getJson(
       '/api/direct_messages',
-      query: {'count': 30, 'page': 1},
+      query: {'count': 20, 'page': 1},
     );
     return countUnseenDirectMessages(data);
   }

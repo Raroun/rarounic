@@ -94,7 +94,10 @@ class _MasterPasswordGateState extends ConsumerState<MasterPasswordGate> {
       _busy = true;
       _error = null;
     });
-    final ok = await _service.unlock(p);
+    final ok = await _service.unlock(
+      p,
+      database: ref.read(localDatabaseProvider),
+    );
     if (!mounted) return;
     if (ok) {
       setState(() {

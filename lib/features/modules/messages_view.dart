@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../app/theme.dart';
+import '../../core/api/friendica_api_client.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
@@ -62,21 +63,30 @@ class MessagesView extends ConsumerStatefulWidget {
 }
 
 class _MessagesViewState extends ConsumerState<MessagesView> {
-  List<FriendicaDirectMessage> _messages = [];
-  final Map<String, List<FriendicaDirectMessage>> _expandedByGroup = {};
+  static const int _inboxPageSize = 35;
+  static const int _threadPageSize = 30;
+
   final ValueNotifier<int> _mobilePaneTick = ValueNotifier<int>(0);
   bool _loading = true;
+  bool _refreshing = false;
   bool _loadingMore = false;
   bool _hasMore = true;
-  int _page = 1;
   bool _loadingThread = false;
+  bool _loadingOlderInThread = false;
   bool _sending = false;
   bool _uploadingImage = false;
   bool _newMessageDialogOpen = false;
+  bool _searchActive = false;
+  List<FriendicaDirectMessage> _searchResults = const [];
   String? _error;
+
+  final List<int> _markSeenQueue = [];
+  final Set<int> _markSeenEnqueued = {};
+  bool _drainingMarkSeen = false;
 
   _DmGroupMode _groupMode = _DmGroupMode.conversation;
   String? _selectedGroupKey;
+  String? _mobileOpenGroupKey;
   String? _activeDraftKey;
   bool _suppressDraftListener = false;
   late final ConversationDraftsNotifier _draftsNotifier;
@@ -97,11 +107,22 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     _replyCtrl.addListener(_onReplyTextChanged);
     _replyFocusNode = FocusNode(onKeyEvent: _handleReplyKeyEvent);
     final cached = ref.read(cachedDirectMessagesProvider);
-    if (cached.isNotEmpty) {
-      _messages = cached;
+    if (cached.messages.isNotEmpty) {
       _loading = false;
     }
-    _load();
+    _initAndSync();
+  }
+
+  Future<void> _initAndSync() async {
+    final notifier = ref.read(cachedDirectMessagesProvider.notifier);
+    await notifier.ensureHydrated();
+    if (!mounted) return;
+    final hydrated = ref.read(cachedDirectMessagesProvider);
+    if (hydrated.messages.isNotEmpty && _loading) {
+      setState(() => _loading = false);
+      _notifyMobilePane();
+    }
+    await _load(forceFull: false);
   }
 
   @override
@@ -484,47 +505,124 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     });
   }
 
-  Future<void> _load({bool reloadActiveConversation = true}) async {
+  List<FriendicaDirectMessage> _activeMessages() =>
+      _searchActive ? _searchResults : ref.read(cachedDirectMessagesProvider).messages;
+
+  void _syncLocalUnreadCount(List<FriendicaDirectMessage> messages) {
+    final myUser = (ref.read(accountsProvider).activeAccount?.username ?? '').toLowerCase();
+    int unseen = 0;
+    for (final m in messages) {
+      if (!m.seen && m.senderScreenName.toLowerCase() != myUser) {
+        unseen++;
+      }
+    }
+    ref.read(unreadDmCountProvider.notifier).setLocalCount(unseen);
+  }
+
+  /// Marks messages as seen sequentially in the background so multiple unread
+  /// POSTs do not saturate Friendica's PHP workers while fetching conversations.
+  void _queueMarkSeenOnServer(FriendicaApiClient client, Iterable<int> ids) {
+    for (final id in ids) {
+      if (id > 0 && _markSeenEnqueued.add(id)) {
+        _markSeenQueue.add(id);
+      }
+    }
+    if (_drainingMarkSeen || _markSeenQueue.isEmpty) return;
+    _drainingMarkSeen = true;
+    Future<void>(() async {
+      try {
+        while (_markSeenQueue.isNotEmpty) {
+          final nextId = _markSeenQueue.removeAt(0);
+          try {
+            await client.markDirectMessageSeen(nextId);
+          } catch (_) {}
+          _markSeenEnqueued.remove(nextId);
+        }
+      } finally {
+        _drainingMarkSeen = false;
+      }
+    });
+  }
+
+  Future<void> _load({
+    bool forceFull = false,
+    bool reloadActiveConversation = true,
+  }) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
-    setState(() {
-      if (_messages.isEmpty) _loading = true;
-      _error = null;
-      _page = 1;
-    });
-    try {
-      const pageSize = 80;
-      final msgs = await client.getDirectMessages(count: pageSize, page: 1);
-      ref.read(cachedDirectMessagesProvider.notifier).update(msgs);
-      ref.invalidate(unreadDmCountProvider);
-      if (!mounted) return;
 
-      setState(() {
-        _messages = msgs;
-        _hasMore = msgs.length >= pageSize;
-      });
+    final cacheNotifier = ref.read(cachedDirectMessagesProvider.notifier);
+    final before = ref.read(cachedDirectMessagesProvider);
+    final hasCached = before.messages.isNotEmpty;
+
+    setState(() {
+      if (!hasCached) _loading = true;
+      _refreshing = true;
+      _error = null;
+    });
+    _notifyMobilePane();
+
+    try {
+      if (!forceFull && hasCached && before.highestId > 0) {
+        // Fast delta sync: only fetch messages newer than our highest cached ID.
+        // When there are no new messages, Friendica returns [] in milliseconds
+        // with zero BBCode conversion or user lookups.
+        final delta = await client.getDirectMessages(
+          count: 40,
+          sinceId: before.highestId,
+        );
+        if (!mounted) return;
+        if (delta.isNotEmpty) {
+          cacheNotifier.mergeMessages(delta, isInboxBatch: true);
+        }
+      } else {
+        // Cold start or manual refresh: fetch a compact top window (35 instead of 80).
+        final msgs = await client.getDirectMessages(count: _inboxPageSize, page: 1);
+        if (!mounted) return;
+        if (forceFull && hasCached) {
+          cacheNotifier.reconcileTopWindow(msgs);
+        } else {
+          cacheNotifier.mergeMessages(msgs, isInboxBatch: true);
+        }
+        setState(() {
+          _hasMore = msgs.length >= _inboxPageSize;
+        });
+      }
+
+      final updated = ref.read(cachedDirectMessagesProvider);
+      _syncLocalUnreadCount(updated.messages);
       _notifyMobilePane();
 
       if (reloadActiveConversation && _groupMode == _DmGroupMode.conversation) {
         final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
-        final groups = _buildGroups(myUser);
+        final groups = _buildGroups(myUser, updated.messages);
         if (groups.isNotEmpty) {
           final target = groups.firstWhere(
             (g) => g.key == _selectedGroupKey,
             orElse: () => groups.first,
           );
-          if (_selectedGroupKey == null && mounted) {
+          final selectedChanged = _selectedGroupKey == null;
+          if (selectedChanged && mounted) {
             setState(() => _selectedGroupKey = target.key);
           }
-          await _fetchFullConversation(target);
+          final alreadyFetched =
+              target.parentUri.isNotEmpty && updated.fetchedThreadUris.contains(target.parentUri);
+          if (target.parentUri.isNotEmpty && !alreadyFetched) {
+            await _fetchConversationPage(target, loadOlder: false);
+          }
         }
       }
-      _scrollToLatest();
+      if (!hasCached) {
+        _scrollToLatest();
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          _refreshing = false;
+        });
         _notifyMobilePane();
       }
     }
@@ -535,17 +633,22 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     if (client == null || _loadingMore || !_hasMore) return;
     setState(() => _loadingMore = true);
     try {
-      const pageSize = 80;
-      final nextPage = _page + 1;
-      final more = await client.getDirectMessages(count: pageSize, page: nextPage);
+      final cacheState = ref.read(cachedDirectMessagesProvider);
+      final cursorMaxId = cacheState.oldestInboxId > 0
+          ? cacheState.oldestInboxId
+          : (cacheState.messages.isNotEmpty ? cacheState.messages.last.id : 0);
+      final more = cursorMaxId > 0
+          ? await client.getDirectMessages(count: _inboxPageSize, maxId: cursorMaxId)
+          : await client.getDirectMessages(count: _inboxPageSize, page: 2);
       if (!mounted) return;
-      final existingIds = _messages.map((m) => m.id).toSet();
-      final merged = [..._messages, ...more.where((m) => !existingIds.contains(m.id))];
-      ref.read(cachedDirectMessagesProvider.notifier).update(merged);
+      if (more.isNotEmpty) {
+        ref.read(cachedDirectMessagesProvider.notifier).mergeMessages(
+              more,
+              isInboxBatch: true,
+            );
+      }
       setState(() {
-        _messages = merged;
-        _page = nextPage;
-        _hasMore = more.length >= pageSize;
+        _hasMore = more.length >= _inboxPageSize;
       });
       _notifyMobilePane();
     } catch (e) {
@@ -562,18 +665,28 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   Future<void> _search() async {
     final q = _searchCtrl.text.trim();
     if (q.isEmpty) {
-      _load();
+      if (_searchActive) {
+        setState(() {
+          _searchActive = false;
+          _searchResults = const [];
+          _error = null;
+        });
+        _notifyMobilePane();
+      }
       return;
     }
     final client = ref.read(apiClientProvider);
     if (client == null) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final msgs = await client.searchDirectMessages(q);
       if (mounted) {
         setState(() {
-          _messages = msgs;
-          _expandedByGroup.clear();
+          _searchActive = true;
+          _searchResults = msgs;
         });
         _notifyMobilePane();
         _scrollToLatest();
@@ -585,9 +698,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     }
   }
 
-  List<_DmGroup> _buildGroups(String myUsername) {
+  List<_DmGroup> _buildGroups(String myUsername, [List<FriendicaDirectMessage>? source]) {
+    final list = source ?? _activeMessages();
     final buckets = <String, List<FriendicaDirectMessage>>{};
-    for (final m in _messages) {
+    for (final m in list) {
       final peer = m.peerFor(myUsername);
       final tUri = m.threadUri;
       final key = _groupMode == _DmGroupMode.contact
@@ -629,7 +743,28 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     return groups;
   }
 
-  Future<void> _selectGroup(_DmGroup group) async {
+  void _markGroupMessagesRead(_DmGroup group) {
+    final client = ref.read(apiClientProvider);
+    final unread = group.messages.where((m) => !m.seen).toList();
+    if (unread.isEmpty) return;
+
+    final unreadIds = unread.map((m) => m.id).toSet();
+    if (_searchActive && mounted) {
+      setState(() {
+        _searchResults = _searchResults
+            .map((m) => unreadIds.contains(m.id) ? m.copyWith(seen: true) : m)
+            .toList();
+      });
+    }
+    ref.read(cachedDirectMessagesProvider.notifier).markSeenLocally(unreadIds);
+    _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
+    _notifyMobilePane();
+    if (client != null) {
+      _queueMarkSeenOnServer(client, unreadIds);
+    }
+  }
+
+  Future<void> _selectGroup(_DmGroup group, {bool forceFetch = false}) async {
     _applyDraftKey(_dmDraftKeyFor(group.key));
     setState(() {
       _selectedGroupKey = group.key;
@@ -640,70 +775,74 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
 
-    // Mark unread messages seen locally (instant UI + cache update) and on server
-    final unread = group.messages.where((m) => !m.seen).toList();
-    if (unread.isNotEmpty) {
-      final unreadIds = unread.map((m) => m.id).toSet();
-      setState(() {
-        _messages = _messages
-            .map((m) => unreadIds.contains(m.id) ? m.copyWith(seen: true) : m)
-            .toList();
-      });
-      ref.read(cachedDirectMessagesProvider.notifier).update(_messages);
-      Future.wait(unread.map((m) => client.markDirectMessageSeen(m.id).catchError((_) {})))
-          .then((_) {
-        if (mounted) ref.invalidate(unreadDmCountProvider);
-      });
-    }
+    // Mark unread messages seen locally (instant UI + SQLite + badge update)
+    // and queue server markSeen calls sequentially in the background.
+    _markGroupMessagesRead(group);
 
-    if (_groupMode == _DmGroupMode.conversation && group.parentUri.isNotEmpty) {
-      await _fetchFullConversation(group);
+    if (!_searchActive &&
+        _groupMode == _DmGroupMode.conversation &&
+        group.parentUri.isNotEmpty) {
+      final cacheState = ref.read(cachedDirectMessagesProvider);
+      if (forceFetch || !cacheState.fetchedThreadUris.contains(group.parentUri)) {
+        await _fetchConversationPage(group, loadOlder: false);
+      }
     }
   }
 
-  Future<void> _fetchFullConversation(_DmGroup group) async {
+  Future<void> _fetchConversationPage(
+    _DmGroup group, {
+    required bool loadOlder,
+    int? oldestLoadedId,
+  }) async {
     final client = ref.read(apiClientProvider);
     if (client == null || group.parentUri.isEmpty) return;
+    if (loadOlder && _loadingOlderInThread) return;
 
-    setState(() => _loadingThread = true);
+    setState(() {
+      if (loadOlder) {
+        _loadingOlderInThread = true;
+      } else {
+        _loadingThread = true;
+      }
+    });
     _notifyMobilePane();
+
     try {
-      final full = await client.getDirectMessageConversation(group.parentUri);
-      final extraUnread = full.where((m) => !m.seen).toList();
-      if (extraUnread.isNotEmpty) {
-        final extraIds = extraUnread.map((m) => m.id).toSet();
-        if (mounted) {
-          setState(() {
-            _messages = _messages
-                .map((m) => extraIds.contains(m.id) ? m.copyWith(seen: true) : m)
-                .toList();
-          });
-          ref.read(cachedDirectMessagesProvider.notifier).update(_messages);
-        }
-        Future.wait(
-          extraUnread.map((m) => client.markDirectMessageSeen(m.id).catchError((_) {})),
-        ).then((_) {
-          if (mounted) ref.invalidate(unreadDmCountProvider);
-        });
+      final fetched = await client.getDirectMessageConversation(
+        group.parentUri,
+        count: _threadPageSize,
+        maxId: loadOlder ? oldestLoadedId : null,
+      );
+      if (!mounted) return;
+
+      final extraUnreadIds = fetched.where((m) => !m.seen).map((m) => m.id).toSet();
+      final normalized = extraUnreadIds.isEmpty
+          ? fetched
+          : fetched
+              .map((m) => extraUnreadIds.contains(m.id) ? m.copyWith(seen: true) : m)
+              .toList();
+
+      ref.read(cachedDirectMessagesProvider.notifier).mergeMessages(
+            normalized,
+            fetchedThreadUri: group.parentUri,
+            threadHasMore: fetched.length >= _threadPageSize,
+          );
+      if (extraUnreadIds.isNotEmpty) {
+        _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
+        _queueMarkSeenOnServer(client, extraUnreadIds);
       }
-      if (mounted && full.isNotEmpty) {
-        // Merge server thread with already loaded group messages (deduplicated by ID)
-        // so both older history and any brand-new reply are guaranteed to appear.
-        final byId = <int, FriendicaDirectMessage>{
-          for (final m in group.messages) m.id: m.seen ? m : m.copyWith(seen: true),
-          for (final m in full) m.id: m.seen ? m : m.copyWith(seen: true),
-        };
-        final merged = byId.values.toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        setState(() {
-          _expandedByGroup[group.key] = merged;
-        });
-        _notifyMobilePane();
-      }
+      _notifyMobilePane();
     } catch (_) {
-      // Fallback silently to already loaded messages
+      // Fallback silently to already cached messages
     } finally {
       if (mounted) {
-        setState(() => _loadingThread = false);
+        setState(() {
+          if (loadOlder) {
+            _loadingOlderInThread = false;
+          } else {
+            _loadingThread = false;
+          }
+        });
         _notifyMobilePane();
       }
     }
@@ -745,20 +884,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     try {
       await client.deleteDirectMessage(msg.id);
       if (mounted) {
-        setState(() {
-          _messages.removeWhere((m) => m.id == msg.id);
-          for (final entry in _expandedByGroup.entries.toList()) {
-            final filtered = entry.value.where((m) => m.id != msg.id).toList();
-            if (filtered.isEmpty) {
-              _expandedByGroup.remove(entry.key);
-              if (_selectedGroupKey == entry.key) {
-                _selectedGroupKey = null;
-              }
-            } else {
-              _expandedByGroup[entry.key] = filtered;
-            }
-          }
-        });
+        ref.read(cachedDirectMessagesProvider.notifier).removeMessages([msg.id]);
+        if (_searchActive) {
+          setState(() {
+            _searchResults = _searchResults.where((m) => m.id != msg.id).toList();
+          });
+        }
+        _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
         _notifyMobilePane();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -843,11 +975,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           _activeDraftKey = null;
           _setReplyTextSilently('');
         }
+        ref.read(cachedDirectMessagesProvider.notifier).removeMessages(deletedIds);
         setState(() {
-          _messages.removeWhere((m) => deletedIds.contains(m.id));
-          _expandedByGroup.remove(group.key);
+          if (_searchActive) {
+            _searchResults = _searchResults.where((m) => !deletedIds.contains(m.id)).toList();
+          }
           _selectedGroupKey = null;
         });
+        _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
         _notifyMobilePane();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -878,7 +1013,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     setState(() => _sending = true);
     _notifyMobilePane();
     try {
-      await client.sendDirectMessage(
+      final created = await client.sendDirectMessage(
         recipientUserId: group.peerId,
         text: text,
         title: group.latest.title,
@@ -889,15 +1024,17 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       if (sentKey != null) {
         _draftsNotifier.clearDraft(sentKey);
       }
-      await _load(reloadActiveConversation: false);
-      if (mounted) {
-        final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
-        final refreshed = _buildGroups(myUser);
-        final updatedGroup = refreshed.firstWhere(
-          (g) => g.key == group.key,
-          orElse: () => group,
-        );
-        await _selectGroup(updatedGroup);
+      if (created != null) {
+        // Insert Friendica's returned message directly into RAM + SQLite cache —
+        // zero follow-up GET requests needed!
+        ref.read(cachedDirectMessagesProvider.notifier).mergeMessages([created]);
+        _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
+        _notifyMobilePane();
+        _scrollToLatest(animate: true);
+      } else {
+        // Fallback if server didn't return the created DM object: tiny delta sync
+        await _load(forceFull: false, reloadActiveConversation: false);
+        _scrollToLatest(animate: true);
       }
     } catch (e) {
       if (mounted) {
@@ -950,6 +1087,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     );
 
     if (mounted) setState(() => _newMessageDialogOpen = true);
+    FriendicaDirectMessage? createdMessage;
     bool? sent;
     try {
       sent = await showDialog<bool>(
@@ -1213,7 +1351,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           if (bodyCtrl.text.trim().isEmpty) return;
                           final client = ref.read(apiClientProvider);
                           if (client == null) return;
-                          await client.sendDirectMessage(
+                          createdMessage = await client.sendDirectMessage(
                             recipientUserId: selected!.cid,
                             title: titleCtrl.text.trim(),
                             text: bodyCtrl.text.trim(),
@@ -1237,20 +1375,24 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       titleCtrl.dispose();
       bodyCtrl.dispose();
     }
-    if (sent == true) _load();
+    if (sent == true) {
+      if (createdMessage != null) {
+        ref.read(cachedDirectMessagesProvider.notifier).mergeMessages([createdMessage!]);
+        final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
+        final groups = _buildGroups(myUser);
+        final createdGroup = groups.where((g) => g.messages.any((m) => m.id == createdMessage!.id));
+        if (createdGroup.isNotEmpty && mounted) {
+          setState(() => _selectedGroupKey = createdGroup.first.key);
+        }
+        _notifyMobilePane();
+        _scrollToLatest(animate: true);
+      } else {
+        await _load(forceFull: false);
+      }
+    }
   }
 
-  List<FriendicaDirectMessage> _messagesForGroup(_DmGroup group) {
-    final expanded = _expandedByGroup[group.key];
-    if (expanded == null || expanded.isEmpty) return group.messages;
-    if (group.messages.isEmpty) return expanded;
-    // Keep any newly received/sent message from `_messages` merged in smoothly.
-    final byId = <int, FriendicaDirectMessage>{
-      for (final m in expanded) m.id: m,
-      for (final m in group.messages) m.id: m,
-    };
-    return byId.values.toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-  }
+  List<FriendicaDirectMessage> _messagesForGroup(_DmGroup group) => group.messages;
 
   @override
   Widget build(BuildContext context) {
@@ -1258,6 +1400,28 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final activeAccount = ref.watch(accountsProvider).activeAccount;
     final myUser = activeAccount?.username ?? '';
     final accountId = activeAccount?.id ?? '';
+    final dmCache = ref.watch(cachedDirectMessagesProvider);
+    ref.listen<CachedDirectMessagesState>(cachedDirectMessagesProvider, (prev, next) {
+      if (next.highestId > (prev?.highestId ?? 0)) {
+        _notifyMobilePane();
+        _scrollToLatest(animate: true);
+      }
+    });
+    ref.listen<String?>(
+      accountsProvider.select((a) => a.activeAccount?.id),
+      (prev, next) {
+        if (prev != null && next != null && prev != next) {
+          setState(() {
+            _selectedGroupKey = null;
+            _searchActive = false;
+            _searchResults = const [];
+            _hasMore = true;
+            _loading = true;
+          });
+          _initAndSync();
+        }
+      },
+    );
     // Only listen (do NOT watch!) so typing a draft does NOT rebuild the entire
     // chat history / HtmlWidget list on every keystroke.
     ref.listen<Map<String, String>>(conversationDraftsProvider, (prev, next) {
@@ -1268,7 +1432,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         _setReplyTextSilently(loaded);
       }
     });
-    final groups = _buildGroups(myUser);
+    final sourceMessages = _searchActive ? _searchResults : dmCache.messages;
+    final groups = _buildGroups(myUser, sourceMessages);
     final activeGroup = groups.isEmpty
         ? null
         : groups.firstWhere(
@@ -1287,6 +1452,18 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         ? _messagesForGroup(activeGroup)
         : const <FriendicaDirectMessage>[];
     final isWide = MediaQuery.of(context).size.width >= 820;
+
+    // If the active conversation is currently visible on screen (desktop split-pane
+    // or pushed mobile chat route) and contains newly arrived unread messages,
+    // mark them read automatically so the sidebar badge clears right away.
+    final isActiveGroupVisible = activeGroup != null &&
+        (isWide || _mobileOpenGroupKey == activeGroup.key);
+    if (isActiveGroupVisible && activeGroup.unreadCount > 0) {
+      final targetGroup = activeGroup;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _markGroupMessagesRead(targetGroup);
+      });
+    }
 
     return Column(
       children: [
@@ -1394,7 +1571,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                   icon: const Icon(Icons.clear, size: 16),
                                   onPressed: () {
                                     _searchCtrl.clear();
-                                    _load();
+                                    setState(() {
+                                      _searchActive = false;
+                                      _searchResults = const [];
+                                    });
+                                    _notifyMobilePane();
                                   },
                                 )
                               : null,
@@ -1409,8 +1590,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     ),
                     IconButton(
                       tooltip: context.tr('Aktualisieren', 'Refresh'),
-                      onPressed: _load,
-                      icon: const Icon(Icons.refresh_rounded),
+                      onPressed: _refreshing ? null : () => _load(forceFull: true),
+                      icon: _refreshing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded),
                     ),
                   ],
                 )
@@ -1468,8 +1655,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         IconButton(
                           tooltip: context.tr('Aktualisieren', 'Refresh'),
                           visualDensity: VisualDensity.compact,
-                          onPressed: _load,
-                          icon: const Icon(Icons.refresh_rounded, size: 20),
+                          onPressed: _refreshing ? null : () => _load(forceFull: true),
+                          icon: _refreshing
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.refresh_rounded, size: 20),
                         ),
                       ],
                     ),
@@ -1486,7 +1679,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                 icon: const Icon(Icons.clear, size: 16),
                                 onPressed: () {
                                   _searchCtrl.clear();
-                                  _load();
+                                  setState(() {
+                                    _searchActive = false;
+                                    _searchResults = const [];
+                                  });
+                                  _notifyMobilePane();
                                 },
                               )
                             : null,
@@ -1552,7 +1749,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final draftAccent = isDark ? const Color(0xFFF59E0B) : const Color(0xFFB45309);
-    final showLoadMore = _hasMore && _searchCtrl.text.trim().isEmpty;
+    final showLoadMore = _hasMore && !_searchActive && _searchCtrl.text.trim().isEmpty;
     return ListView.separated(
       padding: const EdgeInsets.all(10),
       itemCount: groups.length + (showLoadMore ? 1 : 0),
@@ -1590,28 +1787,35 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             onTap: () async {
               final selectFuture = _selectGroup(g);
               if (openPageOnTap && context.mounted) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(title: Text(g.title)),
-                      body: SafeArea(
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: _mobilePaneTick,
-                          builder: (_, _, _) {
-                            final myUser =
-                                ref.read(accountsProvider).activeAccount?.username ?? '';
-                            final currentGroups = _buildGroups(myUser);
-                            final liveGroup = currentGroups.firstWhere(
-                              (item) => item.key == g.key,
-                              orElse: () => g,
-                            );
-                            return _buildChatPane(liveGroup, _messagesForGroup(liveGroup));
-                          },
+                _mobileOpenGroupKey = g.key;
+                Navigator.of(context)
+                    .push(
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: Text(g.title)),
+                          body: SafeArea(
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: _mobilePaneTick,
+                              builder: (_, _, _) {
+                                final myUser =
+                                    ref.read(accountsProvider).activeAccount?.username ?? '';
+                                final currentGroups = _buildGroups(myUser);
+                                final liveGroup = currentGroups.firstWhere(
+                                  (item) => item.key == g.key,
+                                  orElse: () => g,
+                                );
+                                return _buildChatPane(liveGroup, _messagesForGroup(liveGroup));
+                              },
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                );
+                    )
+                    .whenComplete(() {
+                      if (_mobileOpenGroupKey == g.key) {
+                        _mobileOpenGroupKey = null;
+                      }
+                    });
               }
               await selectFuture;
             },
@@ -1782,7 +1986,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   Widget _buildChatPane(_DmGroup group, List<FriendicaDirectMessage> msgs) {
     final cs = Theme.of(context).colorScheme;
-    final myUser = ref.watch(accountsProvider).activeAccount?.username ?? '';
+    final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
+    final cacheState = ref.read(cachedDirectMessagesProvider);
+    final hasMoreInThread = !_searchActive &&
+        _groupMode == _DmGroupMode.conversation &&
+        group.parentUri.isNotEmpty &&
+        (cacheState.threadHasMore[group.parentUri] ?? false);
     return FileDropZone(
       enabled: !_uploadingImage && !_sending && !_newMessageDialogOpen,
       overlayText: context.tr(
@@ -1857,8 +2066,35 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             controller: _chatScrollCtrl,
             reverse: true,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            itemCount: msgs.length,
+            itemCount: msgs.length + (hasMoreInThread ? 1 : 0),
             itemBuilder: (context, i) {
+              if (hasMoreInThread && i == msgs.length) {
+                final oldestId = msgs.isNotEmpty ? msgs.first.id : null;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12, top: 4),
+                  child: Center(
+                    child: OutlinedButton.icon(
+                      onPressed: _loadingOlderInThread
+                          ? null
+                          : () => _fetchConversationPage(
+                                group,
+                                loadOlder: true,
+                                oldestLoadedId: oldestId,
+                              ),
+                      icon: _loadingOlderInThread
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.history_rounded, size: 17),
+                      label: Text(
+                        context.tr('Ältere Nachrichten laden', 'Load older messages'),
+                      ),
+                    ),
+                  ),
+                );
+              }
               final msgIndex = msgs.length - 1 - i;
               final m = msgs[msgIndex];
               final isMe = m.senderScreenName.toLowerCase() == myUser.toLowerCase();
@@ -1890,81 +2126,96 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     ),
                   Align(
                     alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                    child: GestureDetector(
-                      onLongPress: () => _deleteSingleMessage(m),
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isMe
-                              ? cs.primary
-                              : Theme.of(context).cardTheme.color,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(16),
-                            topRight: const Radius.circular(16),
-                            bottomLeft: Radius.circular(isMe ? 16 : 4),
-                            bottomRight: Radius.circular(isMe ? 4 : 16),
-                          ),
-                          border: isMe
-                              ? null
-                              : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: isMe
+                            ? cs.primary
+                            : Theme.of(context).cardTheme.color,
+                        borderRadius: BorderRadius.only(
+                          topLeft: const Radius.circular(16),
+                          topRight: const Radius.circular(16),
+                          bottomLeft: Radius.circular(isMe ? 16 : 4),
+                          bottomRight: Radius.circular(isMe ? 4 : 16),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (_groupMode == _DmGroupMode.contact && m.title.trim().isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
+                        border: isMe
+                            ? null
+                            : Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_groupMode == _DmGroupMode.contact && m.title.trim().isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: SelectableText(
+                                m.title,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                  color: isMe ? cs.onPrimary.withValues(alpha: 0.9) : cs.primary,
+                                ),
+                              ),
+                            ),
+                          _buildMessageBody(context, m, isMe: isMe, cs: cs),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Flexible(
                                 child: Text(
-                                  m.title,
+                                  '${m.senderName} • ${DateFormat('HH:mm').format(m.createdAt.toLocal())}',
                                   style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12,
-                                    color: isMe ? cs.onPrimary.withValues(alpha: 0.9) : cs.primary,
+                                    fontSize: 10.5,
+                                    color: isMe
+                                        ? cs.onPrimary.withValues(alpha: 0.75)
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Tooltip(
+                                message: context.tr('Nachricht kopieren', 'Copy message'),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () => _copyMessageText(m),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Icon(
+                                      Icons.content_copy_rounded,
+                                      size: 13.5,
+                                      color: isMe
+                                          ? cs.onPrimary.withValues(alpha: 0.72)
+                                          : cs.onSurfaceVariant.withValues(alpha: 0.75),
+                                    ),
                                   ),
                                 ),
                               ),
-                            _buildMessageBody(context, m, isMe: isMe, cs: cs),
-                            const SizedBox(height: 4),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    '${m.senderName} • ${DateFormat('HH:mm').format(m.createdAt.toLocal())}',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
+                              const SizedBox(width: 4),
+                              Tooltip(
+                                message: context.tr('Nachricht löschen', 'Delete message'),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: _sending ? null : () => _deleteSingleMessage(m),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 13.5,
                                       color: isMe
-                                          ? cs.onPrimary.withValues(alpha: 0.75)
-                                          : cs.onSurfaceVariant,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Tooltip(
-                                  message: context.tr('Nachricht löschen', 'Delete message'),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(6),
-                                    onTap: _sending ? null : () => _deleteSingleMessage(m),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
-                                      child: Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 13.5,
-                                        color: isMe
-                                            ? cs.onPrimary.withValues(alpha: 0.72)
-                                            : cs.onSurfaceVariant.withValues(alpha: 0.75),
-                                      ),
+                                          ? cs.onPrimary.withValues(alpha: 0.72)
+                                          : cs.onSurfaceVariant.withValues(alpha: 0.75),
                                     ),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ],
-                        ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -2068,6 +2319,29 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         ),
       ],
     ),
+    );
+  }
+
+  Future<void> _copyMessageText(FriendicaDirectMessage m) async {
+    final plain = m.text
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'</p\s*>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'<[^>]+>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .trim();
+    if (plain.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: plain));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(context.tr('Nachricht kopiert.', 'Message copied.')),
+        duration: const Duration(seconds: 2),
+      ),
     );
   }
 

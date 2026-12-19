@@ -1527,6 +1527,32 @@ class FriendicaDirectMessage {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'text': text,
+        'created_at': createdAt.toUtc().toIso8601String(),
+        'sender_id': senderId,
+        'sender_screen_name': senderScreenName,
+        'sender': {
+          'cid': senderId,
+          'name': senderName,
+          'screen_name': senderScreenName,
+          'profile_image_url_https': senderAvatar,
+        },
+        'recipient_id': recipientId,
+        'recipient_screen_name': recipientScreenName,
+        'recipient': {
+          'cid': recipientId,
+          'name': recipientName,
+          'screen_name': recipientScreenName,
+          'profile_image_url_https': recipientAvatar,
+        },
+        'friendica_uri': uri,
+        'friendica_parent_uri': parentUri,
+        'friendica_seen': seen,
+      };
+
   /// Resolves the conversation partner (peer) relative to [myUsername].
   ({int id, String name, String screenName, String avatar}) peerFor(String myUsername) {
     final isMeSender = senderScreenName.toLowerCase() == myUsername.toLowerCase();

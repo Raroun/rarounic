@@ -568,8 +568,8 @@ void main() {
     expect(atTop.pendingNewStatuses, isEmpty);
   });
 
-  test('SecureTokenStore AES-256-GCM encrypts, rejects wrong key, and auto-migrates legacy b64', () async {
-    final tmpDir = await Directory.systemTemp.createTemp('rarounic_aes_vault_test_');
+  test('SecureTokenStore vault2 cascade (AES-256-GCM + XChaCha20-Poly1305) encrypts, rejects wrong key, and auto-migrates legacy aes256gcm & b64', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('rarounic_vault2_test_');
     addTearDown(() => tmpDir.delete(recursive: true));
 
     final keyA = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
@@ -583,10 +583,10 @@ void main() {
     const secret = 'SuperGeheimesPasswort!äöüß🔐';
     await storeA.write(key: 'xmpp_pass', value: secret);
 
-    // Raw file on disk must hold aes256gcm: ciphertext and never the plaintext
+    // Raw file on disk must hold vault2: dual-cipher ciphertext and never the plaintext
     final vaultFile = File('${tmpDir.path}${Platform.pathSeparator}rarounic_vault.json');
     final rawContent = await vaultFile.readAsString();
-    expect(rawContent, contains('aes256gcm:'));
+    expect(rawContent, contains('vault2:'));
     expect(rawContent, isNot(contains(secret)));
     expect(await storeA.read(key: 'xmpp_pass'), secret);
 
@@ -597,16 +597,26 @@ void main() {
     );
     expect(await storeB.read(key: 'xmpp_pass'), isNull);
 
-    // Legacy b64: entry must be readable AND transparently upgraded on disk to aes256gcm:
+    // Legacy aes256gcm: entry must be readable AND transparently upgraded on disk to vault2:
+    final legacyAes = await SecureTokenStore.encryptAes256Gcm('legacy-aes-secret-456', keyA);
+    expect(legacyAes, startsWith('aes256gcm:'));
+    await vaultFile.writeAsString(jsonEncode({'aes_tok': legacyAes}), flush: true);
+    expect(await storeA.read(key: 'aes_tok'), 'legacy-aes-secret-456');
+    final upgradedAesRaw = await vaultFile.readAsString();
+    expect(upgradedAesRaw, contains('vault2:'));
+    expect(upgradedAesRaw, isNot(contains('aes256gcm:')));
+    expect(await storeA.read(key: 'aes_tok'), 'legacy-aes-secret-456');
+
+    // Legacy b64: entry must be readable AND transparently upgraded on disk to vault2:
     final legacyMap = {'legacy_tok': 'b64:${base64Encode(utf8.encode('legacy-secret-123'))}'};
     await vaultFile.writeAsString(jsonEncode(legacyMap), flush: true);
     expect(await storeA.read(key: 'legacy_tok'), 'legacy-secret-123');
     final migratedRaw = await vaultFile.readAsString();
-    expect(migratedRaw, contains('aes256gcm:'));
+    expect(migratedRaw, contains('vault2:'));
     expect(migratedRaw, isNot(contains('b64:')));
   });
 
-  test('MasterPasswordService portable setup, unlock, wrong-password rejection, and rotation', () async {
+  test('MasterPasswordService Argon2id setup, unlock, rotation, and legacy pbkdf2_v1 auto-migration', () async {
     final tmpDir = await Directory.systemTemp.createTemp('rarounic_master_pw_test_');
     addTearDown(() {
       MasterPasswordService.lock();
@@ -617,7 +627,9 @@ void main() {
     final service = MasterPasswordService(
       directoryProvider: () async => tmpDir,
       portableModeDetector: () async => true,
-      pbkdf2Iterations: 5000, // fast iterations for unit test; prod uses 210,000
+      pbkdf2Iterations: 5000, // fast parameters for unit test; prod uses OWASP defaults
+      argon2MemoryKiB: 1024,
+      argon2Iterations: 1,
     );
 
     // First run in portable mode requires setup
@@ -626,11 +638,15 @@ void main() {
     await service.setupMasterPassword('MeinStarkesKennwort!');
     expect(await service.checkStatus(), MasterPasswordStatus.unlocked);
 
-    // Vault now encrypts with Master Password AES-256-GCM (even on Windows!)
+    final metaFile = File('${tmpDir.path}${Platform.pathSeparator}rarounic_master.json');
+    expect(await metaFile.readAsString(), contains('argon2id_v2'));
+
+    // Vault now encrypts with Master Password vault2: cascade (even on Windows!)
     final store = SecureTokenStore(directoryProvider: () async => tmpDir);
     await store.write(key: 'tok', value: 'portable-secret-xyz');
-    final rawVault = await File('${tmpDir.path}${Platform.pathSeparator}rarounic_vault.json').readAsString();
-    expect(rawVault, contains('aes256gcm:'));
+    final vaultFile = File('${tmpDir.path}${Platform.pathSeparator}rarounic_vault.json');
+    final rawVault = await vaultFile.readAsString();
+    expect(rawVault, contains('vault2:'));
     expect(rawVault, isNot(contains('portable-secret-xyz')));
 
     // Simulate app restart (lock clears RAM key)
@@ -659,6 +675,42 @@ void main() {
     expect(await service.unlock('MeinStarkesKennwort!'), isFalse);
     expect(await service.unlock('NeuesKennwort2026!'), isTrue);
     expect(await store.read(key: 'tok'), 'portable-secret-xyz');
+
+    // Legacy pbkdf2_v1 + aes256gcm: vault must unlock AND transparently migrate to argon2id_v2 + vault2:
+    MasterPasswordService.lock();
+    final legacySalt = Uint8List.fromList(List<int>.generate(16, (i) => i + 7));
+    final legacyKey = await MasterPasswordService.deriveKey(
+      password: 'AltKennwort123!',
+      salt: legacySalt,
+      iterations: 5000,
+    );
+    final legacyVerifier = await SecureTokenStore.encryptAes256Gcm('rarounic-master-v1', legacyKey);
+    final legacySecret = await SecureTokenStore.encryptAes256Gcm('alter-token-wert', legacyKey);
+    await metaFile.writeAsString(
+      jsonEncode({
+        'mode': 'pbkdf2_v1',
+        'iterations': 5000,
+        'salt': base64Encode(legacySalt),
+        'verifier': legacyVerifier,
+      }),
+      flush: true,
+    );
+    await vaultFile.writeAsString(jsonEncode({'old_tok': legacySecret}), flush: true);
+
+    expect(await service.checkStatus(), MasterPasswordStatus.locked);
+    expect(await service.unlock('Falsch'), isFalse);
+    expect(await service.unlock('AltKennwort123!'), isTrue);
+    // Secret readable and both metadata & vault upgraded on disk
+    expect(await store.read(key: 'old_tok'), 'alter-token-wert');
+    expect(await metaFile.readAsString(), contains('argon2id_v2'));
+    final upgradedVault = await vaultFile.readAsString();
+    expect(upgradedVault, contains('vault2:'));
+    expect(upgradedVault, isNot(contains('aes256gcm:')));
+
+    // Subsequent unlock uses upgraded Argon2id metadata seamlessly
+    MasterPasswordService.lock();
+    expect(await service.unlock('AltKennwort123!'), isTrue);
+    expect(await store.read(key: 'old_tok'), 'alter-token-wert');
   });
 
   test('SidebarLayoutConfig reorders groups & items, round-trips JSON, and merges missing defaults',
@@ -1462,6 +1514,79 @@ void main() {
       expect(offlineMember.isOnline, isFalse);
       expect(offlineMember.displayName, 'tuxi');
       expect(owner.rankWeight, lessThan(offlineMember.rankWeight));
+    });
+  });
+
+  group('DirectMessage SQLite serialization & single-DM parsing', () {
+    test('FriendicaDirectMessage round-trips cleanly through toJson / fromJson', () {
+      final original = FriendicaDirectMessage(
+        id: 4242,
+        title: 'Performance',
+        text: '<p>Hallo Welt!</p>',
+        createdAt: DateTime.utc(2026, 12, 19, 10, 20, 30),
+        senderId: 12,
+        senderName: 'VegOS',
+        senderScreenName: 'vegos_f06',
+        senderAvatar: 'https://example.org/avatar/vegos.png',
+        recipientId: 1,
+        recipientName: 'Raroun',
+        recipientScreenName: 'raroun',
+        recipientAvatar: 'https://example.org/avatar/raroun.png',
+        uri: 'https://example.org/mail/4242',
+        parentUri: 'https://example.org/mail/1000',
+        seen: false,
+      );
+
+      final roundTripped = FriendicaDirectMessage.fromJson(original.toJson());
+      expect(roundTripped.id, original.id);
+      expect(roundTripped.title, original.title);
+      expect(roundTripped.text, original.text);
+      expect(roundTripped.createdAt.toUtc(), original.createdAt.toUtc());
+      expect(roundTripped.senderId, original.senderId);
+      expect(roundTripped.senderName, original.senderName);
+      expect(roundTripped.senderScreenName, original.senderScreenName);
+      expect(roundTripped.senderAvatar, original.senderAvatar);
+      expect(roundTripped.recipientId, original.recipientId);
+      expect(roundTripped.recipientName, original.recipientName);
+      expect(roundTripped.recipientScreenName, original.recipientScreenName);
+      expect(roundTripped.recipientAvatar, original.recipientAvatar);
+      expect(roundTripped.uri, original.uri);
+      expect(roundTripped.parentUri, original.parentUri);
+      expect(roundTripped.threadUri, original.threadUri);
+      expect(roundTripped.seen, isFalse);
+    });
+
+    test('parseSingleDirectMessage handles top-level, wrapped, and error payloads', () {
+      final direct = FriendicaApiClient.parseSingleDirectMessage({
+        'id': 99,
+        'title': 'Hi',
+        'text': '<p>Antwort</p>',
+        'created_at': '2026-12-19T11:00:00Z',
+        'sender_id': 1,
+        'sender_screen_name': 'raroun',
+        'recipient_id': 2,
+        'recipient_screen_name': 'vegos_f06',
+        'friendica_uri': 'urn:mail:99',
+        'friendica_parent_uri': 'urn:mail:1',
+        'friendica_seen': true,
+      });
+      expect(direct, isNotNull);
+      expect(direct!.id, 99);
+      expect(direct.threadUri, 'urn:mail:1');
+
+      final wrapped = FriendicaApiClient.parseSingleDirectMessage({
+        'direct_message': {
+          'id': 100,
+          'text': 'Ok',
+          'sender_screen_name': 'raroun',
+          'recipient_screen_name': 'vegos_f06',
+        },
+      });
+      expect(wrapped, isNotNull);
+      expect(wrapped!.id, 100);
+
+      expect(FriendicaApiClient.parseSingleDirectMessage({'error': -1}), isNull);
+      expect(FriendicaApiClient.parseSingleDirectMessage(null), isNull);
     });
   });
 }
