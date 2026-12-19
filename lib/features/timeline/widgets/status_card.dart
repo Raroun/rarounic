@@ -86,6 +86,18 @@ class _StatusCardState extends ConsumerState<StatusCard> {
   bool _cwExpanded = false;
   bool _sensitiveMediaRevealed = false;
   bool _hovered = false;
+  DateTime? _lastCardTapAt;
+
+  void _handleCardTap() {
+    final cb = widget.onTap;
+    if (cb == null) return;
+    final now = DateTime.now();
+    if (_lastCardTapAt != null && now.difference(_lastCardTapAt!).inMilliseconds < 250) {
+      return;
+    }
+    _lastCardTapAt = now;
+    cb();
+  }
 
   static String? _extractRemoteDomain(FriendicaAccount account, String? ownInstanceUrl) {
     String? domain;
@@ -437,7 +449,7 @@ class _StatusCardState extends ConsumerState<StatusCard> {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
-            onTap: widget.onTap,
+            onTap: widget.onTap == null ? null : _handleCardTap,
             child: Container(
               decoration: commentedAfterCreated
                   ? BoxDecoration(
@@ -713,6 +725,7 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                   FriendicaHtmlBody(
                     html: s.richHtml,
                     onHashtagTap: widget.onHashtagTap,
+                    onBodyTap: widget.onTap == null ? null : _handleCardTap,
                   ),
                 ],
 
@@ -727,7 +740,7 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                   const SizedBox(height: 10),
                   _QuotedStatusPreview(
                     quoted: s.quotedStatus!,
-                    onTap: widget.onTap,
+                    onTap: widget.onTap == null ? null : _handleCardTap,
                   ),
                 ],
 
@@ -1485,7 +1498,7 @@ class _QuotedStatusPreview extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 4),
-          FriendicaHtmlBody(html: quoted.richHtml),
+          FriendicaHtmlBody(html: quoted.richHtml, onBodyTap: onTap),
         ],
       ),
     );

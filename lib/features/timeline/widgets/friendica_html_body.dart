@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,11 +11,12 @@ import '../../../core/l10n/app_l10n.dart';
 /// Native Flutter widget renderer for Friendica's rich HTML (`status.friendica.content`
 /// produced by `BBCode::EXTERNAL`), supporting tables, code blocks, blockquotes,
 /// headings, inline images, and interactive collapsible `[spoiler]` blocks.
-class FriendicaHtmlBody extends StatelessWidget {
+class FriendicaHtmlBody extends StatefulWidget {
   const FriendicaHtmlBody({
     super.key,
     required this.html,
     this.onHashtagTap,
+    this.onBodyTap,
     this.textStyle,
     this.imageHeaders,
     this.linkColor,
@@ -24,6 +26,14 @@ class FriendicaHtmlBody extends StatelessWidget {
 
   final String html;
   final ValueChanged<String>? onHashtagTap;
+
+  /// Optional callback fired on a single short primary click/tap on plain body
+  /// text — even when [selectable] wraps the body in a [SelectionArea] (which
+  /// normally swallows taps in the gesture arena before an outer `InkWell` sees them).
+  /// Drag-to-select, right-click, long-press, active selection clearing, and
+  /// inner links/images/spoilers never trigger [onBodyTap].
+  final VoidCallback? onBodyTap;
+
   final TextStyle? textStyle;
   final Map<String, String>? imageHeaders;
   final Color? linkColor;
@@ -31,25 +41,43 @@ class FriendicaHtmlBody extends StatelessWidget {
   final bool selectable;
 
   @override
+  State<FriendicaHtmlBody> createState() => _FriendicaHtmlBodyState();
+}
+
+class _FriendicaHtmlBodyState extends State<FriendicaHtmlBody> {
+  Offset? _downPos;
+  DateTime? _downTime;
+  bool _primaryDown = false;
+  bool _moved = false;
+  bool _hadSelectionAtDown = false;
+  bool _hasSelection = false;
+  bool _innerInteractiveTapped = false;
+
+  void _markInnerInteractiveTap() {
+    _innerInteractiveTapped = true;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final cleaned = html.trim();
+    final cleaned = widget.html.trim();
     if (cleaned.isEmpty) return const SizedBox.shrink();
 
     final cs = Theme.of(context).colorScheme;
-    final baseStyle = textStyle ?? Theme.of(context).textTheme.bodyMedium!;
+    final baseStyle = widget.textStyle ?? Theme.of(context).textTheme.bodyMedium!;
 
     final htmlWidget = HtmlWidget(
       cleaned,
-      buildAsync: livePreview ? false : null,
-      enableCaching: livePreview ? false : null,
+      buildAsync: widget.livePreview ? false : null,
+      enableCaching: widget.livePreview ? false : null,
       textStyle: baseStyle.copyWith(height: 1.45),
       onTapUrl: (url) async {
+        _markInnerInteractiveTap();
         // Detect Friendica hashtag links like `/search?tag=Friendica`
         final uri = Uri.tryParse(url);
-        if (uri != null && onHashtagTap != null) {
+        if (uri != null && widget.onHashtagTap != null) {
           final tag = uri.queryParameters['tag'];
           if (tag != null && tag.isNotEmpty) {
-            onHashtagTap!(tag);
+            widget.onHashtagTap!(tag);
             return true;
           }
         }
@@ -62,8 +90,8 @@ class FriendicaHtmlBody extends StatelessWidget {
         switch (element.localName) {
           case 'a':
             return {
-              'color': _hexColor(linkColor ?? cs.primary),
-              'text-decoration': linkColor != null ? 'underline' : 'none',
+              'color': _hexColor(widget.linkColor ?? cs.primary),
+              'text-decoration': widget.linkColor != null ? 'underline' : 'none',
             };
           case 'blockquote':
             if (element.classes.contains('spoiler')) return null;
@@ -106,7 +134,10 @@ class FriendicaHtmlBody extends StatelessWidget {
         }
         // Render Friendica `[spoiler]` blockquotes as native collapsible Flutter widgets!
         if (element.localName == 'blockquote' && element.classes.contains('spoiler')) {
-          return _InlineSpoilerWidget(htmlContent: element.innerHtml);
+          return _InlineSpoilerWidget(
+            htmlContent: element.innerHtml,
+            onInteractiveTap: _markInnerInteractiveTap,
+          );
         }
         // Render clickable linked inline images (`<a href="..."><img src="..." /></a>`)
         // with our native fullscreen zoomable Lightbox when `href` targets an image!
@@ -147,8 +178,55 @@ class FriendicaHtmlBody extends StatelessWidget {
         return null;
       },
     );
-    if (!selectable || livePreview) return htmlWidget;
-    return SelectionArea(child: htmlWidget);
+    if (!widget.selectable || widget.livePreview) return htmlWidget;
+
+    final selectableWidget = SelectionArea(
+      onSelectionChanged: (content) {
+        _hasSelection = content != null && content.plainText.isNotEmpty;
+      },
+      child: htmlWidget,
+    );
+
+    if (widget.onBodyTap == null) return selectableWidget;
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        _innerInteractiveTapped = false;
+        _primaryDown =
+            (e.kind == PointerDeviceKind.touch) || (e.buttons == kPrimaryMouseButton);
+        _downPos = e.position;
+        _downTime = DateTime.now();
+        _moved = false;
+        _hadSelectionAtDown = _hasSelection;
+      },
+      onPointerMove: (e) {
+        if (!_primaryDown || _downPos == null) return;
+        if ((e.position - _downPos!).distance > 6.0) {
+          _moved = true;
+        }
+      },
+      onPointerCancel: (_) {
+        _primaryDown = false;
+      },
+      onPointerUp: (e) {
+        final shouldCheckTap = _primaryDown &&
+            !_moved &&
+            !_hadSelectionAtDown &&
+            _downTime != null &&
+            DateTime.now().difference(_downTime!).inMilliseconds < 450;
+        _primaryDown = false;
+        if (!shouldCheckTap) return;
+        // Run after synchronous gesture callbacks (links, inline images, spoilers,
+        // or SelectionArea double-tap word selection) have resolved.
+        Future.microtask(() {
+          if (!mounted) return;
+          if (_innerInteractiveTapped || _hasSelection) return;
+          widget.onBodyTap?.call();
+        });
+      },
+      child: selectableWidget,
+    );
   }
 
   /// Resolves the full-resolution image URL when an `<a>` wraps an inline `<img>`.
@@ -192,6 +270,7 @@ class FriendicaHtmlBody extends StatelessWidget {
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             onTap: () {
+              _markInnerInteractiveTap();
               if (lightboxUrl != null) {
                 _openImageLightbox(context, lightboxUrl, altText: altText);
               } else if (externalHref != null) {
@@ -209,7 +288,7 @@ class FriendicaHtmlBody extends StatelessWidget {
                     constraints: const BoxConstraints(maxHeight: 340),
                     child: CachedNetworkImage(
                       imageUrl: previewUrl,
-                      httpHeaders: imageHeaders,
+                      httpHeaders: widget.imageHeaders,
                       fit: BoxFit.contain,
                       fadeInDuration: Duration.zero,
                       fadeOutDuration: Duration.zero,
@@ -326,7 +405,7 @@ class FriendicaHtmlBody extends StatelessWidget {
                   maxScale: 5.0,
                   child: CachedNetworkImage(
                     imageUrl: imageUrl,
-                    httpHeaders: imageHeaders,
+                    httpHeaders: widget.imageHeaders,
                     fit: BoxFit.contain,
                     fadeInDuration: Duration.zero,
                     fadeOutDuration: Duration.zero,
@@ -369,8 +448,12 @@ class FriendicaHtmlBody extends StatelessWidget {
 }
 
 class _InlineSpoilerWidget extends StatefulWidget {
-  const _InlineSpoilerWidget({required this.htmlContent});
+  const _InlineSpoilerWidget({
+    required this.htmlContent,
+    this.onInteractiveTap,
+  });
   final String htmlContent;
+  final VoidCallback? onInteractiveTap;
 
   @override
   State<_InlineSpoilerWidget> createState() => _InlineSpoilerWidgetState();
@@ -394,7 +477,10 @@ class _InlineSpoilerWidgetState extends State<_InlineSpoilerWidget> {
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () => setState(() => _open = !_open),
+            onTap: () {
+              widget.onInteractiveTap?.call();
+              setState(() => _open = !_open);
+            },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(
