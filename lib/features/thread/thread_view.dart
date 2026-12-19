@@ -8,6 +8,7 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/album_photo_picker.dart';
+import '../../shared/composer_input_card.dart';
 import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/mention_autocomplete.dart';
 import '../composer/composer_dialog.dart';
@@ -487,115 +488,119 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                 ),
         ),
 
-        // Quick Inline Reply Bar
+        // Full-width Two-Row Inline Reply Composer
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
           decoration: BoxDecoration(
             color: cs.surfaceContainerLow,
             border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7))),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.reply_rounded, size: 14, color: cs.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      context.tr(
-                        'Antwort an ${(_replyTarget ?? _focal).account.effectiveName}',
-                        'Reply to ${(_replyTarget ?? _focal).account.effectiveName}',
+          child: SafeArea(
+            top: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.reply_rounded, size: 14, color: cs.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          'Antwort an ${(_replyTarget ?? _focal).account.effectiveName}',
+                          'Reply to ${(_replyTarget ?? _focal).account.effectiveName}',
+                        ),
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelSmall
+                            ?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelSmall
-                          ?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
-                      overflow: TextOverflow.ellipsis,
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () async {
+                        final res = await showComposerDialog(
+                          context,
+                          replyTo: _replyTarget ?? _focal,
+                          initialText: _quickReplyController.text,
+                        );
+                        if (res != null) {
+                          _quickReplyController.clear();
+                          _loadThread();
+                        }
+                      },
+                      child: Text(context.tr('Voll-Editor', 'Full editor')),
+                    ),
+                  ],
+                ),
+                MentionAutocompleteBar(
+                  controller: _quickReplyController,
+                  enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
+                ),
+                ComposerInputCard(
+                  textField: TextField(
+                    controller: _quickReplyController,
+                    minLines: 1,
+                    maxLines: 5,
+                    decoration: ComposerInputCard.inputDecoration(
+                      hintText: context.tr(
+                        'Kommentar schreiben…',
+                        'Write a comment…',
+                      ),
                     ),
                   ),
-                  TextButton(
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                    onPressed: () async {
-                      final res = await showComposerDialog(
-                        context,
-                        replyTo: _replyTarget ?? _focal,
-                        initialText: _quickReplyController.text,
-                      );
-                      if (res != null) {
-                        _quickReplyController.clear();
-                        _loadThread();
-                      }
-                    },
-                    child: Text(context.tr('Voll-Editor', 'Full editor')),
-                  ),
-                ],
-              ),
-              MentionAutocompleteBar(
-                controller: _quickReplyController,
-                enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
-              ),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () async {
-                      final picked = await showEmojiPicker(context);
-                      if (picked != null && mounted) {
-                        insertEmojiAtCursor(_quickReplyController, picked);
-                      }
-                    },
-                    icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
-                  ),
-                  if (ref.watch(serverCapabilitiesProvider).supportsPhotoAlbums)
+                  leadingActions: [
                     IconButton(
-                      tooltip: context.tr('Foto aus Alben einfügen', 'Insert photo from albums'),
+                      tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
                       visualDensity: VisualDensity.compact,
                       onPressed: () async {
-                        final photos = await showAlbumPhotoPicker(context);
-                        if (photos == null || photos.isEmpty || !mounted) return;
-                        final cur = _quickReplyController.text;
-                        final needsNl =
-                            cur.isNotEmpty && !cur.endsWith('\n') && !cur.endsWith(' ');
-                        final snippet = photos.map((p) => p.bbcode).join('\n');
-                        insertEmojiAtCursor(
-                          _quickReplyController,
-                          '${needsNl ? '\n' : ''}$snippet\n',
-                        );
+                        final picked = await showEmojiPicker(context);
+                        if (picked != null && mounted) {
+                          insertEmojiAtCursor(_quickReplyController, picked);
+                        }
                       },
-                      icon: const Icon(Icons.photo_library_outlined, size: 20),
+                      icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
                     ),
-                  Expanded(
-                    child: TextField(
-                      controller: _quickReplyController,
-                      minLines: 1,
-                      maxLines: 4,
-                      decoration: InputDecoration(
-                        hintText: context.tr(
-                          'Kommentar schreiben (Markdown oder BBCode)…',
-                          'Write a comment (Markdown or BBCode)…',
-                        ),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
+                    if (ref.watch(serverCapabilitiesProvider).supportsPhotoAlbums)
+                      IconButton(
+                        tooltip: context.tr('Foto aus Alben einfügen', 'Insert photo from albums'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final photos = await showAlbumPhotoPicker(context);
+                          if (photos == null || photos.isEmpty || !mounted) return;
+                          final cur = _quickReplyController.text;
+                          final needsNl =
+                              cur.isNotEmpty && !cur.endsWith('\n') && !cur.endsWith(' ');
+                          final snippet = photos.map((p) => p.bbcode).join('\n');
+                          insertEmojiAtCursor(
+                            _quickReplyController,
+                            '${needsNl ? '\n' : ''}$snippet\n',
+                          );
+                        },
+                        icon: const Icon(Icons.photo_library_outlined, size: 20),
                       ),
+                  ],
+                  trailingAction: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      minimumSize: const Size(0, 34),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    tooltip: context.tr('Antwort senden', 'Send reply'),
                     onPressed: _sendingReply ? null : _sendQuickReply,
                     icon: _sendingReply
                         ? const SizedBox(
-                            width: 18,
-                            height: 18,
+                            width: 15,
+                            height: 15,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.send_rounded),
+                        : const Icon(Icons.send_rounded, size: 16),
+                    label: Text(context.tr('Senden', 'Send')),
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ],
