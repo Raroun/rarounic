@@ -22,6 +22,7 @@ import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_omemo.dart';
 import '../../core/xmpp/xmpp_provider.dart';
 import '../../core/xmpp/xmpp_styling.dart';
+import '../../shared/composer_input_card.dart';
 import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/file_drop_zone.dart';
 import '../../shared/photo_lightbox.dart';
@@ -2628,93 +2629,96 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
               ),
             ),
           Container(
-            padding: const EdgeInsets.fromLTRB(6, 8, 8, 10),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color,
               border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
             ),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: isOmemoActive
-                      ? context.tr(
-                          'Verschlüsseltes Bild oder Datei senden (XEP-0454)',
-                          'Send encrypted image or file (XEP-0454)',
-                        )
-                      : context.tr(
-                          'Bild oder Datei senden (XEP-0363)',
-                          'Send image or file (XEP-0363)',
-                        ),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: (_uploadingFile || xmpp.status != XmppConnectionStatus.connected)
-                      ? null
-                      : () => _pickAndUploadFile(chatJid),
-                  icon: _uploadingFile
-                      ? const SizedBox(
-                          width: 17,
-                          height: 17,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.attach_file_rounded, size: 20),
-                ),
-                IconButton(
-                  tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () async {
-                    final picked = await showEmojiPicker(
-                      context,
-                      includeCustomServerEmojis: false,
-                    );
-                    if (picked != null && mounted) {
-                      insertEmojiAtCursor(_msgCtrl, picked);
-                    }
+            child: SafeArea(
+              top: false,
+              child: ComposerInputCard(
+                textField: TextField(
+                  controller: _msgCtrl,
+                  focusNode: _msgFocusNode,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onChanged: (v) {
+                    ref.read(xmppProvider.notifier).sendTypingState(chatJid, v.isNotEmpty);
+                    _typingTimer?.cancel();
+                    _typingTimer = Timer(const Duration(seconds: 4), () {
+                      ref.read(xmppProvider.notifier).sendTypingState(chatJid, false);
+                    });
                   },
-                  icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _msgCtrl,
-                    focusNode: _msgFocusNode,
-                    minLines: 1,
-                    maxLines: 3,
-                    textInputAction: TextInputAction.send,
-                    onChanged: (v) {
-                      ref.read(xmppProvider.notifier).sendTypingState(chatJid, v.isNotEmpty);
-                      _typingTimer?.cancel();
-                      _typingTimer = Timer(const Duration(seconds: 4), () {
-                        ref.read(xmppProvider.notifier).sendTypingState(chatJid, false);
-                      });
-                    },
-                    onSubmitted: (_) => sendNow(),
-                    decoration: InputDecoration(
-                      hintText: _editingMessage != null
-                          ? context.tr('Korrigierten Text eingeben…', 'Enter edited message…')
-                          : (isOmemoActive
-                              ? context.tr(
-                                  'OMEMO-verschlüsselte Nachricht…',
-                                  'OMEMO encrypted message…',
-                                )
-                              : context.tr('XMPP-Nachricht…', 'XMPP message…')),
-                      prefixIcon: isOmemoActive
-                          ? const Icon(Icons.lock_rounded, size: 17, color: Color(0xFF22C55E))
-                          : null,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
+                  onSubmitted: (_) => sendNow(),
+                  decoration: ComposerInputCard.inputDecoration(
+                    hintText: _editingMessage != null
+                        ? context.tr('Korrigierten Text eingeben…', 'Enter edited message…')
+                        : (isOmemoActive
+                            ? context.tr(
+                                'OMEMO-verschlüsselte Nachricht…',
+                                'OMEMO encrypted message…',
+                              )
+                            : context.tr('XMPP-Nachricht…', 'XMPP message…')),
+                    prefixIcon: isOmemoActive
+                        ? const Icon(Icons.lock_rounded, size: 16, color: Color(0xFF22C55E))
+                        : null,
                   ),
                 ),
-                const SizedBox(width: 6),
-                IconButton.filled(
+                leadingActions: [
+                  IconButton(
+                    tooltip: isOmemoActive
+                        ? context.tr(
+                            'Verschlüsseltes Bild oder Datei senden (XEP-0454)',
+                            'Send encrypted image or file (XEP-0454)',
+                          )
+                        : context.tr(
+                            'Bild oder Datei senden (XEP-0363)',
+                            'Send image or file (XEP-0363)',
+                          ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: (_uploadingFile || xmpp.status != XmppConnectionStatus.connected)
+                        ? null
+                        : () => _pickAndUploadFile(chatJid),
+                    icon: _uploadingFile
+                        ? const SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.attach_file_rounded, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final picked = await showEmojiPicker(
+                        context,
+                        includeCustomServerEmojis: false,
+                      );
+                      if (picked != null && mounted) {
+                        insertEmojiAtCursor(_msgCtrl, picked);
+                      }
+                    },
+                    icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                  ),
+                ],
+                trailingAction: IconButton.filled(
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(34, 34),
+                    padding: EdgeInsets.zero,
+                  ),
                   tooltip: _editingMessage != null
                       ? context.tr('Änderung senden', 'Save edit')
                       : context.tr('Senden', 'Send'),
                   onPressed: sendNow,
                   icon: Icon(
                     _editingMessage != null ? Icons.check_rounded : Icons.send_rounded,
-                    size: 18,
+                    size: 17,
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ],

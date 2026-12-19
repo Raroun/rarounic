@@ -17,6 +17,7 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/album_photo_picker.dart';
+import '../../shared/composer_input_card.dart';
 import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/file_drop_zone.dart';
 import '../../shared/responsive_dialog.dart';
@@ -1972,95 +1973,97 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             },
           ),
         ),
-        // Modern Pill Reply Bar with Clipboard Image Paste & File Picker
+        // Full-width Two-Row Reply Composer (TextField on top, Toolbar + Send underneath)
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
             border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_uploadingImage)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: LinearProgressIndicator(),
-                ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton(
-                    tooltip: context.tr('Bild hochladen', 'Upload image'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed:
-                        _uploadingImage ? null : () => _pickAndInsertImageInto(_replyCtrl),
-                    icon: const Icon(Icons.image_outlined, size: 21),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_uploadingImage)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: LinearProgressIndicator(),
                   ),
-                  IconButton(
-                    tooltip: context.tr('Aus Fotoalben auswählen', 'Pick from photo albums'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed:
-                        _uploadingImage ? null : () => _pickAndInsertAlbumPhotosInto(_replyCtrl),
-                    icon: const Icon(Icons.photo_library_outlined, size: 20),
-                  ),
-                  IconButton(
-                    tooltip: isMobilePlatform
-                        ? context.tr(
-                            'Bild aus Zwischenablage einfügen',
-                            'Insert image from clipboard',
-                          )
-                        : context.tr(
-                            'Bild aus Zwischenablage einfügen (Strg+V)',
-                            'Insert image from clipboard (Ctrl+V)',
-                          ),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _uploadingImage
-                        ? null
-                        : () => _pasteImagesFromClipboardInto(_replyCtrl, showEmptyMessage: true),
-                    icon: const Icon(Icons.content_paste_go_rounded, size: 20),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () async {
-                      final picked = await showEmojiPicker(context);
-                      if (picked != null && mounted) {
-                        insertEmojiAtCursor(_replyCtrl, picked);
-                      }
-                    },
-                    icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: TextField(
-                      controller: _replyCtrl,
-                      focusNode: _replyFocusNode,
-                      minLines: 1,
-                      maxLines: 5,
-                      decoration: InputDecoration(
-                        hintText: context.tr('Antwort schreiben…', 'Write a reply…'),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      ),
+                ComposerInputCard(
+                  textField: TextField(
+                    controller: _replyCtrl,
+                    focusNode: _replyFocusNode,
+                    minLines: 1,
+                    maxLines: 5,
+                    decoration: ComposerInputCard.inputDecoration(
+                      hintText: context.tr('Antwort schreiben…', 'Write a reply…'),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
+                  leadingActions: [
+                    IconButton(
+                      tooltip: context.tr('Bild hochladen', 'Upload image'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed:
+                          _uploadingImage ? null : () => _pickAndInsertImageInto(_replyCtrl),
+                      icon: const Icon(Icons.image_outlined, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Aus Fotoalben auswählen', 'Pick from photo albums'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed:
+                          _uploadingImage ? null : () => _pickAndInsertAlbumPhotosInto(_replyCtrl),
+                      icon: const Icon(Icons.photo_library_outlined, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: isMobilePlatform
+                          ? context.tr(
+                              'Bild aus Zwischenablage einfügen',
+                              'Insert image from clipboard',
+                            )
+                          : context.tr(
+                              'Bild aus Zwischenablage einfügen (Strg+V)',
+                              'Insert image from clipboard (Ctrl+V)',
+                            ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _uploadingImage
+                          ? null
+                          : () => _pasteImagesFromClipboardInto(_replyCtrl, showEmptyMessage: true),
+                      icon: const Icon(Icons.content_paste_go_rounded, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        final picked = await showEmojiPicker(context);
+                        if (picked != null && mounted) {
+                          insertEmojiAtCursor(_replyCtrl, picked);
+                        }
+                      },
+                      icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                    ),
+                  ],
+                  trailingAction: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      minimumSize: const Size(0, 34),
+                    ),
                     onPressed: (_sending || _uploadingImage)
                         ? null
                         : () => _sendReply(group, msgs),
                     icon: _sending
                         ? const SizedBox(
-                            width: 16,
-                            height: 16,
+                            width: 15,
+                            height: 15,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.send_rounded, size: 17),
+                        : const Icon(Icons.send_rounded, size: 16),
                     label: Text(context.tr('Senden', 'Send')),
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ],
