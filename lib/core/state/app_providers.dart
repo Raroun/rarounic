@@ -933,33 +933,272 @@ final unreadNotificationCountProvider = FutureProvider<int>((ref) async {
   }
 });
 
-/// Unread incoming Direct Messages badge count from `/api/direct_messages` (Friendica-only).
-final unreadDmCountProvider = FutureProvider<int>((ref) async {
-  final caps = ref.watch(serverCapabilitiesProvider);
-  if (!caps.supportsDirectMessages) return 0;
-  final client = ref.watch(apiClientProvider);
-  if (client == null) return 0;
-  try {
-    return await client.getUnreadDirectMessageCount();
-  } catch (_) {
-    return 0;
-  }
-});
-
-/// In-memory cache of loaded Direct Messages per active account so reopening
-/// the Messages tab renders instantaneously while refreshing in the background.
-class CachedDirectMessagesNotifier extends Notifier<List<FriendicaDirectMessage>> {
+/// Unread incoming Direct Messages badge count from `/api/direct_messages` (Friendica-only),
+/// with zero-request local updates when `MessagesView` syncs or marks messages seen.
+class UnreadDmCountNotifier extends AsyncNotifier<int> {
   @override
-  List<FriendicaDirectMessage> build() {
-    ref.watch(accountsProvider.select((a) => a.activeAccount?.id));
-    return const [];
+  Future<int> build() async {
+    final caps = ref.watch(serverCapabilitiesProvider);
+    if (!caps.supportsDirectMessages) return 0;
+    final client = ref.watch(apiClientProvider);
+    if (client == null) return 0;
+    try {
+      return await client.getUnreadDirectMessageCount();
+    } catch (_) {
+      return 0;
+    }
   }
 
-  void update(List<FriendicaDirectMessage> messages) => state = messages;
+  /// Updates the unread DM badge immediately from already-loaded DM state
+  /// without firing an extra `/api/direct_messages` HTTP request.
+  void setLocalCount(int count) {
+    state = AsyncData(count < 0 ? 0 : count);
+  }
+}
+
+final unreadDmCountProvider =
+    AsyncNotifierProvider<UnreadDmCountNotifier, int>(UnreadDmCountNotifier.new);
+
+/// Persistent + in-memory cache of Direct Messages per active account so
+/// opening or returning to Private Messages renders instantaneously while
+/// delta-syncing (`since_id`) quietly in the background.
+class CachedDirectMessagesState {
+  const CachedDirectMessagesState({
+    this.messages = const [],
+    this.fetchedThreadUris = const {},
+    this.threadHasMore = const {},
+    this.oldestInboxId = 0,
+    this.hydratedFromDisk = false,
+  });
+
+  final List<FriendicaDirectMessage> messages;
+
+  /// Conversation `parentUri`s whose initial server history page has already
+  /// been fetched in this session (prevents redundant fetches on tab/chat switch).
+  final Set<String> fetchedThreadUris;
+
+  /// Conversation `parentUri` -> whether older messages may still exist on the server.
+  final Map<String, bool> threadHasMore;
+
+  /// Lowest message ID seen via the inbox list (`/api/direct_messages/all`),
+  /// tracked separately from deep single-conversation fetches for accurate sidebar pagination.
+  final int oldestInboxId;
+
+  final bool hydratedFromDisk;
+
+  int get highestId {
+    int maxId = 0;
+    for (final m in messages) {
+      if (m.id > maxId) maxId = m.id;
+    }
+    return maxId;
+  }
+
+  CachedDirectMessagesState copyWith({
+    List<FriendicaDirectMessage>? messages,
+    Set<String>? fetchedThreadUris,
+    Map<String, bool>? threadHasMore,
+    int? oldestInboxId,
+    bool? hydratedFromDisk,
+  }) =>
+      CachedDirectMessagesState(
+        messages: messages ?? this.messages,
+        fetchedThreadUris: fetchedThreadUris ?? this.fetchedThreadUris,
+        threadHasMore: threadHasMore ?? this.threadHasMore,
+        oldestInboxId: oldestInboxId ?? this.oldestInboxId,
+        hydratedFromDisk: hydratedFromDisk ?? this.hydratedFromDisk,
+      );
+}
+
+class CachedDirectMessagesNotifier extends Notifier<CachedDirectMessagesState> {
+  String _accountId = '';
+  Future<void>? _hydrateFuture;
+
+  @override
+  CachedDirectMessagesState build() {
+    _accountId = ref.watch(accountsProvider.select((a) => a.activeAccount?.id)) ?? '';
+    _hydrateFuture = null;
+    return const CachedDirectMessagesState();
+  }
+
+  /// Hydrates cached DMs from SQLite once per active account (typically <5 ms).
+  Future<void> ensureHydrated() {
+    if (state.hydratedFromDisk || _accountId.isEmpty) {
+      return Future.value();
+    }
+    return _hydrateFuture ??= _hydrateFromDisk(_accountId);
+  }
+
+  Future<void> _hydrateFromDisk(String accountId) async {
+    try {
+      final disk = await ref
+          .read(localDatabaseProvider)
+          .loadCachedDirectMessages(accountId, limit: 500);
+      if (accountId != _accountId) return;
+      if (disk.isEmpty) {
+        state = state.copyWith(hydratedFromDisk: true);
+        return;
+      }
+      // Keep any newer in-memory messages taking precedence over disk copies.
+      final byId = <int, FriendicaDirectMessage>{
+        for (final m in disk) m.id: m,
+        for (final m in state.messages) m.id: m,
+      };
+      final merged = byId.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+      final computedOldest = state.oldestInboxId > 0
+          ? state.oldestInboxId
+          : merged.last.id;
+      state = state.copyWith(
+        messages: merged,
+        oldestInboxId: computedOldest,
+        hydratedFromDisk: true,
+      );
+    } catch (_) {
+      if (accountId == _accountId) {
+        state = state.copyWith(hydratedFromDisk: true);
+      }
+    }
+  }
+
+  /// Merges incoming messages (delta sync, pagination, conversation fetch, or
+  /// newly sent DM) into memory and persists them to SQLite.
+  void mergeMessages(
+    List<FriendicaDirectMessage> incoming, {
+    bool isInboxBatch = false,
+    String? fetchedThreadUri,
+    bool? threadHasMore,
+  }) {
+    final accountId = _accountId;
+    final byId = <int, FriendicaDirectMessage>{
+      for (final m in state.messages) m.id: m,
+      for (final m in incoming) m.id: m,
+    };
+    final merged = byId.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+
+    int nextOldestInbox = state.oldestInboxId;
+    if (isInboxBatch && incoming.isNotEmpty) {
+      final batchMin = incoming.fold<int>(
+        incoming.first.id,
+        (prev, m) => m.id < prev ? m.id : prev,
+      );
+      if (nextOldestInbox == 0 || batchMin < nextOldestInbox) {
+        nextOldestInbox = batchMin;
+      }
+    }
+
+    final nextFetched = fetchedThreadUri != null && fetchedThreadUri.isNotEmpty
+        ? {...state.fetchedThreadUris, fetchedThreadUri}
+        : state.fetchedThreadUris;
+    final nextHasMore = (fetchedThreadUri != null &&
+            fetchedThreadUri.isNotEmpty &&
+            threadHasMore != null)
+        ? {...state.threadHasMore, fetchedThreadUri: threadHasMore}
+        : state.threadHasMore;
+
+    state = state.copyWith(
+      messages: merged,
+      fetchedThreadUris: nextFetched,
+      threadHasMore: nextHasMore,
+      oldestInboxId: nextOldestInbox,
+    );
+
+    if (accountId.isNotEmpty && incoming.isNotEmpty) {
+      unawaited(
+        ref.read(localDatabaseProvider).upsertDirectMessages(accountId, incoming),
+      );
+    }
+  }
+
+  /// Reconciles a manual full top-page refresh: updates all returned messages
+  /// and prunes messages inside the returned ID window that were deleted on
+  /// another device.
+  void reconcileTopWindow(List<FriendicaDirectMessage> latestPage) {
+    final accountId = _accountId;
+    if (latestPage.isEmpty) {
+      state = state.copyWith(messages: const [], oldestInboxId: 0);
+      return;
+    }
+    int minId = latestPage.first.id;
+    int maxId = latestPage.first.id;
+    final keepIds = <int>{};
+    for (final m in latestPage) {
+      if (m.id < minId) minId = m.id;
+      if (m.id > maxId) maxId = m.id;
+      keepIds.add(m.id);
+    }
+
+    final byId = <int, FriendicaDirectMessage>{};
+    for (final m in state.messages) {
+      // Keep older cached messages outside the refreshed top window,
+      // and keep messages inside the window only if still present on server.
+      if (m.id < minId || keepIds.contains(m.id)) {
+        byId[m.id] = m;
+      }
+    }
+    for (final m in latestPage) {
+      byId[m.id] = m;
+    }
+    final merged = byId.values.toList()..sort((a, b) => b.id.compareTo(a.id));
+    final nextOldestInbox =
+        state.oldestInboxId == 0 ? minId : (minId < state.oldestInboxId ? minId : state.oldestInboxId);
+
+    state = state.copyWith(
+      messages: merged,
+      oldestInboxId: nextOldestInbox,
+    );
+
+    if (accountId.isNotEmpty) {
+      final db = ref.read(localDatabaseProvider);
+      unawaited(db.upsertDirectMessages(accountId, latestPage));
+      unawaited(
+        db.pruneMissingDirectMessagesInRange(
+          accountId,
+          minId: minId,
+          maxId: maxId,
+          keepIds: keepIds,
+        ),
+      );
+    }
+  }
+
+  void markSeenLocally(Iterable<int> ids) {
+    final idSet = ids.toSet();
+    if (idSet.isEmpty) return;
+    final accountId = _accountId;
+    final updated = <FriendicaDirectMessage>[];
+    final nextList = state.messages.map((m) {
+      if (idSet.contains(m.id) && !m.seen) {
+        final seenMsg = m.copyWith(seen: true);
+        updated.add(seenMsg);
+        return seenMsg;
+      }
+      return m;
+    }).toList();
+    if (updated.isEmpty) return;
+    state = state.copyWith(messages: nextList);
+    if (accountId.isNotEmpty) {
+      unawaited(
+        ref.read(localDatabaseProvider).upsertDirectMessages(accountId, updated),
+      );
+    }
+  }
+
+  void removeMessages(Iterable<int> ids) {
+    final idSet = ids.toSet();
+    if (idSet.isEmpty) return;
+    final accountId = _accountId;
+    final nextList = state.messages.where((m) => !idSet.contains(m.id)).toList();
+    state = state.copyWith(messages: nextList);
+    if (accountId.isNotEmpty) {
+      unawaited(
+        ref.read(localDatabaseProvider).deleteCachedDirectMessages(accountId, idSet),
+      );
+    }
+  }
 }
 
 final cachedDirectMessagesProvider =
-    NotifierProvider<CachedDirectMessagesNotifier, List<FriendicaDirectMessage>>(
+    NotifierProvider<CachedDirectMessagesNotifier, CachedDirectMessagesState>(
   CachedDirectMessagesNotifier.new,
 );
 

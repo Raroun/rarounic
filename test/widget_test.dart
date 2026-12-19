@@ -1464,4 +1464,77 @@ void main() {
       expect(owner.rankWeight, lessThan(offlineMember.rankWeight));
     });
   });
+
+  group('DirectMessage SQLite serialization & single-DM parsing', () {
+    test('FriendicaDirectMessage round-trips cleanly through toJson / fromJson', () {
+      final original = FriendicaDirectMessage(
+        id: 4242,
+        title: 'Performance',
+        text: '<p>Hallo Welt!</p>',
+        createdAt: DateTime.utc(2026, 12, 19, 10, 20, 30),
+        senderId: 12,
+        senderName: 'VegOS',
+        senderScreenName: 'vegos_f06',
+        senderAvatar: 'https://example.org/avatar/vegos.png',
+        recipientId: 1,
+        recipientName: 'Raroun',
+        recipientScreenName: 'raroun',
+        recipientAvatar: 'https://example.org/avatar/raroun.png',
+        uri: 'https://example.org/mail/4242',
+        parentUri: 'https://example.org/mail/1000',
+        seen: false,
+      );
+
+      final roundTripped = FriendicaDirectMessage.fromJson(original.toJson());
+      expect(roundTripped.id, original.id);
+      expect(roundTripped.title, original.title);
+      expect(roundTripped.text, original.text);
+      expect(roundTripped.createdAt.toUtc(), original.createdAt.toUtc());
+      expect(roundTripped.senderId, original.senderId);
+      expect(roundTripped.senderName, original.senderName);
+      expect(roundTripped.senderScreenName, original.senderScreenName);
+      expect(roundTripped.senderAvatar, original.senderAvatar);
+      expect(roundTripped.recipientId, original.recipientId);
+      expect(roundTripped.recipientName, original.recipientName);
+      expect(roundTripped.recipientScreenName, original.recipientScreenName);
+      expect(roundTripped.recipientAvatar, original.recipientAvatar);
+      expect(roundTripped.uri, original.uri);
+      expect(roundTripped.parentUri, original.parentUri);
+      expect(roundTripped.threadUri, original.threadUri);
+      expect(roundTripped.seen, isFalse);
+    });
+
+    test('parseSingleDirectMessage handles top-level, wrapped, and error payloads', () {
+      final direct = FriendicaApiClient.parseSingleDirectMessage({
+        'id': 99,
+        'title': 'Hi',
+        'text': '<p>Antwort</p>',
+        'created_at': '2026-12-19T11:00:00Z',
+        'sender_id': 1,
+        'sender_screen_name': 'raroun',
+        'recipient_id': 2,
+        'recipient_screen_name': 'vegos_f06',
+        'friendica_uri': 'urn:mail:99',
+        'friendica_parent_uri': 'urn:mail:1',
+        'friendica_seen': true,
+      });
+      expect(direct, isNotNull);
+      expect(direct!.id, 99);
+      expect(direct.threadUri, 'urn:mail:1');
+
+      final wrapped = FriendicaApiClient.parseSingleDirectMessage({
+        'direct_message': {
+          'id': 100,
+          'text': 'Ok',
+          'sender_screen_name': 'raroun',
+          'recipient_screen_name': 'vegos_f06',
+        },
+      });
+      expect(wrapped, isNotNull);
+      expect(wrapped!.id, 100);
+
+      expect(FriendicaApiClient.parseSingleDirectMessage({'error': -1}), isNull);
+      expect(FriendicaApiClient.parseSingleDirectMessage(null), isNull);
+    });
+  });
 }

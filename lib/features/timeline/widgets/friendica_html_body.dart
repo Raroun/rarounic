@@ -19,6 +19,7 @@ class FriendicaHtmlBody extends StatelessWidget {
     this.imageHeaders,
     this.linkColor,
     this.livePreview = false,
+    this.selectable = true,
   });
 
   final String html;
@@ -27,6 +28,7 @@ class FriendicaHtmlBody extends StatelessWidget {
   final Map<String, String>? imageHeaders;
   final Color? linkColor;
   final bool livePreview;
+  final bool selectable;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +38,7 @@ class FriendicaHtmlBody extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final baseStyle = textStyle ?? Theme.of(context).textTheme.bodyMedium!;
 
-    return HtmlWidget(
+    final htmlWidget = HtmlWidget(
       cleaned,
       buildAsync: livePreview ? false : null,
       enableCaching: livePreview ? false : null,
@@ -145,6 +147,8 @@ class FriendicaHtmlBody extends StatelessWidget {
         return null;
       },
     );
+    if (!selectable || livePreview) return htmlWidget;
+    return SelectionArea(child: htmlWidget);
   }
 
   /// Resolves the full-resolution image URL when an `<a>` wraps an inline `<img>`.

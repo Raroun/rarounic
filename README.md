@@ -37,7 +37,7 @@ Auf dem Rechner nutzt Rarounic den Platz, den ein großer Bildschirm bietet:
 - **Vollbild-Lightbox mit Diashow:** Blättere durch Bilder aus Beiträgen, Alben, Profilen und XMPP-Chats per `←`/`→`, starte eine Diashow mit der `Leertaste` und springe über den Filmstreifen direkt zu jedem Foto.
 - **Angedockter XMPP-Chat:** Blende deinen Chat direkt neben den Streams ein und aus.
 - **Großzügige Eingabemasken:** Dialoge für Events, private Nachrichten, Alt-Texte (mit Zoom-Vorschau neben dem Textfeld) und Kreise nutzen die Fensterbreite sinnvoll aus.
-- **Portable Windows-Version:** Eine einzelne `.exe` ohne Installation für den USB-Stick. Alle Daten bleiben im Ordner `RarounicData` daneben und lassen sich mit einem Master-Kennwort schützen, falls der Stick einmal verloren geht.
+- **Portable-Modus (Windows & Linux):** Für Windows als einzelne `.exe` ohne Installation und für Linux als eigenes `Rarounic-Linux-Portable.tar.gz` (oder indem du einfach eine leere Datei `portable.txt` neben der `rarounic`-Binary anlegst). Ideal für den USB-Stick: Alle Daten bleiben im Ordner `RarounicData` daneben und lassen sich mit einem Master-Kennwort (AES-256-GCM) schützen, falls der Stick einmal verloren geht.
 
 ---
 
@@ -94,7 +94,7 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 
 - **Nur deine Server:** Rarounic kommuniziert ausschließlich mit deiner Friendica-Instanz (und optional deinem XMPP-Server). Es gibt keine Telemetrie, keine Werbung und keine Drittanbieter-Dienste.
 - **EXIF- & GPS-Bereinigung auf deinem Gerät:** Standardmäßig entfernt Rarounic GPS-Standortdaten (oder auf Wunsch sämtliche EXIF-Metadaten) verlustfrei lokal, bevor ein Foto an deinen Server gesendet wird.
-- **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Windows-Portable-Modus über dein Master-Kennwort (AES-256-GCM) geschützt.
+- **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Portable-Modus (Windows & Linux) über dein Master-Kennwort (AES-256-GCM) geschützt.
 
 ---
 
@@ -156,7 +156,7 @@ On your computer, Rarounic makes good use of the space a larger screen provides:
 - **Fullscreen lightbox & slideshow:** Flip through photos from posts, albums, profiles, and XMPP chats with `←`/`→`, start a slideshow with `Space`, and jump directly to any photo via the bottom filmstrip.
 - **Docked XMPP chat:** Show or hide your chat panel right beside your streams.
 - **Spacious input dialogs:** Dialogs for events, direct messages, alt text (with a zoom preview next to the text field), and circles make full use of the window width.
-- **Portable Windows edition:** A single `.exe` requiring no installation, ideal for a USB drive. All data stays in a `RarounicData` folder next to it and can be protected with a master password in case the drive is ever lost.
+- **Portable mode (Windows & Linux):** Available on Windows as a single zero-install `.exe` and on Linux as a dedicated `Rarounic-Linux-Portable.tar.gz` (or by placing an empty `portable.txt` next to the `rarounic` binary). Ideal for a USB drive: all data stays in a `RarounicData` folder right beside it and can be protected with a master password (AES-256-GCM) in case the drive is ever lost.
 
 ---
 
@@ -213,7 +213,7 @@ Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported a
 
 - **Only your servers:** Rarounic talks exclusively to your Friendica instance (and optionally your XMPP server). There is no telemetry, no ads, and no third-party services.
 - **On-device EXIF & GPS stripping:** By default, Rarounic losslessly removes GPS location data (or optionally all EXIF metadata) locally on your device before any photo is uploaded to your server.
-- **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (AES-256-GCM) in Windows Portable mode.
+- **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (AES-256-GCM) in Portable mode (Windows & Linux).
 
 ---
 
