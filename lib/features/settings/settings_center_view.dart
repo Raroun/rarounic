@@ -1838,8 +1838,8 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                       Text(
                         MasterPasswordService.isActive
                             ? context.tr(
-                                'Aktiv: Zugangsdaten & OMEMO-Schlüssel sind mit deinem Master-Kennwort (PBKDF2-SHA256 + AES-256-GCM) geschützt und auf jedem PC portabel nutzbar.',
-                                'Active: Credentials & OMEMO keys are protected with your master password (PBKDF2-SHA256 + AES-256-GCM) and portable across PCs.',
+                                'Aktiv: Zugangsdaten & OMEMO-Schlüssel sind mit deinem Master-Kennwort (Argon2id + AES-256-GCM + XChaCha20-Poly1305) geschützt und auf jedem PC portabel nutzbar.',
+                                'Active: Credentials & OMEMO keys are protected with your master password (Argon2id + AES-256-GCM + XChaCha20-Poly1305) and portable across PCs.',
                               )
                             : context.tr(
                                 'Aktuell über den Betriebssystem-Schlüsselspeicher (DPAPI / Keystore / Keychain) geschützt. Für USB-Sticks oder gemeinsamen PC-Zugriff kannst du zusätzlich ein Master-Kennwort aktivieren.',

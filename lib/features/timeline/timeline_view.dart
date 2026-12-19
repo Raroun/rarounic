@@ -690,14 +690,43 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   }
 
   void _scrollToTopOfNewStatuses() {
-    _clearAllUnseenAndSaveMarker();
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        _scrollController.position.minScrollExtent,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
+    final newest = _pendingNewStatuses.isNotEmpty
+        ? _pendingNewStatuses.first
+        : (_statuses.isNotEmpty ? _statuses.first : null);
+    setState(() {
+      if (_pendingNewStatuses.isNotEmpty) {
+        final seenIds = <String>{};
+        final combined = <FriendicaStatus>[];
+        for (final s in _pendingNewStatuses) {
+          if (seenIds.add(s.id)) combined.add(s);
+        }
+        for (final s in _statuses) {
+          if (seenIds.add(s.id)) combined.add(s);
+        }
+        _statuses = combined;
+        _pendingNewStatuses = [];
+      }
+      _unseenNewIds.clear();
+      _unseenItemKeys.clear();
+    });
+
+    final client = ref.read(apiClientProvider);
+    if (widget.spec.kind == 'home' && client != null && newest != null) {
+      client.saveMarker(timeline: 'home', lastReadId: newest.id);
     }
+
+    // Folding `_pendingNewStatuses` into `_statuses` resets the center sliver's
+    // top to exact scroll offset 0.0 (newest post at index 0), avoiding Flutter's
+    // lazy negative `minScrollExtent` underestimate when jumping past dozens of posts.
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0.0);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      if (_scrollController.offset != 0.0) {
+        _scrollController.jumpTo(0.0);
+      }
+    });
   }
 
   Future<void> _loadMore() async {

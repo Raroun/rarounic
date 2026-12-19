@@ -19,16 +19,17 @@ import 'master_password_service.dart';
 ///   via `crypt32.dll`), bound to the current Windows user account (`dpapi:...`).
 /// - **Android**: Hardware-backed **AndroidKeyStore** (AES-256-GCM KEK via native
 ///   `MainActivity.kt`) protecting a 256-bit master key -> vault entries encrypted
-///   with **AES-256-GCM** (`aes256gcm:...`).
+///   with a dual-cipher **AES-256-GCM + XChaCha20-Poly1305** cascade (`vault2:...`).
 /// - **iOS**: Native **iOS Keychain** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`
-///   via `AppDelegate.swift`) protecting a 256-bit master key -> **AES-256-GCM**.
+///   via `AppDelegate.swift`) protecting a 256-bit master key -> `vault2:...`.
 /// - **macOS**: Native **macOS Keychain** (`/usr/bin/security`) protecting a 256-bit
-///   master key -> **AES-256-GCM**.
+///   master key -> `vault2:...`.
 /// - **Linux**: Native **Secret Service / GNOME Keyring / KWallet** (`secret-tool`),
 ///   with automatic machine-bound HKDF-SHA256 (`/etc/machine-id` + `0600` salt) fallback
-///   on minimal/headless distros -> **AES-256-GCM**.
+///   on minimal/headless distros -> `vault2:...`.
 ///
-/// Legacy `b64:` entries are transparently migrated to encrypted storage on read.
+/// Legacy `aes256gcm:` and `b64:` entries remain fully readable and are
+/// transparently upgraded on disk to `vault2:` on read.
 class SecureTokenStore {
   SecureTokenStore({
     Future<Directory> Function()? directoryProvider,
@@ -40,6 +41,12 @@ class SecureTokenStore {
   static const _keychainService = 'space.opensocial.rarounic';
   static const _keychainAccount = 'vault_master_key_v1';
   static const _aesPrefix = 'aes256gcm:';
+  static const _vaultV2Prefix = 'vault2:';
+
+  /// Returns true if [value] uses any Rarounic authenticated local vault cipher
+  /// (`vault2:` AES-256-GCM + XChaCha20-Poly1305 cascade, or legacy `aes256gcm:`).
+  static bool isEncryptedPayload(String value) =>
+      value.startsWith(_vaultV2Prefix) || value.startsWith(_aesPrefix);
 
   final Future<Directory> Function() _directoryProvider;
   final Future<Uint8List> Function()? _customMasterKeyProvider;
@@ -90,30 +97,32 @@ class SecureTokenStore {
     final map = await _readAllRaw();
     if (_customMasterKeyProvider != null) {
       final mk = await _getMasterKey();
-      map[key] = await encryptAes256Gcm(value, mk);
+      map[key] = await encryptVaultValue(value, mk);
     } else if (MasterPasswordService.activeKey != null) {
-      // Master Password mode (e.g. Portable USB): encrypt with user-derived AES-256-GCM key
-      // so the vault is protected against theft AND works seamlessly across different PCs.
-      map[key] = await encryptAes256Gcm(value, MasterPasswordService.activeKey!);
+      // Master Password mode (e.g. Portable USB): encrypt with user-derived
+      // AES-256-GCM + XChaCha20-Poly1305 cascade so the vault is protected
+      // against theft AND works seamlessly across different PCs.
+      map[key] = await encryptVaultValue(value, MasterPasswordService.activeKey!);
     } else if (Platform.isWindows) {
       final encrypted = _WinDpapi.protect(Uint8List.fromList(utf8.encode(value)));
       map[key] = 'dpapi:${base64Encode(encrypted)}';
     } else {
       final mk = await _getMasterKey();
-      map[key] = await encryptAes256Gcm(value, mk);
+      map[key] = await encryptVaultValue(value, mk);
     }
     await _writeAllRaw(map);
   }
 
-  /// Reads every currently decryptable entry and re-encrypts the vault with [newKey].
+  /// Reads every currently decryptable entry and re-encrypts the vault with [newKey]
+  /// using the hardened `vault2:` (AES-256-GCM + XChaCha20-Poly1305) cascade.
   Future<void> reencryptAllWithKey(Uint8List newKey) async {
     final raw = await _readAllRaw();
     if (raw.isEmpty) return;
     final updated = <String, String>{};
     for (final entry in raw.entries) {
-      final plain = await read(key: entry.key);
+      final plain = await read(key: entry.key, upgradeLegacyOnRead: false);
       if (plain != null) {
-        updated[entry.key] = await encryptAes256Gcm(plain, newKey);
+        updated[entry.key] = await encryptVaultValue(plain, newKey);
       } else {
         updated[entry.key] = entry.value;
       }
@@ -121,7 +130,7 @@ class SecureTokenStore {
     await _writeAllRaw(updated);
   }
 
-  Future<String?> read({required String key}) async {
+  Future<String?> read({required String key, bool upgradeLegacyOnRead = true}) async {
     final map = await _readAllRaw();
     final stored = map[key];
     if (stored == null) return null;
@@ -137,12 +146,30 @@ class SecureTokenStore {
       }
     }
 
+    if (stored.startsWith(_vaultV2Prefix)) {
+      try {
+        final mk = (_customMasterKeyProvider == null && MasterPasswordService.activeKey != null)
+            ? MasterPasswordService.activeKey!
+            : await _getMasterKey();
+        return await decryptVaultValue(stored, mk);
+      } catch (_) {
+        return null;
+      }
+    }
+
     if (stored.startsWith(_aesPrefix)) {
       try {
         final mk = (_customMasterKeyProvider == null && MasterPasswordService.activeKey != null)
             ? MasterPasswordService.activeKey!
             : await _getMasterKey();
-        return await decryptAes256Gcm(stored, mk);
+        final plain = await decryptAes256Gcm(stored, mk);
+        if (upgradeLegacyOnRead) {
+          // Transparently upgrade legacy aes256gcm: entry on disk to vault2: cascade
+          // (preserving the same master key).
+          map[key] = await encryptVaultValue(plain, mk);
+          await _writeAllRaw(map);
+        }
+        return plain;
       } catch (_) {
         return null;
       }
@@ -151,8 +178,10 @@ class SecureTokenStore {
     if (stored.startsWith('b64:')) {
       try {
         final plain = utf8.decode(base64Decode(stored.substring(4)));
-        // Transparently upgrade legacy b64 entry to strong authenticated encryption!
-        await write(key: key, value: plain);
+        if (upgradeLegacyOnRead) {
+          // Transparently upgrade legacy b64 entry to strong authenticated encryption!
+          await write(key: key, value: plain);
+        }
         return plain;
       } catch (_) {
         return null;
@@ -170,10 +199,125 @@ class SecureTokenStore {
   }
 
   // ---------------------------------------------------------------------------
-  // AES-256-GCM Authenticated Encryption (Android, iOS, macOS, Linux)
+  // Dual-Cipher AEAD Cascade (vault2: AES-256-GCM + XChaCha20-Poly1305)
+  // & Legacy AES-256-GCM Compatibility
   // ---------------------------------------------------------------------------
 
-  /// Encrypts [plaintext] using AES-256-GCM with a fresh 12-byte CSPRNG nonce.
+  static Future<({Uint8List aesKey, Uint8List xchachaKey})> _deriveCascadeSubkeys(
+    Uint8List masterKey32,
+  ) async {
+    final hkdf = crypto.Hkdf(hmac: crypto.Hmac.sha256(), outputLength: 32);
+    final ikm = crypto.SecretKey(masterKey32);
+    final salt = utf8.encode('rarounic-vault-v2');
+    final k1 = await hkdf.deriveKey(
+      secretKey: ikm,
+      nonce: salt,
+      info: utf8.encode('layer1-aes256gcm'),
+    );
+    final k2 = await hkdf.deriveKey(
+      secretKey: ikm,
+      nonce: salt,
+      info: utf8.encode('layer2-xchacha20poly1305'),
+    );
+    return (
+      aesKey: Uint8List.fromList(await k1.extractBytes()),
+      xchachaKey: Uint8List.fromList(await k2.extractBytes()),
+    );
+  }
+
+  /// Encrypts [plaintext] using a two-layer authenticated cipher cascade:
+  /// 1. Inner layer: **AES-256-GCM** (fresh 12-byte CSPRNG nonce, HKDF subkey #1)
+  /// 2. Outer layer: **XChaCha20-Poly1305** (fresh 24-byte CSPRNG nonce, HKDF subkey #2)
+  ///
+  /// Output format: `vault2:<base64(nonce2[24] || outerCiphertext || poly1305Mac[16])>`.
+  static Future<String> encryptVaultValue(String plaintext, Uint8List key32) async {
+    final subkeys = await _deriveCascadeSubkeys(key32);
+    try {
+      // Inner layer: AES-256-GCM
+      final nonce1 = _randomBytes(12);
+      final aes = crypto.AesGcm.with256bits();
+      final innerBox = await aes.encrypt(
+        utf8.encode(plaintext),
+        secretKey: crypto.SecretKey(subkeys.aesKey),
+        nonce: nonce1,
+      );
+      final innerBytes = Uint8List(12 + innerBox.cipherText.length + innerBox.mac.bytes.length)
+        ..setRange(0, 12, nonce1)
+        ..setRange(12, 12 + innerBox.cipherText.length, innerBox.cipherText)
+        ..setRange(
+          12 + innerBox.cipherText.length,
+          12 + innerBox.cipherText.length + innerBox.mac.bytes.length,
+          innerBox.mac.bytes,
+        );
+
+      // Outer layer: XChaCha20-Poly1305 (256-bit key, 192-bit nonce)
+      final nonce2 = _randomBytes(24);
+      final xchacha = crypto.Xchacha20.poly1305Aead();
+      final outerBox = await xchacha.encrypt(
+        innerBytes,
+        secretKey: crypto.SecretKey(subkeys.xchachaKey),
+        nonce: nonce2,
+      );
+      final outerBytes = Uint8List(24 + outerBox.cipherText.length + outerBox.mac.bytes.length)
+        ..setRange(0, 24, nonce2)
+        ..setRange(24, 24 + outerBox.cipherText.length, outerBox.cipherText)
+        ..setRange(
+          24 + outerBox.cipherText.length,
+          24 + outerBox.cipherText.length + outerBox.mac.bytes.length,
+          outerBox.mac.bytes,
+        );
+      return '$_vaultV2Prefix${base64Encode(outerBytes)}';
+    } finally {
+      subkeys.aesKey.fillRange(0, subkeys.aesKey.length, 0);
+      subkeys.xchachaKey.fillRange(0, subkeys.xchachaKey.length, 0);
+    }
+  }
+
+  /// Decrypts and authenticates either a hardened `vault2:...` cascade payload
+  /// or a legacy `aes256gcm:...` payload using [key32].
+  static Future<String> decryptVaultValue(String encoded, Uint8List key32) async {
+    if (encoded.startsWith(_aesPrefix)) {
+      return decryptAes256Gcm(encoded, key32);
+    }
+    if (!encoded.startsWith(_vaultV2Prefix)) {
+      throw const FormatException('Missing vault2/aes256gcm prefix');
+    }
+    final outerRaw = base64Decode(encoded.substring(_vaultV2Prefix.length));
+    if (outerRaw.length < 24 + 16 + 12 + 16) {
+      throw const FormatException('Truncated vault2 payload');
+    }
+    final subkeys = await _deriveCascadeSubkeys(key32);
+    try {
+      // Unwrap outer XChaCha20-Poly1305 layer first (verifies Poly1305 MAC)
+      final nonce2 = outerRaw.sublist(0, 24);
+      final outerCt = outerRaw.sublist(24, outerRaw.length - 16);
+      final outerMac = outerRaw.sublist(outerRaw.length - 16);
+      final xchacha = crypto.Xchacha20.poly1305Aead();
+      final innerRaw = await xchacha.decrypt(
+        crypto.SecretBox(outerCt, nonce: nonce2, mac: crypto.Mac(outerMac)),
+        secretKey: crypto.SecretKey(subkeys.xchachaKey),
+      );
+      if (innerRaw.length < 12 + 16) {
+        throw const FormatException('Truncated vault2 inner payload');
+      }
+
+      // Unwrap inner AES-256-GCM layer (verifies GCM MAC)
+      final nonce1 = innerRaw.sublist(0, 12);
+      final innerCt = innerRaw.sublist(12, innerRaw.length - 16);
+      final innerMac = innerRaw.sublist(innerRaw.length - 16);
+      final aes = crypto.AesGcm.with256bits();
+      final plainBytes = await aes.decrypt(
+        crypto.SecretBox(innerCt, nonce: nonce1, mac: crypto.Mac(innerMac)),
+        secretKey: crypto.SecretKey(subkeys.aesKey),
+      );
+      return utf8.decode(plainBytes);
+    } finally {
+      subkeys.aesKey.fillRange(0, subkeys.aesKey.length, 0);
+      subkeys.xchachaKey.fillRange(0, subkeys.xchachaKey.length, 0);
+    }
+  }
+
+  /// Legacy AES-256-GCM encryption helper kept for backward-compatibility tests.
   /// Output format: `aes256gcm:<base64(nonce[12] || ciphertext || mac[16])>`.
   static Future<String> encryptAes256Gcm(String plaintext, Uint8List key32) async {
     final rng = Random.secure();

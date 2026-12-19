@@ -845,15 +845,15 @@ class LocalDatabase {
       for (final r in rows) {
         final raw = r['v'] as String;
         String? plain = raw;
-        if (raw.startsWith('aes256gcm:')) {
+        if (SecureTokenStore.isEncryptedPayload(raw)) {
           if (oldKey == null) continue;
           try {
-            plain = await SecureTokenStore.decryptAes256Gcm(raw, oldKey);
+            plain = await SecureTokenStore.decryptVaultValue(raw, oldKey);
           } catch (_) {
             continue;
           }
         }
-        final encrypted = await SecureTokenStore.encryptAes256Gcm(plain, newKey);
+        final encrypted = await SecureTokenStore.encryptVaultValue(plain, newKey);
         await txn.update(
           'xmpp_omemo_kv',
           {'v': encrypted},
@@ -867,15 +867,15 @@ class LocalDatabase {
   Future<String> _encodeOmemoValue(String plain) async {
     final mk = MasterPasswordService.activeKey;
     if (mk == null) return plain;
-    return SecureTokenStore.encryptAes256Gcm(plain, mk);
+    return SecureTokenStore.encryptVaultValue(plain, mk);
   }
 
   Future<String?> _decodeOmemoValue(String stored) async {
-    if (!stored.startsWith('aes256gcm:')) return stored;
+    if (!SecureTokenStore.isEncryptedPayload(stored)) return stored;
     final mk = MasterPasswordService.activeKey;
     if (mk == null) return null;
     try {
-      return await SecureTokenStore.decryptAes256Gcm(stored, mk);
+      return await SecureTokenStore.decryptVaultValue(stored, mk);
     } catch (_) {
       return null;
     }

@@ -1664,8 +1664,8 @@
         <a class="hero-badge" id="release-badge" href="https://github.com/Raroun/rarounic/releases" target="_blank"
           rel="noopener">
           <span class="dot"></span>
-          <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.3</strong> · Open Source (AGPL-3.0)</span>
-          <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.3</strong> · Open Source (AGPL-3.0)</span>
+          <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.4</strong> · Open Source (AGPL-3.0)</span>
+          <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.4</strong> · Open Source (AGPL-3.0)</span>
         </a>
 
         <h1>
@@ -2482,7 +2482,8 @@
             </p>
             <div class="f-tags">
               <span class="f-tag">.ics Export</span>
-              <span class="f-tag"><span data-i18n-de>Private Nachrichten</span><span data-i18n-en>Direct Messages</span></span>
+              <span class="f-tag"><span data-i18n-de>Private Nachrichten</span><span data-i18n-en>Direct
+                  Messages</span></span>
               <span class="f-tag"><span data-i18n-de>Auto-Entwürfe</span><span data-i18n-en>Auto-Drafts</span></span>
             </div>
           </article>
@@ -2505,7 +2506,8 @@
             <div class="f-tags">
               <span class="f-tag">USB-Portable</span>
               <span class="f-tag"><span data-i18n-de>System-Tresor</span><span data-i18n-en>OS Keychain</span></span>
-              <span class="f-tag"><span data-i18n-de>Master-Kennwort</span><span data-i18n-en>Master Password</span></span>
+              <span class="f-tag"><span data-i18n-de>Master-Kennwort</span><span data-i18n-en>Master
+                  Password</span></span>
             </div>
           </article>
         </div>
@@ -2607,7 +2609,7 @@
     <section id="download">
       <div class="container">
         <div class="section-head">
-          <div class="section-eyebrow">Download · <span class="js-ver">v0.9.3</span></div>
+          <div class="section-eyebrow">Download · <span class="js-ver">v0.9.4</span></div>
           <h2>
             <span data-i18n-de>Für alle deine Geräte.</span>
             <span data-i18n-en>For all your devices.</span>
@@ -2642,10 +2644,10 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">
+              <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.4">
                 <span data-i18n-de>Portable ZIP</span><span data-i18n-en>Portable ZIP</span>
               </a>
-              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Windows
+              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.4">Windows
                 x64 ZIP</a>
             </div>
           </div>
@@ -2671,7 +2673,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-macos" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">macOS ZIP</a>
+              <a class="dl-btn js-dl-macos" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.4">macOS ZIP</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
           </div>
@@ -2698,9 +2700,10 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Linux x64
+              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.4">Linux x64
                 tar.gz</a>
-              <a class="dl-sublink js-dl-linux-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Linux Portable tar.gz</a>
+              <a class="dl-sublink js-dl-linux-portable"
+                href="https://github.com/Raroun/rarounic/releases/tag/v0.9.4">Linux Portable tar.gz</a>
             </div>
           </div>
 
@@ -2726,7 +2729,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">Android
+              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.4">Android
                 APK</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
@@ -2753,7 +2756,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.3">iOS Unsigned
+              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.4">iOS Unsigned
                 ZIP</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
@@ -2965,7 +2968,7 @@
         .then(function (list) {
           if (!Array.isArray(list) || !list.length) return;
           const rel = list[0];
-          const tag = rel.tag_name || 'v0.9.3';
+          const tag = rel.tag_name || 'v0.9.4';
           document.querySelectorAll('.js-ver').forEach(function (el) { el.textContent = tag; });
           const badge = document.getElementById('release-badge');
           if (badge && rel.html_url) badge.href = rel.html_url;

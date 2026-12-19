@@ -86,6 +86,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   _DmGroupMode _groupMode = _DmGroupMode.conversation;
   String? _selectedGroupKey;
+  String? _mobileOpenGroupKey;
   String? _activeDraftKey;
   bool _suppressDraftListener = false;
   late final ConversationDraftsNotifier _draftsNotifier;
@@ -742,6 +743,27 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     return groups;
   }
 
+  void _markGroupMessagesRead(_DmGroup group) {
+    final client = ref.read(apiClientProvider);
+    final unread = group.messages.where((m) => !m.seen).toList();
+    if (unread.isEmpty) return;
+
+    final unreadIds = unread.map((m) => m.id).toSet();
+    if (_searchActive && mounted) {
+      setState(() {
+        _searchResults = _searchResults
+            .map((m) => unreadIds.contains(m.id) ? m.copyWith(seen: true) : m)
+            .toList();
+      });
+    }
+    ref.read(cachedDirectMessagesProvider.notifier).markSeenLocally(unreadIds);
+    _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
+    _notifyMobilePane();
+    if (client != null) {
+      _queueMarkSeenOnServer(client, unreadIds);
+    }
+  }
+
   Future<void> _selectGroup(_DmGroup group, {bool forceFetch = false}) async {
     _applyDraftKey(_dmDraftKeyFor(group.key));
     setState(() {
@@ -753,23 +775,9 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
 
-    // Mark unread messages seen locally (instant UI + SQLite update) and
-    // queue server markSeen calls sequentially in the background.
-    final unread = group.messages.where((m) => !m.seen).toList();
-    if (unread.isNotEmpty) {
-      final unreadIds = unread.map((m) => m.id).toSet();
-      if (_searchActive) {
-        setState(() {
-          _searchResults = _searchResults
-              .map((m) => unreadIds.contains(m.id) ? m.copyWith(seen: true) : m)
-              .toList();
-        });
-      }
-      ref.read(cachedDirectMessagesProvider.notifier).markSeenLocally(unreadIds);
-      _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
-      _notifyMobilePane();
-      _queueMarkSeenOnServer(client, unreadIds);
-    }
+    // Mark unread messages seen locally (instant UI + SQLite + badge update)
+    // and queue server markSeen calls sequentially in the background.
+    _markGroupMessagesRead(group);
 
     if (!_searchActive &&
         _groupMode == _DmGroupMode.conversation &&
@@ -1393,6 +1401,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final myUser = activeAccount?.username ?? '';
     final accountId = activeAccount?.id ?? '';
     final dmCache = ref.watch(cachedDirectMessagesProvider);
+    ref.listen<CachedDirectMessagesState>(cachedDirectMessagesProvider, (prev, next) {
+      if (next.highestId > (prev?.highestId ?? 0)) {
+        _notifyMobilePane();
+        _scrollToLatest(animate: true);
+      }
+    });
     ref.listen<String?>(
       accountsProvider.select((a) => a.activeAccount?.id),
       (prev, next) {
@@ -1438,6 +1452,18 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         ? _messagesForGroup(activeGroup)
         : const <FriendicaDirectMessage>[];
     final isWide = MediaQuery.of(context).size.width >= 820;
+
+    // If the active conversation is currently visible on screen (desktop split-pane
+    // or pushed mobile chat route) and contains newly arrived unread messages,
+    // mark them read automatically so the sidebar badge clears right away.
+    final isActiveGroupVisible = activeGroup != null &&
+        (isWide || _mobileOpenGroupKey == activeGroup.key);
+    if (isActiveGroupVisible && activeGroup.unreadCount > 0) {
+      final targetGroup = activeGroup;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _markGroupMessagesRead(targetGroup);
+      });
+    }
 
     return Column(
       children: [
@@ -1761,28 +1787,35 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             onTap: () async {
               final selectFuture = _selectGroup(g);
               if (openPageOnTap && context.mounted) {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(title: Text(g.title)),
-                      body: SafeArea(
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: _mobilePaneTick,
-                          builder: (_, _, _) {
-                            final myUser =
-                                ref.read(accountsProvider).activeAccount?.username ?? '';
-                            final currentGroups = _buildGroups(myUser);
-                            final liveGroup = currentGroups.firstWhere(
-                              (item) => item.key == g.key,
-                              orElse: () => g,
-                            );
-                            return _buildChatPane(liveGroup, _messagesForGroup(liveGroup));
-                          },
+                _mobileOpenGroupKey = g.key;
+                Navigator.of(context)
+                    .push(
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: Text(g.title)),
+                          body: SafeArea(
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: _mobilePaneTick,
+                              builder: (_, _, _) {
+                                final myUser =
+                                    ref.read(accountsProvider).activeAccount?.username ?? '';
+                                final currentGroups = _buildGroups(myUser);
+                                final liveGroup = currentGroups.firstWhere(
+                                  (item) => item.key == g.key,
+                                  orElse: () => g,
+                                );
+                                return _buildChatPane(liveGroup, _messagesForGroup(liveGroup));
+                              },
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                );
+                    )
+                    .whenComplete(() {
+                      if (_mobileOpenGroupKey == g.key) {
+                        _mobileOpenGroupKey = null;
+                      }
+                    });
               }
               await selectFuture;
             },

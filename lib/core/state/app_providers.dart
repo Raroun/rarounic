@@ -933,8 +933,13 @@ final unreadNotificationCountProvider = FutureProvider<int>((ref) async {
   }
 });
 
-/// Unread incoming Direct Messages badge count from `/api/direct_messages` (Friendica-only),
-/// with zero-request local updates when `MessagesView` syncs or marks messages seen.
+/// Unread incoming Direct Messages badge count (Friendica-only) coupled directly
+/// with `cachedDirectMessagesProvider`:
+///
+/// - When the background badge poll runs, it performs a lightweight `since_id`
+///   delta fetch and merges any new messages straight into RAM + SQLite.
+/// - As a result, whenever the badge lights up, the new DM is already cached
+///   (and appears live if `MessagesView` is currently open — no manual sync needed).
 class UnreadDmCountNotifier extends AsyncNotifier<int> {
   @override
   Future<int> build() async {
@@ -942,15 +947,60 @@ class UnreadDmCountNotifier extends AsyncNotifier<int> {
     if (!caps.supportsDirectMessages) return 0;
     final client = ref.watch(apiClientProvider);
     if (client == null) return 0;
+
+    final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
+    final cacheNotifier = ref.read(cachedDirectMessagesProvider.notifier);
+
     try {
-      return await client.getUnreadDirectMessageCount();
+      await cacheNotifier.ensureHydrated();
+      final before = ref.read(cachedDirectMessagesProvider);
+
+      if (before.highestId > 0) {
+        // Fast delta sync: returns [] in ~20 ms when no new DMs exist,
+        // or returns the full new messages to cache immediately.
+        final delta = await client.getDirectMessages(
+          count: 40,
+          sinceId: before.highestId,
+        );
+        if (delta.isNotEmpty) {
+          cacheNotifier.mergeMessages(delta, isInboxBatch: true);
+        }
+
+        final after = ref.read(cachedDirectMessagesProvider);
+        final localUnseen = after.countUnreadFor(myUser);
+
+        // If we still show unread locally and no new delta arrived, reconcile
+        // once with the server in case the user read the DM on another device.
+        if (localUnseen > 0 && delta.isEmpty) {
+          final serverUnseen = await client.getUnreadDirectMessageCount();
+          if (serverUnseen == 0) {
+            final staleUnreadIds = after.messages
+                .where((m) => !m.seen && m.senderScreenName.toLowerCase() != myUser.toLowerCase())
+                .map((m) => m.id)
+                .toList();
+            if (staleUnreadIds.isNotEmpty) {
+              cacheNotifier.markSeenLocally(staleUnreadIds);
+            }
+          }
+          return serverUnseen;
+        }
+        return localUnseen;
+      } else {
+        // Cold start (no DMs in SQLite yet): pre-warm cache with compact top page
+        // so opening Private Messages later is instantaneous.
+        final initial = await client.getDirectMessages(count: 35, page: 1);
+        if (initial.isNotEmpty) {
+          cacheNotifier.mergeMessages(initial, isInboxBatch: true);
+        }
+        return ref.read(cachedDirectMessagesProvider).countUnreadFor(myUser);
+      }
     } catch (_) {
-      return 0;
+      return ref.read(cachedDirectMessagesProvider).countUnreadFor(myUser);
     }
   }
 
   /// Updates the unread DM badge immediately from already-loaded DM state
-  /// without firing an extra `/api/direct_messages` HTTP request.
+  /// without firing an extra HTTP request.
   void setLocalCount(int count) {
     state = AsyncData(count < 0 ? 0 : count);
   }
@@ -992,6 +1042,18 @@ class CachedDirectMessagesState {
       if (m.id > maxId) maxId = m.id;
     }
     return maxId;
+  }
+
+  /// Counts incoming unread messages relative to [myUsername].
+  int countUnreadFor(String myUsername) {
+    final me = myUsername.trim().toLowerCase();
+    int unseen = 0;
+    for (final m in messages) {
+      if (!m.seen && m.senderScreenName.toLowerCase() != me) {
+        unseen++;
+      }
+    }
+    return unseen;
   }
 
   CachedDirectMessagesState copyWith({
