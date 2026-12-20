@@ -87,6 +87,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   final _descCtrl = TextEditingController();
   bool _savingMeta = false;
   bool _mobileFiltersExpanded = false;
+  double _lastAvailWidth = 1000;
   final ValueNotifier<int> _inspectorTick = ValueNotifier<int>(0);
 
   static const _pageSize = 60;
@@ -580,7 +581,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
       _loadingDetail = true;
     });
 
-    final isWide = MediaQuery.sizeOf(context).width >= 960;
+    final isWide = _lastAvailWidth >= 780;
     if (!isWide && openMobileSheet && mounted) {
       showModalBottomSheet<void>(
         context: context,
@@ -1991,9 +1992,6 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final headers = _authHeaders();
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isWide = screenWidth >= 960;
-    final isPhone = screenWidth < 600;
     final visible = _visiblePhotos();
     final usedTotal = _photos.where((p) => _postsUsingPhoto(p).isNotEmpty).length;
     final unusedTotal = _photos.length - usedTotal;
@@ -2002,7 +2000,15 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
         _searchCtrl.text.trim().isNotEmpty ||
         _sort != _PhotoSort.newest;
 
-    return Column(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availWidth = constraints.maxWidth;
+        _lastAvailWidth = availWidth;
+        final isWide = availWidth >= 780;
+        final isPhone = availWidth < 600;
+        final inspectorWidth = (availWidth * 0.35).clamp(300.0, 376.0);
+
+        return Column(
       children: [
         // Studio Header Toolbar: sleek single-row action bar on mobile, full studio header on desktop
         if (!widget.embedded && !isWide)
@@ -2933,7 +2939,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
                             if (isWide && !widget.embedded && _selectedPhoto != null) ...[
                               const VerticalDivider(width: 1),
                               SizedBox(
-                                width: 376,
+                                width: inspectorWidth,
                                 child: _buildInspectorPane(context),
                               ),
                             ],
@@ -3060,6 +3066,8 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
             ),
         ],
       ],
+    );
+      },
     );
   }
 

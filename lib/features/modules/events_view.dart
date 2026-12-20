@@ -602,9 +602,14 @@ class _EventsViewState extends ConsumerState<EventsView> {
     final cs = Theme.of(context).colorScheme;
     final filtered =
         _showBirthdays ? _events : _events.where((e) => !e.isBirthday).toList();
-    final isWide = MediaQuery.of(context).size.width >= 900;
 
-    return Column(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availWidth = constraints.maxWidth;
+        final isWide = availWidth >= 760;
+        final detailWidth = (availWidth * 0.36).clamp(280.0, 368.0);
+
+        return Column(
       children: [
         // Unified Full-Width Top Header (aligns with 56 px Sidebar & XMPP bar on desktop)
         Container(
@@ -760,7 +765,7 @@ class _EventsViewState extends ConsumerState<EventsView> {
                             ),
                             const VerticalDivider(width: 1),
                             SizedBox(
-                              width: 368,
+                              width: detailWidth,
                               child: _buildDayDetailPane(context, filtered),
                             ),
                           ],
@@ -777,6 +782,8 @@ class _EventsViewState extends ConsumerState<EventsView> {
                         ),
         ),
       ],
+    );
+      },
     );
   }
 

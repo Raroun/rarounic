@@ -434,12 +434,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     _persistWorkspaceIfChanged();
     final width = MediaQuery.of(context).size.width;
     final isDesktop = width >= 960;
-    final hasSplitPane = width >= 1240;
     final selectedThread = ref.watch(selectedThreadProvider);
     final unreadCount = ref.watch(unreadNotificationCountProvider).asData?.value ?? 0;
     final unreadDmCount = ref.watch(unreadDmCountProvider).asData?.value ?? 0;
     final caps = ref.watch(serverCapabilitiesProvider);
     final xmppState = ref.watch(xmppProvider);
+    final hasSplitPane = xmppState.isPanelOpen ? width >= 1460 : width >= 1240;
+    final sidebarWidth = width >= 1360 ? 282.0 : 244.0;
+    final xmppPanelWidth = width >= 1360 ? 380.0 : 336.0;
     final deckMode = isDesktop && ref.watch(deckModeProvider);
 
     // If user switched to a Mastodon account while on a Friendica-only section,
@@ -691,7 +693,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               children: [
                 if (isDesktop)
                   SizedBox(
-                    width: 282,
+                    width: sidebarWidth,
                     child: Container(
                       decoration: BoxDecoration(
                         color: RarounicTheme.sidebarOf(context).bg,
@@ -729,7 +731,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 if (isDesktop && xmppState.isPanelOpen) ...[
                   const VerticalDivider(width: 1),
                   SizedBox(
-                    width: 380,
+                    width: xmppPanelWidth,
                     child: XmppChatPanel(
                       onClose: () => ref.read(xmppProvider.notifier).setPanelOpen(false),
                     ),

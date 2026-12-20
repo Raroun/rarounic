@@ -86,7 +86,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   _DmGroupMode _groupMode = _DmGroupMode.conversation;
   String? _selectedGroupKey;
-  String? _mobileOpenGroupKey;
+  bool _showingChatInSinglePane = false;
+  bool? _wasSplitLayout;
   String? _activeDraftKey;
   bool _suppressDraftListener = false;
   late final ConversationDraftsNotifier _draftsNotifier;
@@ -981,6 +982,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             _searchResults = _searchResults.where((m) => !deletedIds.contains(m.id)).toList();
           }
           _selectedGroupKey = null;
+          _showingChatInSinglePane = false;
         });
         _syncLocalUnreadCount(ref.read(cachedDirectMessagesProvider).messages);
         _notifyMobilePane();
@@ -1382,7 +1384,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         final groups = _buildGroups(myUser);
         final createdGroup = groups.where((g) => g.messages.any((m) => m.id == createdMessage!.id));
         if (createdGroup.isNotEmpty && mounted) {
-          setState(() => _selectedGroupKey = createdGroup.first.key);
+          setState(() {
+            _selectedGroupKey = createdGroup.first.key;
+            _showingChatInSinglePane = true;
+          });
         }
         _notifyMobilePane();
         _scrollToLatest(animate: true);
@@ -1413,6 +1418,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         if (prev != null && next != null && prev != next) {
           setState(() {
             _selectedGroupKey = null;
+            _showingChatInSinglePane = false;
             _searchActive = false;
             _searchResults = const [];
             _hasMore = true;
@@ -1451,37 +1457,77 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     final activeMsgs = activeGroup != null
         ? _messagesForGroup(activeGroup)
         : const <FriendicaDirectMessage>[];
-    final isWide = MediaQuery.of(context).size.width >= 820;
 
-    // If the active conversation is currently visible on screen (desktop split-pane
-    // or pushed mobile chat route) and contains newly arrived unread messages,
-    // mark them read automatically so the sidebar badge clears right away.
-    final isActiveGroupVisible = activeGroup != null &&
-        (isWide || _mobileOpenGroupKey == activeGroup.key);
-    if (isActiveGroupVisible && activeGroup.unreadCount > 0) {
-      final targetGroup = activeGroup;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _markGroupMessagesRead(targetGroup);
-      });
-    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availWidth = constraints.maxWidth;
+        // Measure the actual available pane width (not full display width), so
+        // opening the docked XMPP panel on a tablet cleanly switches to a spacious
+        // inline full-width chat instead of crushing the chat column into <200 px.
+        final isSplit = availWidth >= 700;
+        final isHeaderWide = availWidth >= 660;
+        final listWidth = (availWidth * 0.34).clamp(260.0, 340.0);
 
-    return Column(
-      children: [
-        // Unified Full-Width Top Header (aligns with 56 px Sidebar & XMPP bar on desktop)
-        Container(
-          width: double.infinity,
-          constraints: BoxConstraints(minHeight: isWide ? RarounicTheme.topBarHeight : 0),
-          alignment: Alignment.centerLeft,
-          padding: EdgeInsets.symmetric(
-            horizontal: isWide ? 18 : 10,
-            vertical: isWide ? 6 : 8,
-          ),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
-          ),
-          child: isWide
-              ? Wrap(
+        // If the user already had a conversation open in split mode and opened
+        // XMPP (narrowing this pane), keep that exact conversation open inline!
+        final enteredSingleFromSplit = _wasSplitLayout == true && !isSplit;
+        if (enteredSingleFromSplit && activeGroup != null && !_showingChatInSinglePane) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_showingChatInSinglePane) {
+              setState(() => _showingChatInSinglePane = true);
+            }
+          });
+        }
+        _wasSplitLayout = isSplit;
+
+        final showInlineChat = !isSplit &&
+            activeGroup != null &&
+            (_showingChatInSinglePane || enteredSingleFromSplit);
+
+        // If the active conversation is currently visible on screen (split-pane
+        // or open inline single-pane chat) and contains unread messages, mark
+        // them read automatically so the sidebar badge clears right away.
+        final isActiveGroupVisible = activeGroup != null && (isSplit || showInlineChat);
+        if (isActiveGroupVisible && activeGroup.unreadCount > 0) {
+          final targetGroup = activeGroup;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _markGroupMessagesRead(targetGroup);
+          });
+        }
+
+        if (showInlineChat) {
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && mounted) {
+                setState(() => _showingChatInSinglePane = false);
+              }
+            },
+            child: _buildChatPane(
+              activeGroup,
+              activeMsgs,
+              onBack: () => setState(() => _showingChatInSinglePane = false),
+            ),
+          );
+        }
+
+        return Column(
+          children: [
+            // Unified Full-Width Top Header (aligns with 56 px Sidebar & XMPP bar on desktop)
+            Container(
+              width: double.infinity,
+              constraints: BoxConstraints(minHeight: isHeaderWide ? RarounicTheme.topBarHeight : 0),
+              alignment: Alignment.centerLeft,
+              padding: EdgeInsets.symmetric(
+                horizontal: isHeaderWide ? 18 : 10,
+                vertical: isHeaderWide ? 6 : 8,
+              ),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardTheme.color,
+                border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+              ),
+              child: isHeaderWide
+                  ? Wrap(
                   spacing: 12,
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -1548,6 +1594,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         setState(() {
                           _groupMode = nextMode;
                           _selectedGroupKey = null;
+                          _showingChatInSinglePane = false;
                         });
                         if (nextMode == _DmGroupMode.conversation) {
                           final gList = _buildGroups(myUser);
@@ -1629,6 +1676,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                               setState(() {
                                 _groupMode = nextMode;
                                 _selectedGroupKey = null;
+                                _showingChatInSinglePane = false;
                               });
                               if (nextMode == _DmGroupMode.conversation) {
                                 final gList = _buildGroups(myUser);
@@ -1710,11 +1758,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         ),
                       ),
                     )
-                  : isWide
+                  : isSplit
                       ? Row(
                           children: [
                             SizedBox(
-                              width: 340,
+                              width: listWidth,
                               child: _buildGroupList(
                                 groups,
                                 activeGroup?.key,
@@ -1733,10 +1781,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           groups,
                           activeGroup?.key,
                           accountId: accountId,
-                          openPageOnTap: true,
+                          openInlineOnTap: true,
                         ),
         ),
       ],
+    );
+      },
     );
   }
 
@@ -1744,7 +1794,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     List<_DmGroup> groups,
     String? activeKey, {
     required String accountId,
-    bool openPageOnTap = false,
+    bool openInlineOnTap = false,
   }) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1785,39 +1835,10 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: () async {
-              final selectFuture = _selectGroup(g);
-              if (openPageOnTap && context.mounted) {
-                _mobileOpenGroupKey = g.key;
-                Navigator.of(context)
-                    .push(
-                      MaterialPageRoute(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(title: Text(g.title)),
-                          body: SafeArea(
-                            child: ValueListenableBuilder<int>(
-                              valueListenable: _mobilePaneTick,
-                              builder: (_, _, _) {
-                                final myUser =
-                                    ref.read(accountsProvider).activeAccount?.username ?? '';
-                                final currentGroups = _buildGroups(myUser);
-                                final liveGroup = currentGroups.firstWhere(
-                                  (item) => item.key == g.key,
-                                  orElse: () => g,
-                                );
-                                return _buildChatPane(liveGroup, _messagesForGroup(liveGroup));
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                    .whenComplete(() {
-                      if (_mobileOpenGroupKey == g.key) {
-                        _mobileOpenGroupKey = null;
-                      }
-                    });
+              if (openInlineOnTap && mounted) {
+                setState(() => _showingChatInSinglePane = true);
               }
-              await selectFuture;
+              await _selectGroup(g);
             },
             child: Container(
               padding: const EdgeInsets.all(12),
@@ -1984,7 +2005,11 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     );
   }
 
-  Widget _buildChatPane(_DmGroup group, List<FriendicaDirectMessage> msgs) {
+  Widget _buildChatPane(
+    _DmGroup group,
+    List<FriendicaDirectMessage> msgs, {
+    VoidCallback? onBack,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
     final cacheState = ref.read(cachedDirectMessagesProvider);
@@ -2005,13 +2030,23 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         // Conversation Header
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          constraints: const BoxConstraints(minHeight: RarounicTheme.topBarHeight),
+          padding: EdgeInsets.symmetric(horizontal: onBack != null ? 8 : 18, vertical: 8),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
             border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
           ),
           child: Row(
             children: [
+              if (onBack != null) ...[
+                IconButton(
+                  tooltip: context.tr('Zurück zur Übersicht', 'Back to conversations'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onBack,
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                ),
+                const SizedBox(width: 2),
+              ],
               CircleAvatar(
                 radius: 18,
                 backgroundImage: group.peerAvatar.isNotEmpty
@@ -2019,13 +2054,15 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     : null,
                 child: group.peerAvatar.isEmpty ? const Icon(Icons.person) : null,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       group.title,
+                      maxLines: 1,
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2034,6 +2071,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                         '${group.peerName} (@${group.peerScreenName}) • ${msgs.length} Nachrichten',
                         '${group.peerName} (@${group.peerScreenName}) • ${msgs.length} messages',
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
