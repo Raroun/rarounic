@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +14,21 @@ import 'features/auth/login_screen.dart';
 import 'features/auth/master_password_gate.dart';
 import 'features/shell/home_shell.dart';
 
+/// Sets a proper application User-Agent on all `dart:io` HTTP clients
+/// (including `CachedNetworkImage`), preventing remote Fediverse servers / WAFs
+/// from blocking Flutter's default `Dart/3.x (dart:io)` agent with HTTP 403.
+class _RarounicHttpOverrides extends HttpOverrides {
+  static const String userAgent = 'Rarounic/0.9.6 (+https://rarounic.app)';
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)..userAgent = userAgent;
+  }
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = _RarounicHttpOverrides();
   runApp(const ProviderScope(child: RarounicApp()));
 }
 

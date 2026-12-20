@@ -590,8 +590,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                             Text(
                               isThisApp
                                   ? ctx.tr(
-                                      'Eigener Identitätsschlüssel (XEP-0384 / Conversations-kompatibel)',
-                                      'Own identity key (XEP-0384 / Conversations compatible)',
+                                      'Eigener Identitätsschlüssel (XEP-0384 / OMEMO)',
+                                      'Own identity key (XEP-0384 / OMEMO)',
                                     )
                                   : (fp.hasSession
                                       ? ctx.tr(
@@ -1626,8 +1626,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                 Expanded(
                   child: Text(
                     context.tr(
-                      'Einfach JID & Passwort eingeben – Server & Port werden automatisch per DNS-SRV ermittelt (wie bei Conversations).',
-                      'Simply enter your JID & password – server & port are detected automatically via DNS-SRV (just like Conversations).',
+                      'Einfach JID & Passwort eingeben – Server & Port werden automatisch per DNS-SRV ermittelt.',
+                      'Simply enter your JID & password – server & port are detected automatically via DNS-SRV.',
                     ),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -2826,8 +2826,8 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                         title: Text(c2.tr('Nachricht zurückziehen?', 'Retract message?')),
                         content: Text(
                           c2.tr(
-                            'Die Nachricht wird bei unterstützten Clients (z. B. Conversations, Dino, Gajim) entfernt.',
-                            'The message will be retracted on supporting clients (e.g. Conversations, Dino, Gajim).',
+                            'Die Nachricht wird bei unterstützten XMPP-Clients entfernt.',
+                            'The message will be retracted on supporting XMPP clients.',
                           ),
                         ),
                         actions: [
