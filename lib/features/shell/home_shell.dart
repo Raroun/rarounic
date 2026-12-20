@@ -391,38 +391,128 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   Future<void> _addDeckColumnDialog() async {
     final lists = ref.read(listsProvider).asData?.value ?? const <FriendicaList>[];
-    final choices = <TimelineSpec>[
-      const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-      const TimelineSpec(kind: 'personal', title: 'Persönlich'),
-      const TimelineSpec(kind: 'local', title: 'Lokale Community'),
-      const TimelineSpec(kind: 'federated', title: 'Globales Fediverse'),
-      const TimelineSpec(kind: 'bookmarks', title: 'Lesezeichen'),
-      for (final l in lists) TimelineSpec(kind: 'list', title: l.title, param: l.id),
-    ];
+    final followedTags = ref.read(followedTagsProvider).asData?.value ?? const <String>[];
+    final activeKeys = ref.read(deckColumnsProvider).map((c) => c.cacheKey).toSet();
+
+    final circles = lists.where((l) => l.kind == FriendicaListKind.circle).toList();
+    final groups = lists.where((l) => l.kind == FriendicaListKind.group).toList();
+    final channels = lists.where((l) => l.kind == FriendicaListKind.channel).toList();
 
     final picked = await showDialog<TimelineSpec>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        insetPadding: responsiveDialogInsetPadding(ctx),
-        title: Text(ctx.tr('Deck-Spalte hinzufügen', 'Add Deck Column')),
-        content: ResponsiveDialogContent(
-          size: DialogSize.compact,
-          desktopHeight: 460,
-          mobileHeight: 380,
-          child: ListView.builder(
-            itemCount: choices.length,
-            itemBuilder: (_, i) {
-              final spec = choices[i];
-              return ListTile(
-                dense: true,
-                leading: const Icon(Icons.view_column_outlined),
-                title: Text(spec.localizedTitle(ctx.isDe)),
-                onTap: () => Navigator.pop(ctx, spec),
-              );
-            },
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+
+        Widget sectionHeader(String title) => Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: Text(
+                title.toUpperCase(),
+                style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                    ),
+              ),
+            );
+
+        Widget itemTile(TimelineSpec spec, IconData icon, {Color? iconColor}) {
+          final isOpen = activeKeys.contains(spec.cacheKey);
+          return ListTile(
+            dense: true,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            leading: Icon(icon, size: 19, color: iconColor ?? cs.onSurfaceVariant),
+            title: Text(
+              spec.localizedTitle(ctx.isDe),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: isOpen ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            trailing: isOpen
+                ? Icon(Icons.check_rounded, size: 16, color: cs.primary)
+                : null,
+            onTap: () => Navigator.pop(ctx, spec),
+          );
+        }
+
+        return AlertDialog(
+          insetPadding: responsiveDialogInsetPadding(ctx),
+          title: Text(ctx.tr('Deck-Spalte hinzufügen', 'Add Deck Column')),
+          content: ResponsiveDialogContent(
+            size: DialogSize.compact,
+            desktopHeight: 500,
+            mobileHeight: 420,
+            child: ListView(
+              children: [
+                sectionHeader(ctx.tr('Streams', 'Streams')),
+                itemTile(
+                  const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                  Icons.home_outlined,
+                ),
+                itemTile(
+                  const TimelineSpec(kind: 'personal', title: 'Persönlich'),
+                  Icons.person_outline_rounded,
+                ),
+                itemTile(
+                  const TimelineSpec(kind: 'local', title: 'Lokale Community'),
+                  Icons.groups_2_outlined,
+                ),
+                itemTile(
+                  const TimelineSpec(kind: 'federated', title: 'Globales Fediverse'),
+                  Icons.public_rounded,
+                ),
+                itemTile(
+                  const TimelineSpec(kind: 'bookmarks', title: 'Lesezeichen'),
+                  Icons.bookmark_border_rounded,
+                ),
+                if (circles.isNotEmpty) ...[
+                  sectionHeader(ctx.tr('Kreise', 'Circles')),
+                  for (final c in circles)
+                    itemTile(
+                      TimelineSpec(kind: 'list', title: c.title, param: c.id),
+                      Icons.donut_large_rounded,
+                      iconColor: cs.primary,
+                    ),
+                ],
+                if (groups.isNotEmpty) ...[
+                  sectionHeader(ctx.tr('Gruppen & Foren', 'Groups & Forums')),
+                  for (final g in groups)
+                    itemTile(
+                      TimelineSpec(kind: 'list', title: g.title, param: g.id),
+                      Icons.forum_outlined,
+                      iconColor: cs.primary,
+                    ),
+                ],
+                if (channels.isNotEmpty) ...[
+                  sectionHeader(ctx.tr('Kanäle', 'Channels')),
+                  for (final ch in channels)
+                    itemTile(
+                      TimelineSpec(kind: 'list', title: ch.title, param: ch.id),
+                      Icons.auto_awesome_rounded,
+                      iconColor: cs.primary,
+                    ),
+                ],
+                if (followedTags.isNotEmpty) ...[
+                  sectionHeader(ctx.tr('Gefolgte Hashtags', 'Followed Hashtags')),
+                  for (final tag in followedTags)
+                    itemTile(
+                      TimelineSpec(kind: 'tag', title: '#$tag', param: tag),
+                      Icons.tag_rounded,
+                      iconColor: cs.primary,
+                    ),
+                ],
+              ],
+            ),
           ),
-        ),
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(ctx.tr('Abbrechen', 'Cancel')),
+            ),
+          ],
+        );
+      },
     );
     if (picked != null) {
       ref.read(deckColumnsProvider.notifier).addColumn(picked);

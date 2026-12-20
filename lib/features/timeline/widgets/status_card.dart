@@ -390,7 +390,11 @@ class _StatusCardState extends ConsumerState<StatusCard> {
   @override
   Widget build(BuildContext context) {
     final caps = ref.watch(serverCapabilitiesProvider);
-    final activeAcc = ref.watch(accountsProvider).activeAccount;
+    final accState = ref.watch(accountsProvider);
+    final activeAcc = accState.activeAccount;
+    final activeAuthHeader = accState.activeAuthHeader;
+    Map<String, String>? hostScopedImageHeaders(String url) =>
+        activeAcc?.authHeadersForUrl(url, activeAuthHeader);
     final effectiveShowDislike = widget.showDislike ?? caps.supportsDislikes;
     final isMastodon = !effectiveShowDislike;
     final cs = Theme.of(context).colorScheme;
@@ -727,6 +731,7 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                     html: s.richHtml,
                     onHashtagTap: widget.onHashtagTap,
                     onBodyTap: widget.onTap == null ? null : _handleCardTap,
+                    imageHeadersBuilder: hostScopedImageHeaders,
                   ),
                 ],
 
@@ -742,6 +747,7 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                   _QuotedStatusPreview(
                     quoted: s.quotedStatus!,
                     onTap: widget.onTap == null ? null : _handleCardTap,
+                    imageHeadersBuilder: hostScopedImageHeaders,
                   ),
                 ],
 
@@ -1469,9 +1475,14 @@ class _ActionButton extends StatelessWidget {
 }
 
 class _QuotedStatusPreview extends StatelessWidget {
-  const _QuotedStatusPreview({required this.quoted, this.onTap});
+  const _QuotedStatusPreview({
+    required this.quoted,
+    this.onTap,
+    this.imageHeadersBuilder,
+  });
   final FriendicaStatus quoted;
   final VoidCallback? onTap;
+  final Map<String, String>? Function(String url)? imageHeadersBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -1507,7 +1518,11 @@ class _QuotedStatusPreview extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 4),
-          FriendicaHtmlBody(html: quoted.richHtml, onBodyTap: onTap),
+          FriendicaHtmlBody(
+            html: quoted.richHtml,
+            onBodyTap: onTap,
+            imageHeadersBuilder: imageHeadersBuilder,
+          ),
         ],
       ),
     );

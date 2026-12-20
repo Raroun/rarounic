@@ -35,6 +35,7 @@ class _DmGroup {
     required this.peerScreenName,
     required this.peerAvatar,
     required this.peerId,
+    required this.peerCid,
     required this.messages,
     this.parentUri = '',
   });
@@ -45,6 +46,8 @@ class _DmGroup {
   final String peerScreenName;
   final String peerAvatar;
   final int peerId;
+  /// User-scoped Friendica `contact.id` (`cid`) for photo ACLs (`allow_cid`).
+  final int peerCid;
   final String parentUri;
   final List<FriendicaDirectMessage> messages;
 
@@ -86,6 +89,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   _DmGroupMode _groupMode = _DmGroupMode.conversation;
   String? _selectedGroupKey;
+  int _activePeerCid = 0;
+  String _activePeerScreenName = '';
   bool _showingChatInSinglePane = false;
   bool? _wasSplitLayout;
   String? _activeDraftKey;
@@ -95,9 +100,6 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   final _replyCtrl = TextEditingController();
   late final FocusNode _replyFocusNode;
   final _chatScrollCtrl = ScrollController();
-
-  String? _cachedAuthHeader;
-  Map<String, String>? _cachedImageHeaders;
 
   static const _imageExtensions = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'};
 
@@ -183,18 +185,67 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
     _setReplyTextSilently(saved);
   }
 
-  Map<String, String>? _authHeaders() {
-    final hdr = ref.read(accountsProvider).activeAuthHeader;
-    if (hdr == null) {
-      _cachedAuthHeader = null;
-      _cachedImageHeaders = null;
-      return null;
+  Map<String, String>? _imageHeadersForUrl(String url) {
+    final accState = ref.read(accountsProvider);
+    return accState.activeAccount?.authHeadersForUrl(url, accState.activeAuthHeader);
+  }
+
+  Future<int?> _resolveRecipientCid({
+    int? explicitCid,
+    String? peerScreenName,
+  }) async {
+    if (explicitCid != null && explicitCid > 0) return explicitCid;
+    if ((peerScreenName == null || peerScreenName.isEmpty) && _activePeerCid > 0) {
+      return _activePeerCid;
     }
-    if (hdr != _cachedAuthHeader) {
-      _cachedAuthHeader = hdr;
-      _cachedImageHeaders = Map.unmodifiable({'Authorization': hdr});
+    final targetScreen = (peerScreenName ?? _activePeerScreenName).trim().toLowerCase();
+    if (targetScreen.isEmpty) return null;
+    try {
+      final circles = await ref.read(circlesWithMembersProvider.future);
+      for (final c in circles) {
+        for (final m in c.members) {
+          if (m.screenName.trim().toLowerCase() == targetScreen && m.cid > 0) {
+            return m.cid;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Uploads an image for a Direct Message via Friendica's native
+  /// `/api/friendica/photo/create` endpoint with explicit `allow_cid` for the
+  /// recipient (into the `Direct Messages` album).
+  ///
+  /// Avoids `/api/v1/media`, where Friendica defaults `allow_cid` strictly to
+  /// the uploader's own account and never updates permissions for DMs.
+  Future<({String bbcode, bool restrictedToRecipient})?> _uploadDmImageFile(
+    FriendicaApiClient client,
+    File file, {
+    int? recipientCid,
+    String? peerScreenName,
+  }) async {
+    final cid = await _resolveRecipientCid(
+      explicitCid: recipientCid,
+      peerScreenName: peerScreenName,
+    );
+    if (cid != null && cid > 0) {
+      try {
+        final photo = await client.uploadPhotoToAlbum(
+          file: file,
+          album: 'Direct Messages',
+          allowCids: [cid],
+        );
+        if (photo != null && photo.fullUrl.isNotEmpty) {
+          return (bbcode: photo.bbcode, restrictedToRecipient: true);
+        }
+      } catch (_) {
+        // Fallback below if the contact ACL is rejected by an older/custom server.
+      }
     }
-    return _cachedImageHeaders;
+    final media = await client.uploadMedia(file);
+    if (media.url.isEmpty) return null;
+    return (bbcode: media.bbcode, restrictedToRecipient: false);
   }
 
   KeyEventResult _handleReplyKeyEvent(FocusNode node, KeyEvent event) {
@@ -222,11 +273,15 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   Future<void> _handleClipboardPasteForController(
     TextEditingController ctrl, {
+    int? recipientCid,
+    String? peerScreenName,
     void Function(bool uploading)? onUploadingChanged,
   }) async {
     final pastedImg = await _pasteImagesFromClipboardInto(
       ctrl,
       showEmptyMessage: false,
+      recipientCid: recipientCid,
+      peerScreenName: peerScreenName,
       onUploadingChanged: onUploadingChanged,
     );
     if (pastedImg) return;
@@ -239,12 +294,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   }
 
   /// Reads raw screenshot bytes or copied image file paths from the clipboard,
-  /// uploads them to Friendica (`/api/v1/media`), and inserts clickable Friendica
-  /// BBCode (`[url=...][img=...][/img][/url]`). Friendica's `Mail::send()`
-  /// automatically restricts photo permissions exclusively to the DM recipient!
+  /// uploads them to Friendica with explicit recipient-only `allow_cid` ACL,
+  /// and inserts clickable Friendica BBCode (`[url=...][img=...][/img][/url]`).
   Future<bool> _pasteImagesFromClipboardInto(
     TextEditingController ctrl, {
     bool showEmptyMessage = true,
+    int? recipientCid,
+    String? peerScreenName,
     void Function(bool uploading)? onUploadingChanged,
   }) async {
     if (_uploadingImage) return true;
@@ -301,13 +357,20 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
     setBusy(true);
     int insertedCount = 0;
+    bool allRestricted = true;
     try {
       for (final item in filesToUpload) {
-        final media = await client.uploadMedia(item.file);
-        if (media.url.isNotEmpty) {
+        final uploaded = await _uploadDmImageFile(
+          client,
+          item.file,
+          recipientCid: recipientCid,
+          peerScreenName: peerScreenName,
+        );
+        if (uploaded != null && uploaded.bbcode.isNotEmpty) {
+          if (!uploaded.restrictedToRecipient) allRestricted = false;
           final needsNewline =
               ctrl.text.isNotEmpty && !ctrl.text.endsWith('\n') && !ctrl.text.endsWith(' ');
-          _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}${media.bbcode}\n');
+          _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}${uploaded.bbcode}\n');
           insertedCount++;
         }
       }
@@ -316,10 +379,15 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? context.tr(
-                      'Bild hochgeladen & eingefügt (nur für Empfänger sichtbar).',
-                      'Image uploaded & inserted (visible only to recipient).',
-                    )
+                  ? (allRestricted
+                      ? context.tr(
+                          'Bild hochgeladen & eingefügt (für Empfänger freigegeben).',
+                          'Image uploaded & inserted (shared with recipient).',
+                        )
+                      : context.tr(
+                          'Bild hochgeladen & eingefügt.',
+                          'Image uploaded & inserted.',
+                        ))
                   : context.tr(
                       '$insertedCount Bilder hochgeladen & eingefügt.',
                       '$insertedCount images uploaded & inserted.',
@@ -374,6 +442,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
   Future<void> _pickAndInsertImageInto(
     TextEditingController ctrl, {
+    int? recipientCid,
+    String? peerScreenName,
     void Function(bool uploading)? onUploadingChanged,
   }) async {
     if (_uploadingImage) return;
@@ -390,14 +460,21 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
     setBusy(true);
     int insertedCount = 0;
+    bool allRestricted = true;
     try {
       for (final f in picked) {
         if (f.path == null) continue;
-        final media = await client.uploadMedia(File(f.path!));
-        if (media.url.isNotEmpty) {
+        final uploaded = await _uploadDmImageFile(
+          client,
+          File(f.path!),
+          recipientCid: recipientCid,
+          peerScreenName: peerScreenName,
+        );
+        if (uploaded != null && uploaded.bbcode.isNotEmpty) {
+          if (!uploaded.restrictedToRecipient) allRestricted = false;
           final needsNewline =
               ctrl.text.isNotEmpty && !ctrl.text.endsWith('\n') && !ctrl.text.endsWith(' ');
-          _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}${media.bbcode}\n');
+          _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}${uploaded.bbcode}\n');
           insertedCount++;
         }
       }
@@ -406,7 +483,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? context.tr('Bild hochgeladen & eingefügt.', 'Image uploaded & inserted.')
+                  ? (allRestricted
+                      ? context.tr(
+                          'Bild hochgeladen & eingefügt (für Empfänger freigegeben).',
+                          'Image uploaded & inserted (shared with recipient).',
+                        )
+                      : context.tr('Bild hochgeladen & eingefügt.', 'Image uploaded & inserted.'))
                   : context.tr(
                       '$insertedCount Bilder hochgeladen & eingefügt.',
                       '$insertedCount images uploaded & inserted.',
@@ -433,6 +515,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   Future<void> _uploadDroppedImagesInto(
     List<File> files,
     TextEditingController ctrl, {
+    int? recipientCid,
+    String? peerScreenName,
     void Function(bool uploading)? onUploadingChanged,
   }) async {
     if (_uploadingImage || files.isEmpty) return;
@@ -446,13 +530,20 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
 
     setBusy(true);
     int insertedCount = 0;
+    bool allRestricted = true;
     try {
       for (final file in files) {
-        final media = await client.uploadMedia(file);
-        if (media.url.isNotEmpty) {
+        final uploaded = await _uploadDmImageFile(
+          client,
+          file,
+          recipientCid: recipientCid,
+          peerScreenName: peerScreenName,
+        );
+        if (uploaded != null && uploaded.bbcode.isNotEmpty) {
+          if (!uploaded.restrictedToRecipient) allRestricted = false;
           final needsNewline =
               ctrl.text.isNotEmpty && !ctrl.text.endsWith('\n') && !ctrl.text.endsWith(' ');
-          _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}${media.bbcode}\n');
+          _insertTextAtCursor(ctrl, '${needsNewline ? '\n' : ''}${uploaded.bbcode}\n');
           insertedCount++;
         }
       }
@@ -461,10 +552,15 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           SnackBar(
             content: Text(
               insertedCount == 1
-                  ? context.tr(
-                      'Bild per Drag & Drop hochgeladen & eingefügt.',
-                      'Image uploaded & inserted via drag & drop.',
-                    )
+                  ? (allRestricted
+                      ? context.tr(
+                          'Bild per Drag & Drop hochgeladen (für Empfänger freigegeben).',
+                          'Image uploaded via drag & drop (shared with recipient).',
+                        )
+                      : context.tr(
+                          'Bild per Drag & Drop hochgeladen & eingefügt.',
+                          'Image uploaded & inserted via drag & drop.',
+                        ))
                   : context.tr(
                       '$insertedCount Bilder per Drag & Drop hochgeladen & eingefügt.',
                       '$insertedCount images uploaded & inserted via drag & drop.',
@@ -733,6 +829,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           peerScreenName: peer.screenName,
           peerAvatar: peer.avatar,
           peerId: peer.id,
+          peerCid: peer.cid,
           parentUri: latest.threadUri,
           messages: msgs,
         ),
@@ -1284,6 +1381,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                               onInvoke: (_) {
                                 _handleClipboardPasteForController(
                                   bodyCtrl,
+                                  recipientCid: selected?.cid,
+                                  peerScreenName: selected?.screenName,
                                   onUploadingChanged: (v) => setDialogUploading?.call(v),
                                 );
                                 return null;
@@ -1310,6 +1409,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                   ? null
                                   : () => _pickAndInsertImageInto(
                                         bodyCtrl,
+                                        recipientCid: selected?.cid,
+                                        peerScreenName: selected?.screenName,
                                         onUploadingChanged: (v) => setDialogUploading?.call(v),
                                       ),
                               icon: const Icon(Icons.image_outlined, size: 17),
@@ -1328,6 +1429,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                                   : () => _pasteImagesFromClipboardInto(
                                         bodyCtrl,
                                         showEmptyMessage: true,
+                                        recipientCid: selected?.cid,
+                                        peerScreenName: selected?.screenName,
                                         onUploadingChanged: (v) => setDialogUploading?.call(v),
                                       ),
                               icon: const Icon(Icons.content_paste_go_rounded, size: 17),
@@ -2012,6 +2115,8 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
   }) {
     final cs = Theme.of(context).colorScheme;
     final myUser = ref.read(accountsProvider).activeAccount?.username ?? '';
+    _activePeerCid = group.peerCid;
+    _activePeerScreenName = group.peerScreenName;
     final cacheState = ref.read(cachedDirectMessagesProvider);
     final hasMoreInThread = !_searchActive &&
         _groupMode == _DmGroupMode.conversation &&
@@ -2024,7 +2129,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
         'Drop images here to insert into reply',
       ),
       borderRadius: BorderRadius.zero,
-      onFilesDropped: (files) => _uploadDroppedImagesInto(files, _replyCtrl),
+      onFilesDropped: (files) => _uploadDroppedImagesInto(
+        files,
+        _replyCtrl,
+        recipientCid: group.peerCid,
+        peerScreenName: group.peerScreenName,
+      ),
       child: Column(
         children: [
         // Conversation Header
@@ -2294,8 +2404,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     IconButton(
                       tooltip: context.tr('Bild hochladen', 'Upload image'),
                       visualDensity: VisualDensity.compact,
-                      onPressed:
-                          _uploadingImage ? null : () => _pickAndInsertImageInto(_replyCtrl),
+                      onPressed: _uploadingImage
+                          ? null
+                          : () => _pickAndInsertImageInto(
+                                _replyCtrl,
+                                recipientCid: group.peerCid,
+                                peerScreenName: group.peerScreenName,
+                              ),
                       icon: const Icon(Icons.image_outlined, size: 20),
                     ),
                     IconButton(
@@ -2318,7 +2433,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       visualDensity: VisualDensity.compact,
                       onPressed: _uploadingImage
                           ? null
-                          : () => _pasteImagesFromClipboardInto(_replyCtrl, showEmptyMessage: true),
+                          : () => _pasteImagesFromClipboardInto(
+                                _replyCtrl,
+                                showEmptyMessage: true,
+                                recipientCid: group.peerCid,
+                                peerScreenName: group.peerScreenName,
+                              ),
                       icon: const Icon(Icons.content_paste_go_rounded, size: 20),
                     ),
                     IconButton(
@@ -2402,7 +2522,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       final html = hasHtml ? raw : FriendicaBbcodePreview.toHtml(raw);
       return FriendicaHtmlBody(
         html: html,
-        imageHeaders: _authHeaders(),
+        imageHeadersBuilder: _imageHeadersForUrl,
         textStyle: TextStyle(color: textColor, height: 1.4),
         linkColor: isMe ? cs.onPrimary : cs.primary,
       );

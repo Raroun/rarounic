@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../core/l10n/app_l10n.dart';
+import '../../../shared/photo_lightbox.dart';
 
 /// Native Flutter widget renderer for Friendica's rich HTML (`status.friendica.content`
 /// produced by `BBCode::EXTERNAL`), supporting tables, code blocks, blockquotes,
@@ -19,6 +19,7 @@ class FriendicaHtmlBody extends StatefulWidget {
     this.onBodyTap,
     this.textStyle,
     this.imageHeaders,
+    this.imageHeadersBuilder,
     this.linkColor,
     this.livePreview = false,
     this.selectable = true,
@@ -36,6 +37,7 @@ class FriendicaHtmlBody extends StatefulWidget {
 
   final TextStyle? textStyle;
   final Map<String, String>? imageHeaders;
+  final Map<String, String>? Function(String url)? imageHeadersBuilder;
   final Color? linkColor;
   final bool livePreview;
   final bool selectable;
@@ -56,6 +58,9 @@ class _FriendicaHtmlBodyState extends State<FriendicaHtmlBody> {
   void _markInnerInteractiveTap() {
     _innerInteractiveTapped = true;
   }
+
+  Map<String, String>? _headersForUrl(String url) =>
+      widget.imageHeadersBuilder?.call(url) ?? widget.imageHeaders;
 
   @override
   Widget build(BuildContext context) {
@@ -288,7 +293,7 @@ class _FriendicaHtmlBodyState extends State<FriendicaHtmlBody> {
                     constraints: const BoxConstraints(maxHeight: 340),
                     child: CachedNetworkImage(
                       imageUrl: previewUrl,
-                      httpHeaders: widget.imageHeaders,
+                      httpHeaders: _headersForUrl(previewUrl),
                       fit: BoxFit.contain,
                       fadeInDuration: Duration.zero,
                       fadeOutDuration: Duration.zero,
@@ -365,77 +370,16 @@ class _FriendicaHtmlBodyState extends State<FriendicaHtmlBody> {
   }
 
   void _openImageLightbox(BuildContext context, String imageUrl, {String altText = ''}) {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.88),
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  onPressed: () {
-                    final uri = Uri.tryParse(imageUrl);
-                    if (uri != null) {
-                      launchUrl(uri, mode: LaunchMode.externalApplication);
-                    }
-                  },
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: Text(ctx.tr('Original öffnen', 'Open original')),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  icon: const Icon(Icons.close_rounded, size: 16),
-                  label: Text(ctx.tr('Schließen', 'Close')),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Flexible(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: InteractiveViewer(
-                  minScale: 0.5,
-                  maxScale: 5.0,
-                  child: CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    httpHeaders: widget.imageHeaders,
-                    fit: BoxFit.contain,
-                    fadeInDuration: Duration.zero,
-                    fadeOutDuration: Duration.zero,
-                    placeholder: (_, _) => const SizedBox(
-                      width: 120,
-                      height: 120,
-                      child: Center(child: CircularProgressIndicator(color: Colors.white)),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (altText.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    altText,
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
-                  ),
-                ),
-              ),
-          ],
+    showPhotoLightbox(
+      context,
+      items: [
+        LightboxItem(
+          url: imageUrl,
+          description: altText.isNotEmpty ? altText : null,
+          openExternalUrl: imageUrl,
         ),
-      ),
+      ],
+      httpHeaders: _headersForUrl(imageUrl),
     );
   }
 

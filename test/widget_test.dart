@@ -1525,10 +1525,12 @@ void main() {
         text: '<p>Hallo Welt!</p>',
         createdAt: DateTime.utc(2026, 12, 19, 10, 20, 30),
         senderId: 12,
+        senderCid: 112,
         senderName: 'VegOS',
         senderScreenName: 'vegos_f06',
         senderAvatar: 'https://example.org/avatar/vegos.png',
         recipientId: 1,
+        recipientCid: 101,
         recipientName: 'Raroun',
         recipientScreenName: 'raroun',
         recipientAvatar: 'https://example.org/avatar/raroun.png',
@@ -1543,10 +1545,13 @@ void main() {
       expect(roundTripped.text, original.text);
       expect(roundTripped.createdAt.toUtc(), original.createdAt.toUtc());
       expect(roundTripped.senderId, original.senderId);
+      expect(roundTripped.senderCid, original.senderCid);
       expect(roundTripped.senderName, original.senderName);
       expect(roundTripped.senderScreenName, original.senderScreenName);
       expect(roundTripped.senderAvatar, original.senderAvatar);
       expect(roundTripped.recipientId, original.recipientId);
+      expect(roundTripped.recipientCid, original.recipientCid);
+      expect(roundTripped.peerFor('raroun').cid, 112);
       expect(roundTripped.recipientName, original.recipientName);
       expect(roundTripped.recipientScreenName, original.recipientScreenName);
       expect(roundTripped.recipientAvatar, original.recipientAvatar);

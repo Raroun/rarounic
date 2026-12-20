@@ -1546,6 +1546,8 @@ class FriendicaDirectMessage {
     required this.recipientId,
     required this.recipientName,
     required this.recipientScreenName,
+    this.senderCid = 0,
+    this.recipientCid = 0,
     this.title = '',
     this.senderAvatar = '',
     this.recipientAvatar = '',
@@ -1559,10 +1561,14 @@ class FriendicaDirectMessage {
   final String text;
   final DateTime createdAt;
   final int senderId;
+  /// User-scoped Friendica `contact.id` (`sender['cid']`) required for ACLs (`allow_cid`).
+  final int senderCid;
   final String senderName;
   final String senderScreenName;
   final String senderAvatar;
   final int recipientId;
+  /// User-scoped Friendica `contact.id` (`recipient['cid']`) required for ACLs (`allow_cid`).
+  final int recipientCid;
   final String recipientName;
   final String recipientScreenName;
   final String recipientAvatar;
@@ -1581,10 +1587,12 @@ class FriendicaDirectMessage {
         text: text,
         createdAt: createdAt,
         senderId: senderId,
+        senderCid: senderCid,
         senderName: senderName,
         senderScreenName: senderScreenName,
         senderAvatar: senderAvatar,
         recipientId: recipientId,
+        recipientCid: recipientCid,
         recipientName: recipientName,
         recipientScreenName: recipientScreenName,
         recipientAvatar: recipientAvatar,
@@ -1625,10 +1633,12 @@ class FriendicaDirectMessage {
       text: json['text']?.toString() ?? '',
       createdAt: _asDateTime(json['created_at']) ?? DateTime.now().toUtc(),
       senderId: _asInt(json['sender_id'], fallback: _asInt(sender['cid'])),
+      senderCid: _asInt(sender['cid']),
       senderName: sender['name']?.toString() ?? json['sender_screen_name']?.toString() ?? '',
       senderScreenName: json['sender_screen_name']?.toString() ?? sender['screen_name']?.toString() ?? '',
       senderAvatar: sender['profile_image_url_https']?.toString() ?? sender['profile_image_url']?.toString() ?? '',
       recipientId: _asInt(json['recipient_id'], fallback: _asInt(recipient['cid'])),
+      recipientCid: _asInt(recipient['cid']),
       recipientName: recipient['name']?.toString() ?? json['recipient_screen_name']?.toString() ?? '',
       recipientScreenName: json['recipient_screen_name']?.toString() ?? recipient['screen_name']?.toString() ?? '',
       recipientAvatar: recipient['profile_image_url_https']?.toString() ?? recipient['profile_image_url']?.toString() ?? '',
@@ -1648,7 +1658,7 @@ class FriendicaDirectMessage {
         'sender_id': senderId,
         'sender_screen_name': senderScreenName,
         'sender': {
-          'cid': senderId,
+          'cid': senderCid,
           'name': senderName,
           'screen_name': senderScreenName,
           'profile_image_url_https': senderAvatar,
@@ -1656,7 +1666,7 @@ class FriendicaDirectMessage {
         'recipient_id': recipientId,
         'recipient_screen_name': recipientScreenName,
         'recipient': {
-          'cid': recipientId,
+          'cid': recipientCid,
           'name': recipientName,
           'screen_name': recipientScreenName,
           'profile_image_url_https': recipientAvatar,
@@ -1667,11 +1677,12 @@ class FriendicaDirectMessage {
       };
 
   /// Resolves the conversation partner (peer) relative to [myUsername].
-  ({int id, String name, String screenName, String avatar}) peerFor(String myUsername) {
+  ({int id, int cid, String name, String screenName, String avatar}) peerFor(String myUsername) {
     final isMeSender = senderScreenName.toLowerCase() == myUsername.toLowerCase();
     if (isMeSender) {
       return (
         id: recipientId,
+        cid: recipientCid,
         name: recipientName.isNotEmpty ? recipientName : recipientScreenName,
         screenName: recipientScreenName,
         avatar: recipientAvatar,
@@ -1679,6 +1690,7 @@ class FriendicaDirectMessage {
     }
     return (
       id: senderId,
+      cid: senderCid,
       name: senderName.isNotEmpty ? senderName : senderScreenName,
       screenName: senderScreenName,
       avatar: senderAvatar,
