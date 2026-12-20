@@ -758,6 +758,17 @@ class FriendicaStatus {
     return content;
   }
 
+  /// Returns `true` if this Friendica status embeds a calendar event (`vevent`).
+  bool get isEventStatus {
+    final h = richHtml;
+    if (h.isEmpty) return false;
+    return h.contains('class="vevent"') ||
+        h.contains("class='vevent'") ||
+        h.contains('event-summary') ||
+        h.contains('event-start') ||
+        h.contains('[event-summary]');
+  }
+
   /// Plaintext extract used for FTS5 search indexing and local filtering.
   String get plainText {
     final doc = html_parser.parse(richHtml);
@@ -1138,6 +1149,108 @@ class FriendicaEvent {
       ignored: _asBool(json['ignore']),
       uid: json['uid'] != null ? _asInt(json['uid']) : null,
       cid: json['cid'] != null ? _asInt(json['cid']) : null,
+    );
+  }
+}
+
+enum EventRsvpChoice { yes, maybe, no }
+
+/// Participant returned in Friendica's `friendica_activities.attendyes|attendmaybe|attendno`.
+class EventAttendee {
+  const EventAttendee({
+    required this.id,
+    required this.name,
+    required this.screenName,
+    this.avatar = '',
+    this.url = '',
+  });
+
+  final String id;
+  final String name;
+  final String screenName;
+  final String avatar;
+  final String url;
+
+  String get displayName => name.isNotEmpty ? name : screenName;
+
+  factory EventAttendee.fromTwitterUserJson(Map<String, dynamic> json) => EventAttendee(
+        id: (json['cid'] ?? json['id'] ?? '').toString(),
+        name: json['name']?.toString() ?? '',
+        screenName: json['screen_name']?.toString() ?? '',
+        avatar: json['profile_image_url_https']?.toString() ??
+            json['profile_image_url']?.toString() ??
+            '',
+        url: json['url']?.toString() ?? json['statusnet_profile_url']?.toString() ?? '',
+      );
+}
+
+/// Attendance state for a Friendica event post (`attendyes` / `attendmaybe` / `attendno`).
+class EventAttendance {
+  const EventAttendance({
+    required this.statusId,
+    this.yes = const [],
+    this.maybe = const [],
+    this.no = const [],
+  });
+
+  final String statusId;
+  final List<EventAttendee> yes;
+  final List<EventAttendee> maybe;
+  final List<EventAttendee> no;
+
+  int get totalResponses => yes.length + maybe.length + no.length;
+
+  /// Resolves the logged-in user's active RSVP choice (if any).
+  EventRsvpChoice? myChoice({
+    String? myAccountId,
+    String? myUsername,
+    String? myAcct,
+  }) {
+    final idLower = (myAccountId ?? '').trim().toLowerCase();
+    final userLower = (myUsername ?? '').trim().toLowerCase();
+    final acctShort = (myAcct ?? '').trim().toLowerCase().split('@').first;
+
+    bool matches(EventAttendee a) {
+      if (idLower.isNotEmpty && a.id.trim().toLowerCase() == idLower) return true;
+      final sn = a.screenName.trim().toLowerCase();
+      if (userLower.isNotEmpty && sn == userLower) return true;
+      if (acctShort.isNotEmpty && sn == acctShort) return true;
+      return false;
+    }
+
+    if (yes.any(matches)) return EventRsvpChoice.yes;
+    if (maybe.any(matches)) return EventRsvpChoice.maybe;
+    if (no.any(matches)) return EventRsvpChoice.no;
+    return null;
+  }
+
+  factory EventAttendance.fromTwitterStatusJson(
+    Map<String, dynamic> statusJson, {
+    String fallbackStatusId = '',
+  }) {
+    final inner = statusJson['status'] is Map
+        ? Map<String, dynamic>.from(statusJson['status'] as Map)
+        : statusJson;
+    final id = (inner['id'] ?? fallbackStatusId).toString();
+    final acts = inner['friendica_activities'];
+    if (acts is! Map) {
+      return EventAttendance(statusId: id);
+    }
+
+    List<EventAttendee> parseList(String key) {
+      final raw = acts[key];
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((m) => EventAttendee.fromTwitterUserJson(Map<String, dynamic>.from(m)))
+          .toList();
+    }
+
+    return EventAttendance(
+      statusId: id,
+      yes: parseList('attendyes'),
+      maybe: parseList('attendmaybe'),
+      no: parseList('attendno'),
     );
   }
 }

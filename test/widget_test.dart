@@ -1589,4 +1589,56 @@ void main() {
       expect(FriendicaApiClient.parseSingleDirectMessage(null), isNull);
     });
   });
+
+  group('Friendica Event RSVP (detection & friendica_activities parsing)', () {
+    test('FriendicaStatus.isEventStatus detects vevent/event-summary HTML without false positives', () {
+      final eventStatus = FriendicaStatus.fromJson({
+        'id': '9001',
+        'created_at': '2026-12-20T10:00:00Z',
+        'content': '<div class="vevent"><div class="summary event-summary">Stammtisch</div></div>',
+        'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+      });
+      final plainStatus = FriendicaStatus.fromJson({
+        'id': '9002',
+        'created_at': '2026-12-20T10:00:00Z',
+        'content': '<p>Normaler Beitrag ohne Termin.</p>',
+        'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+      });
+      expect(eventStatus.isEventStatus, isTrue);
+      expect(plainStatus.isEventStatus, isFalse);
+    });
+
+    test('EventAttendance parses attendyes/attendmaybe/attendno and resolves myChoice', () {
+      final attendance = EventAttendance.fromTwitterStatusJson({
+        'id': 9001,
+        'friendica_activities': {
+          'attendyes': [
+            {'cid': 42, 'name': 'Raroun', 'screen_name': 'raroun', 'profile_image_url_https': 'https://ex/a.png'},
+            {'cid': 77, 'name': 'VegOS', 'screen_name': 'vegos_f06'},
+          ],
+          'attendmaybe': [
+            {'cid': 88, 'name': 'Matthias', 'screen_name': 'feb'},
+          ],
+          'attendno': [],
+        },
+      });
+      expect(attendance.statusId, '9001');
+      expect(attendance.yes.length, 2);
+      expect(attendance.maybe.length, 1);
+      expect(attendance.no, isEmpty);
+      expect(attendance.totalResponses, 3);
+      expect(
+        attendance.myChoice(myAccountId: '42', myUsername: 'raroun'),
+        EventRsvpChoice.yes,
+      );
+      expect(
+        attendance.myChoice(myUsername: 'feb'),
+        EventRsvpChoice.maybe,
+      );
+      expect(
+        attendance.myChoice(myUsername: 'someone_else'),
+        isNull,
+      );
+    });
+  });
 }
