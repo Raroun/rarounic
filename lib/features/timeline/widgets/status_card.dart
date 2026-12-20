@@ -11,6 +11,7 @@ import '../../../app/theme.dart';
 import '../../../core/l10n/app_l10n.dart';
 import '../../../core/models/friendica_models.dart';
 import '../../../core/state/app_providers.dart';
+import '../../../shared/event_rsvp_bar.dart';
 import '../../../shared/photo_lightbox.dart';
 import '../../../shared/platform_logo.dart';
 import '../../../shared/status_reactions_popup.dart';
@@ -755,6 +756,14 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                   const SizedBox(height: 10),
                   _PollDisplay(poll: s.poll!, statusUrl: s.url),
                 ],
+
+                // Native Friendica Event RSVP Bar (Attend / Maybe / Decline)
+                if (caps.isFriendica && s.isEventStatus)
+                  EventRsvpBar.forStatus(
+                    key: ValueKey('status_rsvp_${s.id}'),
+                    statusId: s.id,
+                    compact: compact,
+                  ),
 
                 // Clickable Hashtag Pills (only for tags not already written inline in the body)
                 if (_nonInlineTags(s).isNotEmpty) ...[

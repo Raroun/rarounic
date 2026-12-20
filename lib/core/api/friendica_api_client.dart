@@ -1029,6 +1029,74 @@ class FriendicaApiClient {
     await _postJson('/api/friendica/event_delete', data: {'id': eventId});
   }
 
+  /// Resolves a calendar event's `uri` (from `/api/friendica/events`) into its
+  /// linked Friendica status `uri-id` so native RSVP actions (`attendyes`,
+  /// `attendmaybe`, `attendno`) can be performed directly from the Calendar.
+  /// Returns `null` for private calendar-only entries with no associated post.
+  Future<String?> resolveEventStatusId(String eventUri) async {
+    final uri = eventUri.trim();
+    if (uri.isEmpty) return null;
+    try {
+      final data = await _getJson(
+        '/api/v2/search',
+        query: {'q': uri, 'type': 'statuses', 'limit': 1},
+      );
+      if (data is Map<String, dynamic>) {
+        final statuses = data['statuses'];
+        if (statuses is List && statuses.isNotEmpty) {
+          final first = statuses.first;
+          if (first is Map) {
+            final id = first['id']?.toString().trim() ?? '';
+            if (id.isNotEmpty) return id;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Fetches the current Friendica event attendance lists (`attendyes`,
+  /// `attendmaybe`, `attendno`) for a status `uri-id` via `/api/statuses/show`.
+  Future<EventAttendance?> getEventAttendance(String statusId) async {
+    final id = statusId.trim();
+    if (id.isEmpty) return null;
+    final data = await _getJson(
+      '/api/statuses/show',
+      query: {'id': id},
+    );
+    if (data is! Map) return null;
+    return EventAttendance.fromTwitterStatusJson(
+      Map<String, dynamic>.from(data),
+      fallbackStatusId: id,
+    );
+  }
+
+  /// Submits or clears a Friendica event RSVP (`attendyes` / `attendmaybe` /
+  /// `attendno` or `unattend*`) and parses the updated attendance state returned
+  /// directly by Friendica's `/api/friendica/activity/<verb>` endpoint.
+  Future<EventAttendance?> respondToEvent(
+    String statusId, {
+    required EventRsvpChoice choice,
+    bool remove = false,
+  }) async {
+    final verb = switch (choice) {
+      EventRsvpChoice.yes => remove ? 'unattendyes' : 'attendyes',
+      EventRsvpChoice.maybe => remove ? 'unattendmaybe' : 'attendmaybe',
+      EventRsvpChoice.no => remove ? 'unattendno' : 'attendno',
+    };
+    final data = await _postJson(
+      '/api/friendica/activity/$verb',
+      data: {'id': statusId},
+    );
+    if (data is Map) {
+      return EventAttendance.fromTwitterStatusJson(
+        Map<String, dynamic>.from(data),
+        fallbackStatusId: statusId,
+      );
+    }
+    return getEventAttendance(statusId);
+  }
+
   // ---------------------------------------------------------------------------
   // Photo Albums
   // ---------------------------------------------------------------------------

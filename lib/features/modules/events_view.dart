@@ -12,6 +12,7 @@ import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/event_rsvp_bar.dart';
 import '../../shared/responsive_dialog.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 
@@ -1472,6 +1473,11 @@ class _EventCard extends StatelessWidget {
               const SizedBox(height: 8),
               FriendicaHtmlBody(html: event.descHtml),
             ],
+            if (!event.isBirthday && event.uri.trim().isNotEmpty)
+              EventRsvpBar.forEvent(
+                key: ValueKey('ev_rsvp_${event.id}_${event.uri}'),
+                eventUri: event.uri,
+              ),
           ],
         ),
       ),
