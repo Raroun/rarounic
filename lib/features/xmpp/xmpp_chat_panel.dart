@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/l10n/app_l10n.dart';
+import '../../core/spellcheck/rarounic_spell_check.dart';
 import '../../core/state/app_providers.dart';
 import '../../app/theme.dart';
 import '../../core/xmpp/xmpp_aesgcm_media.dart';
@@ -2636,13 +2637,20 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
             ),
             child: SafeArea(
               top: false,
-              child: ComposerInputCard(
-                textField: TextField(
-                  controller: _msgCtrl,
-                  focusNode: _msgFocusNode,
-                  minLines: 1,
-                  maxLines: 4,
-                  textInputAction: TextInputAction.send,
+              child: RepaintBoundary(
+                child: ComposerInputCard(
+                  textField: TextField(
+                    controller: _msgCtrl,
+                    focusNode: _msgFocusNode,
+                    minLines: 1,
+                    maxLines: 4,
+                    cursorOpacityAnimates: false,
+                    textInputAction: TextInputAction.send,
+                    spellCheckConfiguration: RarounicSpellCheck.configuration(
+                    context,
+                    enabled: ref.watch(spellCheckEnabledProvider),
+                  ),
+                  contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
                   onChanged: (v) {
                     ref.read(xmppProvider.notifier).sendTypingState(chatJid, v.isNotEmpty);
                     _typingTimer?.cancel();
@@ -2717,6 +2725,7 @@ class _XmppChatPanelState extends ConsumerState<XmppChatPanel> {
                     _editingMessage != null ? Icons.check_rounded : Icons.send_rounded,
                     size: 17,
                   ),
+                ),
                 ),
               ),
             ),

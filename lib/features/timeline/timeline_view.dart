@@ -1145,7 +1145,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
     Widget buildStatusCard(FriendicaStatus status) {
       final display = status.displayStatus;
-      final isOwn = activeAcc != null && display.account.id == activeAcc.accountId;
+      final isOwn = activeAcc != null &&
+          display.isAuthoredBy(accountId: activeAcc.accountId, acct: activeAcc.acct);
       final cardKey = _statusCardKeys.putIfAbsent(status.id, GlobalKey.new);
 
       return KeyedSubtree(

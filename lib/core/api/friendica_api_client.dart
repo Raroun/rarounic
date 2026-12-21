@@ -235,6 +235,13 @@ class FriendicaApiClient {
     return FriendicaAccount.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Fetches statuses for an account (`GET /api/v1/accounts/:id/statuses`).
+  ///
+  /// Note for Friendica servers: passing `excludeReplies: true` makes Friendica
+  /// query `post-timeline-thread-view` (`post-thread-user`), which hardcodes
+  /// `gravity = 0` and omits all `GRAVITY_ACTIVITY` / `ANNOUNCE` reshares.
+  /// Pass `excludeReplies: false` and filter replies client-side whenever
+  /// shared posts (reblogs) must be included.
   Future<PageResult<FriendicaStatus>> getAccountStatuses(
     String accountId, {
     TimelineOrder order = TimelineOrder.commented,
@@ -550,6 +557,8 @@ class FriendicaApiClient {
     String title = '',
     String spoilerText = '',
     bool sensitive = false,
+    List<String> mediaIds = const [],
+    List<Map<String, String>> mediaAttributes = const [],
   }) async {
     final data = await _putJson(
       '/api/v1/statuses/$statusId',
@@ -557,6 +566,8 @@ class FriendicaApiClient {
         'status': body,
         'spoiler_text': spoilerText,
         'sensitive': sensitive,
+        'media_ids': mediaIds,
+        if (mediaAttributes.isNotEmpty) 'media_attributes': mediaAttributes,
         'friendica': {'title': title},
       },
     );

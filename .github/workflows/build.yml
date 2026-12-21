@@ -10,6 +10,11 @@ on:
         type: boolean
         required: false
         default: false
+      private_draft:
+        description: 'Upload builds to a private owner-only Draft Release & delete workflow artifacts'
+        type: boolean
+        required: false
+        default: true
   push:
     tags:
       - 'v*'
@@ -116,10 +121,12 @@ jobs:
         with:
           name: rarounic-windows-x64
           path: build/windows/x64/runner/Release/
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         with:
           name: rarounic-windows-portable
           path: dist/windows/Rarounic-Portable.exe
+          retention-days: 1
 
   build_macos:
     if: ${{ inputs.only_windows != true }}
@@ -140,6 +147,7 @@ jobs:
         with:
           name: rarounic-macos
           path: Rarounic-macOS.zip
+          retention-days: 1
 
   build_linux:
     if: ${{ inputs.only_windows != true }}
@@ -147,7 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev libsqlite3-dev
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev libsqlite3-dev libmpv-dev mpv libepoxy-dev
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -157,6 +165,7 @@ jobs:
         with:
           name: rarounic-linux-x64
           path: build/linux/x64/release/bundle/
+          retention-days: 1
 
   build_android:
     if: ${{ inputs.only_windows != true }}
@@ -196,6 +205,7 @@ jobs:
         with:
           name: rarounic-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
 
   build_ios:
     if: ${{ inputs.only_windows != true }}
@@ -216,6 +226,7 @@ jobs:
         with:
           name: rarounic-ios-unsigned
           path: Rarounic-iOS-unsigned.zip
+          retention-days: 1
 
   publish_release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -251,3 +262,92 @@ jobs:
           fi
           gh release upload "$TAG" release-assets/* --repo "${{ github.repository }}" --clobber
           gh release edit "$TAG" --repo "${{ github.repository }}" --draft=false --tag "$TAG"
+
+  publish_private_draft:
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.private_draft != false && contains(needs.*.result, 'success') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    needs: [build_windows, build_macos, build_linux, build_android, build_ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Prepare private draft archives
+        run: |
+          mkdir -p release-assets
+          if [ -f artifacts/rarounic-windows-portable/Rarounic-Portable.exe ]; then
+            (cd artifacts/rarounic-windows-portable && zip -9 "${{ github.workspace }}/release-assets/Rarounic-Windows-Portable.zip" Rarounic-Portable.exe)
+          fi
+          if [ -d artifacts/rarounic-windows-x64 ]; then
+            (cd artifacts/rarounic-windows-x64 && zip -r -9 "${{ github.workspace }}/release-assets/Rarounic-Windows-x64.zip" .)
+          fi
+          if [ -f artifacts/rarounic-macos/Rarounic-macOS.zip ]; then
+            cp artifacts/rarounic-macos/Rarounic-macOS.zip release-assets/Rarounic-macOS.zip
+          fi
+          if [ -d artifacts/rarounic-linux-x64 ]; then
+            (cd artifacts/rarounic-linux-x64 && tar -czf "${{ github.workspace }}/release-assets/Rarounic-Linux-x64.tar.gz" .)
+            mkdir -p linux-portable-stage
+            cp -a artifacts/rarounic-linux-x64/. linux-portable-stage/
+            printf 'Rarounic Portable Mode - all data stays in RarounicData next to the binary.\n' > linux-portable-stage/portable.txt
+            (cd linux-portable-stage && tar -czf "${{ github.workspace }}/release-assets/Rarounic-Linux-Portable.tar.gz" .)
+          fi
+          if [ -f artifacts/rarounic-android-apk/app-release.apk ]; then
+            cp artifacts/rarounic-android-apk/app-release.apk release-assets/Rarounic-Android.apk
+          fi
+          if [ -f artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip ]; then
+            cp artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip release-assets/Rarounic-iOS-unsigned.zip
+          fi
+          ls -lh release-assets/
+      - name: Publish owner-only Draft Release and delete temporary workflow artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          DRAFT_TITLE="Rarounic Develop Preview (Privat)"
+
+          # Remove previous rolling private preview drafts so only the newest stays
+          OLD_IDS=$(gh api "repos/$REPO/releases?per_page=30" --jq ".[] | select(.draft == true and .name == \"$DRAFT_TITLE\") | .id")
+          for id in $OLD_IDS; do
+            echo "Deleting previous private draft release $id..."
+            gh api -X DELETE "repos/$REPO/releases/$id"
+          done
+
+          SHORT_SHA="${SHA:0:7}"
+          BODY="Privater Test-Build (nur für Repo-Owner sichtbar) aus Branch \`$BRANCH\` (\`$SHORT_SHA\`). Kein öffentliches Tag."
+
+          RELEASE_ID=$(gh api -X POST "repos/$REPO/releases" \
+            -f tag_name="develop-preview-$SHORT_SHA" \
+            -f target_commitish="$BRANCH" \
+            -f name="$DRAFT_TITLE" \
+            -f body="$BODY" \
+            -F draft=true \
+            -F prerelease=true \
+            --jq '.id')
+
+          echo "Created private draft release id=$RELEASE_ID"
+
+          for f in release-assets/*; do
+            [ -f "$f" ] || continue
+            fname=$(basename "$f")
+            echo "Uploading $fname..."
+            curl --fail-with-body -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$f" \
+              "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=$fname" > /dev/null
+          done
+
+          # Immediately remove temporary Actions artifacts so no other user can download them
+          ART_IDS=$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].id')
+          for aid in $ART_IDS; do
+            echo "Deleting temporary workflow artifact $aid..."
+            gh api -X DELETE "repos/$REPO/actions/artifacts/$aid"
+          done
+          echo "Done — builds are now exclusively in your private Draft Release."

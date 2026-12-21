@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
+import '../../core/spellcheck/rarounic_spell_check.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/album_photo_picker.dart';
 import '../../shared/composer_input_card.dart';
@@ -261,6 +262,80 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     } catch (_) {}
   }
 
+  Future<void> _editStatus(FriendicaStatus status) async {
+    final edited = await showComposerDialog(context, editStatus: status);
+    if (edited != null && mounted) {
+      _replaceStatus(edited);
+    }
+  }
+
+  Future<void> _deleteStatus(FriendicaStatus status) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final isReply = status.inReplyToId != null && status.inReplyToId!.isNotEmpty;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          isReply
+              ? ctx.tr('Kommentar löschen?', 'Delete comment?')
+              : ctx.tr('Beitrag löschen?', 'Delete post?'),
+        ),
+        content: Text(
+          isReply
+              ? ctx.tr(
+                  'Möchtest du diesen Kommentar wirklich dauerhaft löschen?',
+                  'Do you really want to permanently delete this comment?',
+                )
+              : ctx.tr(
+                  'Möchtest du diesen Beitrag wirklich dauerhaft löschen?',
+                  'Do you really want to permanently delete this post?',
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Löschen', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await client.deleteStatus(status.id);
+      if (!mounted) return;
+      ref.read(statusSyncProvider.notifier).notifyDeleted(status.id);
+      if (status.id == _focal.id) {
+        widget.onClose?.call();
+      } else if (_context != null) {
+        setState(() {
+          if (_replyTarget?.id == status.id) _replyTarget = _focal;
+          _context = ThreadContext(
+            ancestors: _context!.ancestors.where((s) => s.id != status.id).toList(),
+            descendants: _context!.descendants.where((s) => s.id != status.id).toList(),
+            nextCursor: _context!.nextCursor,
+          );
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  bool _isOwnStatus(FriendicaStatus status) {
+    final activeAcc = ref.read(accountsProvider).activeAccount;
+    if (activeAcc == null) return false;
+    return status.isAuthoredBy(accountId: activeAcc.accountId, acct: activeAcc.acct);
+  }
+
   void _applyStatusUpdateLocally(FriendicaStatus updated) {
     final matchesFocal = _focal.id == updated.id;
     final matchesContext = _context != null &&
@@ -438,6 +513,8 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                           onToggleDislike: () => _toggleDislike(anc),
                           onToggleReblog: () => _toggleReblog(anc),
                           onToggleBookmark: () => _toggleBookmark(anc),
+                          onEdit: _isOwnStatus(anc) ? () => _editStatus(anc) : null,
+                          onDelete: _isOwnStatus(anc) ? () => _deleteStatus(anc) : null,
                           onHashtagTap: widget.onOpenHashtag,
                           onAccountTap: _openProfile,
                         ),
@@ -455,6 +532,8 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       onToggleDislike: () => _toggleDislike(_focal),
                       onToggleReblog: () => _toggleReblog(_focal),
                       onToggleBookmark: () => _toggleBookmark(_focal),
+                      onEdit: _isOwnStatus(_focal) ? () => _editStatus(_focal) : null,
+                      onDelete: _isOwnStatus(_focal) ? () => _deleteStatus(_focal) : null,
                       onHashtagTap: widget.onOpenHashtag,
                       onAccountTap: _openProfile,
                     ),
@@ -539,18 +618,25 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                   controller: _quickReplyController,
                   enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
                 ),
-                ComposerInputCard(
-                  textField: TextField(
-                    controller: _quickReplyController,
-                    minLines: 1,
-                    maxLines: 5,
-                    decoration: ComposerInputCard.inputDecoration(
-                      hintText: context.tr(
-                        'Kommentar schreiben…',
-                        'Write a comment…',
+                RepaintBoundary(
+                  child: ComposerInputCard(
+                    textField: TextField(
+                      controller: _quickReplyController,
+                      minLines: 1,
+                      maxLines: 5,
+                      cursorOpacityAnimates: false,
+                      spellCheckConfiguration: RarounicSpellCheck.configuration(
+                        context,
+                        enabled: ref.watch(spellCheckEnabledProvider),
+                      ),
+                      contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
+                      decoration: ComposerInputCard.inputDecoration(
+                        hintText: context.tr(
+                          'Kommentar schreiben…',
+                          'Write a comment…',
+                        ),
                       ),
                     ),
-                  ),
                   leadingActions: [
                     IconButton(
                       tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
@@ -599,6 +685,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                     label: Text(context.tr('Senden', 'Send')),
                   ),
                 ),
+                ),
               ],
             ),
           ),
@@ -639,6 +726,8 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
               onToggleDislike: () => _toggleDislike(node.status),
               onToggleReblog: () => _toggleReblog(node.status),
               onToggleBookmark: () => _toggleBookmark(node.status),
+              onEdit: _isOwnStatus(node.status) ? () => _editStatus(node.status) : null,
+              onDelete: _isOwnStatus(node.status) ? () => _deleteStatus(node.status) : null,
               onHashtagTap: widget.onOpenHashtag,
               onAccountTap: _openProfile,
             ),

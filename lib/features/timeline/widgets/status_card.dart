@@ -12,6 +12,7 @@ import '../../../core/l10n/app_l10n.dart';
 import '../../../core/models/friendica_models.dart';
 import '../../../core/state/app_providers.dart';
 import '../../../shared/event_rsvp_bar.dart';
+import '../../../shared/native_video_player.dart';
 import '../../../shared/photo_lightbox.dart';
 import '../../../shared/platform_logo.dart';
 import '../../../shared/status_reactions_popup.dart';
@@ -738,7 +739,12 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                 // Media Attachments (excluding images already rendered inline in Friendica HTML)
                 if (_nonInlineAttachments(s).isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  _buildMediaSection(context, s, _nonInlineAttachments(s)),
+                  _buildMediaSection(
+                    context,
+                    s,
+                    _nonInlineAttachments(s),
+                    headersForUrl: hostScopedImageHeaders,
+                  ),
                 ],
 
                 // Native Quoted Post
@@ -1123,6 +1129,10 @@ class _StatusCardState extends ConsumerState<StatusCard> {
       RegExp(r'<a\b[^>]*\bhref=["' "'" r']([^"' "'" r']+)["' "'" r']', caseSensitive: false);
   static final _imgAltRegex =
       RegExp(r'<img\b[^>]*\balt=["' "'" r']([^"' "'" r']+)["' "'" r']', caseSensitive: false);
+  static final _videoSrcRegex = RegExp(
+    r'<(?:video|source)\b[^>]*\bsrc=["' "'" r']([^"' "'" r']+)["' "'" r']',
+    caseSensitive: false,
+  );
 
   static String _normalizeImageUrl(String raw) {
     final trimmed = raw.trim().toLowerCase();
@@ -1160,38 +1170,63 @@ class _StatusCardState extends ConsumerState<StatusCard> {
   static List<MediaAttachment> filterNonInlineAttachments(FriendicaStatus s) {
     if (s.mediaAttachments.isEmpty) return const [];
     final html = s.richHtml;
-    if (!html.toLowerCase().contains('<img')) return s.mediaAttachments;
+    final htmlLower = html.toLowerCase();
+    final hasInlineImg = htmlLower.contains('<img');
+    final hasInlineVideo = htmlLower.contains('<video');
+    if (!hasInlineImg && !hasInlineVideo) return s.mediaAttachments;
 
     final inlineUrls = <String>{};
     final inlinePhotoIds = <String>{};
     final inlineMediaIds = <String>{};
     final inlineAlts = <String>{};
+    final inlineVideoUrls = <String>{};
 
-    for (final m in _imgSrcRegex.allMatches(html)) {
-      _collectUrlIdentifiers(
-        m.group(1) ?? '',
-        urls: inlineUrls,
-        photoIds: inlinePhotoIds,
-        mediaIds: inlineMediaIds,
-      );
-    }
-    for (final m in _aHrefRegex.allMatches(html)) {
-      _collectUrlIdentifiers(
-        m.group(1) ?? '',
-        urls: inlineUrls,
-        photoIds: inlinePhotoIds,
-        mediaIds: inlineMediaIds,
-      );
-    }
-    for (final m in _imgAltRegex.allMatches(html)) {
-      final alt = (m.group(1) ?? '').trim().toLowerCase();
-      if (alt.length >= 8) inlineAlts.add(alt);
+    if (hasInlineImg) {
+      for (final m in _imgSrcRegex.allMatches(html)) {
+        _collectUrlIdentifiers(
+          m.group(1) ?? '',
+          urls: inlineUrls,
+          photoIds: inlinePhotoIds,
+          mediaIds: inlineMediaIds,
+        );
+      }
+      for (final m in _aHrefRegex.allMatches(html)) {
+        _collectUrlIdentifiers(
+          m.group(1) ?? '',
+          urls: inlineUrls,
+          photoIds: inlinePhotoIds,
+          mediaIds: inlineMediaIds,
+        );
+      }
+      for (final m in _imgAltRegex.allMatches(html)) {
+        final alt = (m.group(1) ?? '').trim().toLowerCase();
+        if (alt.length >= 8) inlineAlts.add(alt);
+      }
     }
 
-    if (inlineUrls.isEmpty) return s.mediaAttachments;
+    if (hasInlineVideo) {
+      for (final m in _videoSrcRegex.allMatches(html)) {
+        final norm = _normalizeImageUrl(m.group(1) ?? '');
+        if (norm.isNotEmpty) inlineVideoUrls.add(norm);
+      }
+    }
+
+    if (inlineUrls.isEmpty && inlineVideoUrls.isEmpty) return s.mediaAttachments;
 
     return s.mediaAttachments.where((att) {
+      final isVideo = att.type == 'video' ||
+          att.type == 'gifv' ||
+          NativeVideoPlayerCard.isHlsUrl(att.url);
+
+      if (isVideo && inlineVideoUrls.isNotEmpty) {
+        for (final raw in [att.url, if (att.remoteUrl != null) att.remoteUrl!]) {
+          final norm = _normalizeImageUrl(raw);
+          if (norm.isNotEmpty && inlineVideoUrls.contains(norm)) return false;
+        }
+      }
+
       if (att.type != 'image' && att.type != 'gifv') return true;
+      if (inlineUrls.isEmpty) return true;
       if (att.id.isNotEmpty && inlineMediaIds.contains(att.id)) return false;
 
       final candidates = <String>[
@@ -1234,8 +1269,9 @@ class _StatusCardState extends ConsumerState<StatusCard> {
   Widget _buildMediaSection(
     BuildContext context,
     FriendicaStatus s,
-    List<MediaAttachment> attachments,
-  ) {
+    List<MediaAttachment> attachments, {
+    Map<String, String>? Function(String url)? headersForUrl,
+  }) {
     final cs = Theme.of(context).colorScheme;
     if (s.sensitive && !_sensitiveMediaRevealed) {
       return OutlinedButton.icon(
@@ -1250,8 +1286,15 @@ class _StatusCardState extends ConsumerState<StatusCard> {
       );
     }
 
+    bool isVideoAttachment(MediaAttachment m) =>
+        m.type == 'video' ||
+        m.type == 'gifv' ||
+        NativeVideoPlayerCard.isHlsUrl(m.url) ||
+        (m.remoteUrl != null && NativeVideoPlayerCard.isHlsUrl(m.remoteUrl!));
+
     final images = attachments.where((m) => m.type == 'image').toList();
-    final others = attachments.where((m) => m.type != 'image').toList();
+    final videos = attachments.where((m) => m.type != 'image' && isVideoAttachment(m)).toList();
+    final others = attachments.where((m) => m.type != 'image' && !isVideoAttachment(m)).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1280,6 +1323,7 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                         ),
                         child: CachedNetworkImage(
                           imageUrl: url,
+                          httpHeaders: headersForUrl?.call(url),
                           fit: isGif ? BoxFit.contain : BoxFit.cover,
                           fadeInDuration: Duration.zero,
                           fadeOutDuration: Duration.zero,
@@ -1323,6 +1367,38 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                 ),
               );
             }).toList(),
+          ),
+        for (final video in videos)
+          Builder(
+            builder: (_) {
+              final playableUrl =
+                  video.url.isNotEmpty ? video.url : (video.remoteUrl ?? '');
+              if (playableUrl.isEmpty) return const SizedBox.shrink();
+              final posterUrl = video.previewUrl?.isNotEmpty == true
+                  ? video.previewUrl
+                  : (video.previewRemoteUrl?.isNotEmpty == true
+                      ? video.previewRemoteUrl
+                      : null);
+              final ratio = (video.width != null &&
+                      video.height != null &&
+                      video.width! > 0 &&
+                      video.height! > 0)
+                  ? video.width! / video.height!
+                  : null;
+              return Padding(
+                padding: EdgeInsets.only(top: images.isNotEmpty || videos.first != video ? 8 : 0),
+                child: NativeVideoPlayerCard(
+                  key: ValueKey('video_${s.id}_${video.id}_$playableUrl'),
+                  url: playableUrl,
+                  posterUrl: posterUrl,
+                  description: video.description,
+                  isGifv: video.type == 'gifv',
+                  aspectRatio: ratio,
+                  httpHeaders: headersForUrl?.call(playableUrl),
+                  posterHeaders: posterUrl != null ? headersForUrl?.call(posterUrl) : null,
+                ),
+              );
+            },
           ),
         for (final other in others)
           Padding(

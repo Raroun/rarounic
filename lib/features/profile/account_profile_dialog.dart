@@ -11,6 +11,7 @@ import '../../core/state/app_providers.dart';
 import '../../shared/photo_lightbox.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import '../timeline/widgets/status_card.dart';
+import 'profile_view.dart';
 
 /// Opens a rich Friendica user/forum/page profile modal (Dialog on Desktop, Page on Mobile).
 Future<void> showAccountProfile(
@@ -75,6 +76,9 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
   late FriendicaAccount _account;
   Map<String, dynamic> _relationship = const {};
   List<FriendicaStatus> _statuses = [];
+  String? _statusesNextMaxId;
+  bool _loadingMoreStatuses = false;
+  bool _showReplies = false;
   List<FriendicaStatus> _mediaStatuses = [];
   String? _mediaNextMaxId;
   bool _mediaLoaded = false;
@@ -111,23 +115,60 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
         client.getAccount(_account.id).catchError((_) => _account),
         client.getRelationship(_account.id).catchError((_) => const <String, dynamic>{}),
         client
-            .getAccountStatuses(_account.id, order: TimelineOrder.created, limit: 20)
+            .getAccountStatuses(
+              _account.id,
+              order: TimelineOrder.created,
+              limit: 40,
+              excludeReplies: false,
+            )
             .catchError((_) => const PageResult<FriendicaStatus>(items: [])),
         client.getAccountLists(_account.id).catchError((_) => const <FriendicaList>[]),
       ]);
       if (!mounted) return;
       final rel = results[1] as Map<String, dynamic>;
+      final statusesPage = results[2] as PageResult<FriendicaStatus>;
       final lists = results[3] as List<FriendicaList>;
       setState(() {
         _account = results[0] as FriendicaAccount;
         _relationship = rel;
         _noteCtrl.text = rel['note']?.toString() ?? '';
-        _statuses = (results[2] as PageResult<FriendicaStatus>).items;
+        _statuses = statusesPage.items;
+        _statusesNextMaxId = statusesPage.nextCursor;
         _memberCircleIds =
             lists.where((l) => l.kind == FriendicaListKind.circle).map((l) => l.id).toSet();
       });
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMoreStatuses() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null ||
+        _account.id.isEmpty ||
+        _loadingMoreStatuses ||
+        _statusesNextMaxId == null) {
+      return;
+    }
+    setState(() => _loadingMoreStatuses = true);
+    try {
+      final page = await client.getAccountStatuses(
+        _account.id,
+        order: TimelineOrder.created,
+        limit: 40,
+        excludeReplies: false,
+        maxId: _statusesNextMaxId,
+      );
+      if (!mounted) return;
+      final seen = _statuses.map((s) => s.id).toSet();
+      final fresh = page.items.where((s) => seen.add(s.id)).toList();
+      setState(() {
+        _statuses = [..._statuses, ...fresh];
+        _statusesNextMaxId = page.nextCursor;
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingMoreStatuses = false);
     }
   }
 
@@ -586,64 +627,107 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                     const SizedBox(height: 12),
 
                     // Tab switcher: Posts vs Photos & Media gallery
-                    Row(
-                      children: [
-                        ChoiceChip(
-                          avatar: const Icon(Icons.article_outlined, size: 16),
-                          label: Text(
-                            context.tr(
-                              'Beiträge (${_statuses.length})',
-                              'Posts (${_statuses.length})',
+                    Builder(
+                      builder: (context) {
+                        final visibleStatuses = ProfileView.filterProfileStatuses(
+                          _statuses,
+                          includeReplies: _showReplies,
+                        );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                ChoiceChip(
+                                  avatar: const Icon(Icons.article_outlined, size: 16),
+                                  label: Text(
+                                    context.tr(
+                                      'Beiträge (${visibleStatuses.length})',
+                                      'Posts (${visibleStatuses.length})',
+                                    ),
+                                  ),
+                                  selected: _activeTab == 0,
+                                  onSelected: (_) => setState(() => _activeTab = 0),
+                                ),
+                                ChoiceChip(
+                                  avatar: const Icon(Icons.photo_library_outlined, size: 16),
+                                  label: Text(
+                                    _mediaLoaded
+                                        ? context.tr(
+                                            'Fotos & Medien (${_collectMediaItems().length})',
+                                            'Photos & Media (${_collectMediaItems().length})',
+                                          )
+                                        : context.tr('Fotos & Medien', 'Photos & Media'),
+                                  ),
+                                  selected: _activeTab == 1,
+                                  onSelected: (_) {
+                                    setState(() => _activeTab = 1);
+                                    if (!_mediaLoaded && !_loadingMedia) {
+                                      _loadMedia();
+                                    }
+                                  },
+                                ),
+                                if (_activeTab == 0)
+                                  FilterChip(
+                                    label: Text(
+                                      context.tr('Antworten', 'Replies'),
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    selected: _showReplies,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected: (v) => setState(() => _showReplies = v),
+                                  ),
+                              ],
                             ),
-                          ),
-                          selected: _activeTab == 0,
-                          onSelected: (_) => setState(() => _activeTab = 0),
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.photo_library_outlined, size: 16),
-                          label: Text(
-                            _mediaLoaded
-                                ? context.tr(
-                                    'Fotos & Medien (${_collectMediaItems().length})',
-                                    'Photos & Media (${_collectMediaItems().length})',
-                                  )
-                                : context.tr('Fotos & Medien', 'Photos & Media'),
-                          ),
-                          selected: _activeTab == 1,
-                          onSelected: (_) {
-                            setState(() => _activeTab = 1);
-                            if (!_mediaLoaded && !_loadingMedia) {
-                              _loadMedia();
-                            }
-                          },
-                        ),
-                      ],
+                            const SizedBox(height: 10),
+                            if (_activeTab == 0) ...[
+                              if (visibleStatuses.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 28),
+                                  child: Center(
+                                    child: Text(
+                                      context.tr('Keine Beiträge gefunden.', 'No posts found.'),
+                                      style: TextStyle(color: cs.onSurfaceVariant),
+                                    ),
+                                  ),
+                                )
+                              else
+                                for (final s in visibleStatuses)
+                                  StatusCard(
+                                    status: s,
+                                    isCompact: true,
+                                    onTap: () {
+                                      Navigator.of(context).pop();
+                                      widget.onSelectStatus?.call(s);
+                                    },
+                                  ),
+                              if (_statusesNextMaxId != null) ...[
+                                const SizedBox(height: 10),
+                                Center(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _loadingMoreStatuses ? null : _loadMoreStatuses,
+                                    icon: _loadingMoreStatuses
+                                        ? const SizedBox(
+                                            width: 15,
+                                            height: 15,
+                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.expand_more_rounded, size: 18),
+                                    label: Text(
+                                      context.tr('Mehr Beiträge laden', 'Load more posts'),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ] else
+                              _buildMediaGalleryTab(context, cs),
+                          ],
+                        );
+                      },
                     ),
-                    const SizedBox(height: 10),
-                    if (_activeTab == 0) ...[
-                      if (_statuses.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 28),
-                          child: Center(
-                            child: Text(
-                              context.tr('Keine Beiträge gefunden.', 'No posts found.'),
-                              style: TextStyle(color: cs.onSurfaceVariant),
-                            ),
-                          ),
-                        )
-                      else
-                        for (final s in _statuses)
-                          StatusCard(
-                            status: s,
-                            isCompact: true,
-                            onTap: () {
-                              Navigator.of(context).pop();
-                              widget.onSelectStatus?.call(s);
-                            },
-                          ),
-                    ] else
-                      _buildMediaGalleryTab(context, cs),
                   ],
                 ),
         ),

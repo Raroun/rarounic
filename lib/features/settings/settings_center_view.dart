@@ -1637,6 +1637,38 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
               ),
               const SizedBox(height: 16),
 
+              // Local OS Spell Checking Toggle
+              Builder(
+                builder: (ctx) {
+                  final spellCheckEnabled = ref.watch(spellCheckEnabledProvider);
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(Icons.spellcheck_rounded, color: cs.primary),
+                        title: Text(
+                          ctx.tr('Rechtschreibprüfung', 'Spell checking'),
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          ctx.tr(
+                            'Prüft Tippfehler 100 % lokal über dein Betriebssystem (ohne Cloud). BBCode, Links & @Erwähnungen werden ignoriert.',
+                            'Checks typos 100% locally via your operating system (no cloud). Ignores BBCode, links & @mentions.',
+                          ),
+                        ),
+                        value: spellCheckEnabled,
+                        onChanged: (v) => ref.read(spellCheckEnabledProvider.notifier).set(v),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+
               // Default Timeline Order
               Card(
                 child: Padding(

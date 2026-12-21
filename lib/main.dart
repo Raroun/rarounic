@@ -2,10 +2,12 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart' as mk;
 
 import 'app/theme.dart';
 import 'core/l10n/app_l10n.dart';
@@ -13,6 +15,7 @@ import 'core/state/app_providers.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/master_password_gate.dart';
 import 'features/shell/home_shell.dart';
+import 'shared/native_video_player.dart';
 
 /// Sets a proper application User-Agent on all `dart:io` HTTP clients
 /// (including `CachedNetworkImage`), preventing remote Fediverse servers / WAFs
@@ -29,6 +32,18 @@ class _RarounicHttpOverrides extends HttpOverrides {
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = _RarounicHttpOverrides();
+  // Initialize libmpv via media_kit on Windows & Linux only (Android/iOS/macOS
+  // use Flutter's official native video_player with ExoPlayer / AVPlayer).
+  // Wrapped in try/catch so Linux systems without libmpv2 still launch cleanly
+  // and fall back to opening videos externally.
+  if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+    try {
+      mk.MediaKit.ensureInitialized();
+      NativeVideoPlayerCard.desktopBackendReady = true;
+    } catch (_) {
+      NativeVideoPlayerCard.desktopBackendReady = false;
+    }
+  }
   runApp(const ProviderScope(child: RarounicApp()));
 }
 

@@ -7,7 +7,7 @@
 <p align="center">
   Ein freier, unabhängiger Client für <b>Friendica</b> — für Windows, macOS, Linux, Android und iOS.<br>
   Ohne Werbung, ohne Tracking, unter der <b>AGPL-3.0</b>.<br>
-  <a href="#deutsch"><b>Deutsch</b></a> · <a href="#english"><b>English</b></a>
+  <a href="#deutsch"><b>Deutsch</b></a> · <a href="#english"><b>English</b></a> · <a href="https://rarounic.app"><b>rarounic.app</b></a>
 </p>
 
 ---
@@ -37,7 +37,7 @@ Auf dem Rechner nutzt Rarounic den Platz, den ein großer Bildschirm bietet:
 - **Vollbild-Lightbox mit Diashow:** Blättere durch Bilder aus Beiträgen, Alben, Profilen und XMPP-Chats per `←`/`→`, starte eine Diashow mit der `Leertaste` und springe über den Filmstreifen direkt zu jedem Foto.
 - **Angedockter XMPP-Chat:** Blende deinen Chat direkt neben den Streams ein und aus.
 - **Großzügige Eingabemasken:** Dialoge für Events, private Nachrichten, Alt-Texte (mit Zoom-Vorschau neben dem Textfeld) und Kreise nutzen die Fensterbreite sinnvoll aus.
-- **Portable-Modus (Windows & Linux):** Für Windows als einzelne `.exe` ohne Installation und für Linux als eigenes `Rarounic-Linux-Portable.tar.gz` (oder indem du einfach eine leere Datei `portable.txt` neben der `rarounic`-Binary anlegst). Ideal für den USB-Stick: Alle Daten bleiben im Ordner `RarounicData` daneben und lassen sich mit einem Master-Kennwort (AES-256-GCM) schützen, falls der Stick einmal verloren geht.
+- **Portable-Modus (Windows & Linux):** Für Windows als einzelne `.exe` ohne Installation und für Linux als eigenes `Rarounic-Linux-Portable.tar.gz` (oder indem du einfach eine leere Datei `portable.txt` neben der `rarounic`-Binary anlegst). Ideal für den USB-Stick: Alle Daten bleiben im Ordner `RarounicData` daneben und lassen sich mit einem Master-Kennwort (Argon2id + AES-256-GCM & XChaCha20-Poly1305) schützen, falls der Stick einmal verloren geht.
 
 ---
 
@@ -58,17 +58,17 @@ Auf dem Smartphone ist die Oberfläche bewusst schlank, aufgeräumt und gut mit 
 Einige Dinge machen den Alltag mit Friendica überall spürbar ruhiger:
 
 - **Kein Springen & gemerkte Leseposition:** Wenn sich eine Timeline im Hintergrund aktualisiert, bleibt deine Position stehen (*„↑ N neue Beiträge“*). Zusätzlich merkt sich Rarounic pro Stream, bis wohin du zuletzt gelesen hast — inklusive dezenter Trennlinie und Sprung-Button (*„↓ Zuletzt gelesen“*).
-- **Live-Aktualisierung über alle Ansichten:** Ein Like, Dislike, Lesezeichen oder Kommentar im Thread wird sofort auch in der Timeline (und am Desktop in allen offenen Deck-Spalten) sichtbar.
+- **Live-Aktualisierung, Reaktionen & Moderation:** Ein Like, Dislike, Lesezeichen oder Kommentar im Thread wird sofort auch in der Timeline (und am Desktop in allen offenen Deck-Spalten) sichtbar. Klick auf Reaktionszahlen zeigt die zugehörigen Konten, und direkt am Beitrag stehen Stummschalten, Blockieren, Server-Block und Melden bereit.
 - **Kreise in einem Rutsch pflegen:** Markiere mehrere Kontakte gleichzeitig, um sie einem Kreis hinzuzufügen, zu entfernen, zu kopieren oder in einen anderen Kreis zu verschieben. Ein eigener Filter zeigt dir alle gefolgten Kontakte, die noch in keinem Kreis sind.
 - **Foto-Studio, Profil-Galerien & Album-Auswahl:**
   - Sieh auf einen Blick, in welchen Beiträgen ein Foto verwendet wird (oder welche Bilder ungenutzt oder noch ohne Alt-Text sind), und bearbeite mehrere Fotos gemeinsam (inkl. Sammel-Post als Galerie und Sammel-Sichtbarkeit).
   - Stöbere im eigenen **Medien-Tab** von Profilen durch alle Fotos eines Kontos und betrachte Bilder überall in der einheitlichen Vollbild-Lightbox.
   - Füge vorhandene Fotos aus deinen Friendica-Alben direkt in **Beiträge**, **Thread-Antworten** und **Private Nachrichten** ein.
   - **EXIF-Schutz vor dem Upload:** Entferne GPS-Daten (oder alle EXIF-Metadaten) verlustfrei direkt auf deinem Gerät und hänge auf Wunsch Kameradaten (Kamera, Objektiv, Blende, Belichtungszeit, ISO — ohne GPS) per Klick an die Bildbeschreibung an.
-- **Integrierter XMPP-Chat mit OMEMO & Datei-Upload:** Führe Einzel- und Gruppenchats (MUC) direkt in der App — inklusive Server-Verlauf (MAM) mit manuellem Sync, Bild- und Datei-Upload (XEP-0363) mit Inline-Vorschau, `↓ Neueste`-Button und Ende-zu-Ende-Verschlüsselung nach OMEMO (kompatibel mit anderen OMEMO-fähigen XMPP-Clients).
-- **Private Nachrichten & Entwürfe pro Konversation:** Gruppiert nach Konversation oder Kontakt, mit Suche, Bild-Upload, Foto-Auswahl aus deinen Alben und Löschen einzelner Nachrichten oder ganzer Konversationen. Angefangene Nachrichten werden automatisch **pro Konversation** lokal gespeichert (in Privaten Nachrichten, XMPP-Chats und Thread-Schnellantworten) — mit *„Entwurf:“*-Vorschau in der Liste.
+- **Integrierter XMPP-Chat mit OMEMO & Datei-Upload:** Führe Einzel- und Gruppenchats (MUC) direkt in der App — inklusive Server-Verlauf (MAM) mit manuellem Sync, Bild- und Datei-Upload (XEP-0363 / verschlüsselt nach XEP-0454), Lesebestätigungen, Reaktionen, Antworten, Bearbeiten/Zurückziehen, einsehbarer Mitgliederliste in Gruppenräumen und Ende-zu-Ende-Verschlüsselung nach OMEMO (kompatibel mit anderen OMEMO-fähigen XMPP-Clients).
+- **Private Nachrichten & Entwürfe pro Konversation:** Gruppiert nach Konversation oder Kontakt, mit lokalem SQLite-Cache & schnellem Nachladen, Suche, Bild-Upload (direkt für den Empfänger freigegeben), Foto-Auswahl aus deinen Alben und Löschen einzelner Nachrichten oder ganzer Konversationen. Angefangene Nachrichten werden automatisch **pro Konversation** lokal gespeichert (in Privaten Nachrichten, XMPP-Chats und Thread-Schnellantworten) — mit *„Entwurf:“*-Vorschau in der Liste.
 - **Emoji-Auswahl inkl. Server-Emojis:** Durchsuchbarer Emoji-Picker mit zuletzt genutzten Emojis und den eigenen Custom-Emojis deiner Instanz — direkt in Beiträgen, Threads, Privaten Nachrichten und im XMPP-Chat.
-- **Kalender & Events:** Monatsansicht mit Kalenderwochen (KW), automatischer Deduplizierung wiederkehrender Geburtstage, Vorschau *„Als Nächstes“* mit Countdown, durchsuchbarer Agenda und **`.ics`-Export**.
+- **Kalender & Events:** Monatsansicht mit Kalenderwochen (KW), Event-Teilnahme (*Teilnehmen / Vielleicht / Absagen* inkl. Teilnehmer-Übersicht im Kalender und an Event-Beiträgen), automatischer Deduplizierung wiederkehrender Geburtstage, Vorschau *„Als Nächstes“* mit Countdown, durchsuchbarer Agenda und **`.ics`-Export**.
 - **Sichtbarkeit & Entwurf-Schutz immer im Blick:** Im Beitrags-Editor bleibt die Berechtigungsleiste fest am unteren Rand sichtbar, ungespeicherte Texte werden beim Schließen vor versehentlichem Verlust geschützt, und häufig genutzte Kreis-Kombinationen lassen sich lokal als Vorlage speichern.
 - **Offline-Cache, lokale Suche & eigene Filter:** Bereits geladene Beiträge bleiben lokal zwischengespeichert und lassen sich auch ohne Verbindung durchsuchen. Eigene Filterregeln (nach Stichwort, Regex, Autor oder Netzwerk) ergänzen deine Friendica-Einstellungen.
 - **Dein eigener Arbeitsbereich:** Dark Mode (und helles Design), wählbare Akzentfarben, **anpassbare Schriftgröße (85 % – 130 %)**, Multi-Account-Wechsel sowie ein gemerkter Zustand — beim nächsten Start sind deine Menü-Reihenfolge, dein Design und dein letzter Bereich (am Desktop auch deine Deck-Spalten und der Chat-Zustand) wieder genau so da.
@@ -94,7 +94,7 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 
 - **Nur deine Server:** Rarounic kommuniziert ausschließlich mit deiner Friendica-Instanz (und optional deinem XMPP-Server). Es gibt keine Telemetrie, keine Werbung und keine Drittanbieter-Dienste.
 - **EXIF- & GPS-Bereinigung auf deinem Gerät:** Standardmäßig entfernt Rarounic GPS-Standortdaten (oder auf Wunsch sämtliche EXIF-Metadaten) verlustfrei lokal, bevor ein Foto an deinen Server gesendet wird.
-- **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Portable-Modus (Windows & Linux) über dein Master-Kennwort (AES-256-GCM) geschützt.
+- **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Portable-Modus (Windows & Linux) über dein Master-Kennwort (Argon2id + AES-256-GCM & XChaCha20-Poly1305) geschützt.
 
 ---
 
@@ -156,7 +156,7 @@ On your computer, Rarounic makes good use of the space a larger screen provides:
 - **Fullscreen lightbox & slideshow:** Flip through photos from posts, albums, profiles, and XMPP chats with `←`/`→`, start a slideshow with `Space`, and jump directly to any photo via the bottom filmstrip.
 - **Docked XMPP chat:** Show or hide your chat panel right beside your streams.
 - **Spacious input dialogs:** Dialogs for events, direct messages, alt text (with a zoom preview next to the text field), and circles make full use of the window width.
-- **Portable mode (Windows & Linux):** Available on Windows as a single zero-install `.exe` and on Linux as a dedicated `Rarounic-Linux-Portable.tar.gz` (or by placing an empty `portable.txt` next to the `rarounic` binary). Ideal for a USB drive: all data stays in a `RarounicData` folder right beside it and can be protected with a master password (AES-256-GCM) in case the drive is ever lost.
+- **Portable mode (Windows & Linux):** Available on Windows as a single zero-install `.exe` and on Linux as a dedicated `Rarounic-Linux-Portable.tar.gz` (or by placing an empty `portable.txt` next to the `rarounic` binary). Ideal for a USB drive: all data stays in a `RarounicData` folder right beside it and can be protected with a master password (Argon2id + AES-256-GCM & XChaCha20-Poly1305) in case the drive is ever lost.
 
 ---
 
@@ -177,17 +177,17 @@ On smartphones, the interface is intentionally lean, tidy, and comfortable to us
 A few thoughtful details make daily life on Friendica noticeably calmer everywhere:
 
 - **No jumping & remembered reading position:** When a timeline refreshes in the background, your reading position stays put (*"↑ N new posts"*). Rarounic also remembers how far you read in each stream — complete with a subtle divider and a jump button (*"↓ Last read"*).
-- **Live sync across views:** Likes, dislikes, bookmarks, or comments made inside a thread immediately reflect in your timeline (and across all open Deck columns on desktop).
+- **Live sync, reactions & moderation:** Likes, dislikes, bookmarks, or comments made inside a thread immediately reflect in your timeline (and across all open Deck columns on desktop). Clicking reaction counts shows the corresponding accounts, and mute, block, server block, and report are available directly from the post menu.
 - **Manage circles in one go:** Select multiple contacts at once to add, remove, copy, or move them between circles. A dedicated filter shows all followed contacts who aren't in any circle yet.
 - **Photo Studio, profile galleries & album picker:**
   - See at a glance which posts use a photo (or which images are unused or missing alt text), and edit multiple photos together (including bulk *"Post as gallery"* and bulk visibility updates).
   - Browse every account's photos in the dedicated **Media tab** inside profiles and view images everywhere in a unified fullscreen lightbox.
   - Pick existing photos from your Friendica albums right inside **posts**, **thread quick replies**, and **direct messages**.
   - **Pre-upload EXIF protection:** Losslessly strip GPS coordinates (or all EXIF metadata) right on your device before uploading, and optionally append GPS-free camera info (camera, lens, aperture, shutter speed, ISO) to the image description with one click.
-- **Built-in XMPP chat with OMEMO & file uploads:** Have one-on-one and group chats (MUC) right inside the app — including server-side history (MAM) with manual sync, image & file uploads (XEP-0363) with inline previews, a `↓ Latest` jump button, and OMEMO end-to-end encryption (interoperable with other OMEMO-capable XMPP clients).
-- **Direct messages & per-conversation drafts:** Grouped by conversation or contact, with search, image uploads, album photo picking, and deletion of single messages or entire conversations. Unfinished messages are automatically saved **per conversation** locally (across direct messages, XMPP chats, and thread quick replies) — with a *"Draft:"* preview right in the list.
+- **Built-in XMPP chat with OMEMO & file uploads:** Have one-on-one and group chats (MUC) right inside the app — including server-side history (MAM) with manual sync, image & file uploads (XEP-0363 / encrypted via XEP-0454), read receipts, reactions, replies, editing/retraction, a group member list, and OMEMO end-to-end encryption (interoperable with other OMEMO-capable XMPP clients).
+- **Direct messages & per-conversation drafts:** Grouped by conversation or contact, with a local SQLite cache & fast delta sync, search, image uploads (automatically shared with the recipient), album photo picking, and deletion of single messages or entire conversations. Unfinished messages are automatically saved **per conversation** locally (across direct messages, XMPP chats, and thread quick replies) — with a *"Draft:"* preview right in the list.
 - **Emoji picker with custom server emojis:** Searchable emoji picker with recently used emojis and your instance's custom emojis — available in posts, threads, direct messages, and XMPP chat.
-- **Calendar & events:** Month view with ISO calendar weeks, automatic deduplication of recurring birthdays, an *"Up next"* preview with countdowns, searchable agenda, and **`.ics` export**.
+- **Calendar & events:** Month view with ISO calendar weeks, event RSVP (*Attend / Maybe / Decline* with attendee overview in both the calendar and event posts), automatic deduplication of recurring birthdays, an *"Up next"* preview with countdowns, searchable agenda, and **`.ics` export**.
 - **Visibility & unsaved-draft protection:** In the post composer, the permissions bar stays pinned at the bottom, closing with unsaved text asks before discarding, and frequently used circle combinations can be saved locally as presets.
 - **Offline cache, local search & custom filters:** Previously loaded posts remain cached locally and can be searched offline. Custom filter rules (by keyword, regex, author, or network) complement your Friendica settings.
 - **Your own workspace:** Dark mode (and light mode), selectable accent colors, **adjustable font size (85% – 130%)**, multi-account switching, and remembered state — next time you open the app, your menu order, theme, and last view (plus Deck columns and chat state on desktop) are right where you left them.
@@ -213,7 +213,7 @@ Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported a
 
 - **Only your servers:** Rarounic talks exclusively to your Friendica instance (and optionally your XMPP server). There is no telemetry, no ads, and no third-party services.
 - **On-device EXIF & GPS stripping:** By default, Rarounic losslessly removes GPS location data (or optionally all EXIF metadata) locally on your device before any photo is uploaded to your server.
-- **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (AES-256-GCM) in Portable mode (Windows & Linux).
+- **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (Argon2id + AES-256-GCM & XChaCha20-Poly1305) in Portable mode (Windows & Linux).
 
 ---
 

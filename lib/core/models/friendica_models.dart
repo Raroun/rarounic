@@ -781,6 +781,29 @@ class FriendicaStatus {
 
   DateTime get lastActivityAt => friendica?.commentedAt ?? createdAt;
 
+  /// Returns `true` if this non-reblogged status was authored by the given local
+  /// account — matching by numeric [accountId] first, with a safe fallback on
+  /// [acct] / local username so older sessions or empty IDs still allow editing
+  /// and deleting own posts & comments.
+  bool isAuthoredBy({
+    required String? accountId,
+    String? acct,
+  }) {
+    if (reblog != null) return false;
+    final aid = (accountId ?? '').trim();
+    if (aid.isNotEmpty && account.id.isNotEmpty && account.id == aid) {
+      return true;
+    }
+    final ownAcct = (acct ?? '').trim().toLowerCase();
+    if (ownAcct.isEmpty) return false;
+    final authorAcct = account.acct.trim().toLowerCase();
+    final authorUser = account.username.trim().toLowerCase();
+    final ownUser = ownAcct.split('@').first;
+    return authorAcct == ownAcct ||
+        (!authorAcct.contains('@') && authorAcct.isNotEmpty && authorAcct == ownUser) ||
+        (!authorAcct.contains('@') && authorUser.isNotEmpty && authorUser == ownUser);
+  }
+
   FriendicaStatus copyWith({
     int? favouritesCount,
     bool? favourited,

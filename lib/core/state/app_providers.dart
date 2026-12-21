@@ -373,6 +373,35 @@ class DeckModeNotifier extends Notifier<bool> {
 
 final deckModeProvider = NotifierProvider<DeckModeNotifier, bool>(DeckModeNotifier.new);
 
+/// Persisted toggle for 100% local OS spell checking (Windows ISpellChecker,
+/// macOS NSSpellChecker, Linux Hunspell, Android/iOS OS text service).
+class SpellCheckEnabledNotifier extends Notifier<bool> {
+  static const _prefKey = 'spell_check_enabled_v1';
+  bool _dirty = false;
+
+  @override
+  bool build() {
+    Future.microtask(_load);
+    return true;
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (!_dirty && raw != null) {
+      state = raw == '1' || raw == 'true';
+    }
+  }
+
+  Future<void> set(bool v) async {
+    _dirty = true;
+    state = v;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, v ? '1' : '0');
+  }
+}
+
+final spellCheckEnabledProvider =
+    NotifierProvider<SpellCheckEnabledNotifier, bool>(SpellCheckEnabledNotifier.new);
+
 class DeckColumnsNotifier extends Notifier<List<TimelineSpec>> {
   static const _prefKey = 'deck_columns_v1';
   static const _defaults = [

@@ -16,6 +16,7 @@ import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/l10n/app_l10n.dart';
 import 'package:rarounic/core/media/exif_utils.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
+import 'package:rarounic/core/spellcheck/rarounic_spell_check.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/xmpp/xmpp_aesgcm_media.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
@@ -23,8 +24,10 @@ import 'package:rarounic/core/xmpp/xmpp_models.dart';
 import 'package:rarounic/core/xmpp/xmpp_omemo.dart';
 import 'package:rarounic/core/xmpp/xmpp_styling.dart';
 import 'package:rarounic/shared/mention_autocomplete.dart';
+import 'package:rarounic/shared/native_video_player.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/features/modules/events_view.dart';
+import 'package:rarounic/features/profile/profile_view.dart';
 import 'package:rarounic/features/timeline/timeline_view.dart';
 import 'package:rarounic/features/timeline/widgets/status_card.dart';
 import 'package:rarounic/shared/platform_logo.dart';
@@ -1644,6 +1647,182 @@ void main() {
         attendance.myChoice(myUsername: 'someone_else'),
         isNull,
       );
+    });
+  });
+
+  group('NativeVideoPlayerCard (HLS / MP4 detection & deduplication)', () {
+    test('isHlsUrl detects .m3u8 playlists, query strings and HLS hints', () {
+      expect(
+        NativeVideoPlayerCard.isHlsUrl('https://peertube.example/static/streaming-playlists/hls/abc/master.m3u8'),
+        isTrue,
+      );
+      expect(
+        NativeVideoPlayerCard.isHlsUrl('https://cdn.example/live/index.m3u8?token=xyz123'),
+        isTrue,
+      );
+      expect(
+        NativeVideoPlayerCard.isHlsUrl('https://video.example/stream?id=7&format=hls'),
+        isTrue,
+      );
+      expect(
+        NativeVideoPlayerCard.isHlsUrl('https://cdn.example/clip.mp4'),
+        isFalse,
+      );
+      expect(
+        NativeVideoPlayerCard.isHlsUrl('https://cdn.example/photo.jpg'),
+        isFalse,
+      );
+      expect(NativeVideoPlayerCard.isHlsUrl(''), isFalse);
+    });
+
+    test('pickBestVideoSource prefers HLS, falls back to MP4, ignores invalid URLs', () {
+      expect(
+        NativeVideoPlayerCard.pickBestVideoSource([
+          (src: '/relative/video.mp4', type: 'video/mp4'),
+          (src: 'https://video.example/720p.mp4', type: 'video/mp4'),
+          (src: 'https://video.example/master.m3u8', type: 'application/vnd.apple.mpegurl'),
+        ]),
+        'https://video.example/master.m3u8',
+      );
+      expect(
+        NativeVideoPlayerCard.pickBestVideoSource([
+          (src: 'https://video.example/clip.webm', type: 'video/webm'),
+          (src: 'https://video.example/clip.mp4', type: 'video/mp4'),
+        ]),
+        'https://video.example/clip.mp4',
+      );
+      expect(
+        NativeVideoPlayerCard.pickBestVideoSource([
+          (src: 'javascript:alert(1)', type: 'video/mp4'),
+        ]),
+        isNull,
+      );
+    });
+
+    test('StatusCard.filterNonInlineAttachments deduplicates inline HTML <video> sources', () {
+      final status = FriendicaStatus.fromJson({
+        'id': '9901',
+        'created_at': '2026-12-21T18:00:00.000Z',
+        'content': '<p>Schau mal</p>',
+        'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+        'friendica': {
+          'content': '<p>Schau mal</p>'
+              '<video poster="https://video.example/thumb.jpg">'
+              '<source src="https://video.example/hls/master.m3u8" type="application/vnd.apple.mpegurl" />'
+              '</video>',
+        },
+        'media_attachments': [
+          {
+            'id': 'v1',
+            'type': 'video',
+            'url': 'https://video.example/hls/master.m3u8',
+            'preview_url': 'https://video.example/thumb.jpg',
+          },
+          {
+            'id': 'v2',
+            'type': 'video',
+            'url': 'https://video.example/other/clip.mp4',
+          },
+        ],
+      });
+
+      final remaining = StatusCard.filterNonInlineAttachments(status);
+      expect(remaining, hasLength(1));
+      expect(remaining.first.id, 'v2');
+    });
+  });
+
+  group('ProfileView.filterProfileStatuses (shared posts & replies)', () {
+    test('keeps own posts and reshares while hiding standalone replies when includeReplies is false', () {
+      final ownPost = FriendicaStatus.fromJson({
+        'id': '101',
+        'created_at': '2026-12-21T18:00:00.000Z',
+        'content': '<p>Eigener Beitrag</p>',
+        'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+      });
+      final reshare = FriendicaStatus.fromJson({
+        'id': '102',
+        'created_at': '2026-12-21T18:05:00.000Z',
+        'content': '',
+        'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+        'reblog': {
+          'id': '555',
+          'created_at': '2026-12-21T17:00:00.000Z',
+          'content': '<p>Geteilter fremder Beitrag</p>',
+          'in_reply_to_id': '400',
+          'account': {'id': '9', 'username': 'alice', 'acct': 'alice@example.org'},
+        },
+      });
+      final reply = FriendicaStatus.fromJson({
+        'id': '103',
+        'created_at': '2026-12-21T18:10:00.000Z',
+        'content': '<p>Mein Kommentar</p>',
+        'in_reply_to_id': '999',
+        'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+      });
+
+      final all = [ownPost, reshare, reply];
+      final postsAndShares = ProfileView.filterProfileStatuses(all, includeReplies: false);
+      expect(postsAndShares.map((s) => s.id).toList(), ['101', '102']);
+
+      final withReplies = ProfileView.filterProfileStatuses(all, includeReplies: true);
+      expect(withReplies.map((s) => s.id).toList(), ['101', '102', '103']);
+    });
+
+    test('FriendicaStatus.isAuthoredBy matches own posts/comments and rejects remote/reblogs', () {
+      final ownComment = FriendicaStatus.fromJson({
+        'id': '201',
+        'created_at': '2026-12-21T19:00:00.000Z',
+        'content': '<p>Antwort</p>',
+        'in_reply_to_id': '100',
+        'account': {'id': '42', 'username': 'raroun', 'acct': 'raroun'},
+      });
+      final remoteSameUsername = FriendicaStatus.fromJson({
+        'id': '202',
+        'created_at': '2026-12-21T19:00:00.000Z',
+        'content': '<p>Fremder</p>',
+        'account': {'id': '999', 'username': 'raroun', 'acct': 'raroun@other.example'},
+      });
+      final reshare = FriendicaStatus.fromJson({
+        'id': '203',
+        'created_at': '2026-12-21T19:05:00.000Z',
+        'content': '',
+        'account': {'id': '42', 'username': 'raroun', 'acct': 'raroun'},
+        'reblog': {
+          'id': '300',
+          'created_at': '2026-12-21T18:00:00.000Z',
+          'content': '<p>Fremd</p>',
+          'account': {'id': '500', 'username': 'dieter', 'acct': 'dieter@example.org'},
+        },
+      });
+
+      expect(ownComment.isAuthoredBy(accountId: '42', acct: 'raroun@friendica.opensocial.space'), isTrue);
+      expect(ownComment.isAuthoredBy(accountId: '', acct: 'raroun@friendica.opensocial.space'), isTrue);
+      expect(remoteSameUsername.isAuthoredBy(accountId: '42', acct: 'raroun@friendica.opensocial.space'), isFalse);
+      expect(reshare.isAuthoredBy(accountId: '42', acct: 'raroun@friendica.opensocial.space'), isFalse);
+    });
+  });
+
+  group('RarounicSpellCheck (BBCode, URL, mention & hashtag masking)', () {
+    test('maskIgnoredTokens preserves exact UTF-16 length and keeps prose offsets intact', () {
+      const input =
+          'Hallo [b]Weelt[/b]!\n'
+          '[code]const foo = barz;[/code]\n'
+          'Siehe https://rarounic.app/test bei @raroun@friendica.opensocial.space '
+          'und !friendica #Fediverse.';
+      final res = RarounicSpellCheck.maskIgnoredTokens(input);
+
+      expect(res.masked.length, input.length);
+      expect(res.masked.substring(0, 5), 'Hallo');
+      final typoStart = input.indexOf('Weelt');
+      expect(res.masked.substring(typoStart, typoStart + 5), 'Weelt');
+      expect(res.masked.contains('[b]'), isFalse);
+      expect(res.masked.contains('barz'), isFalse);
+      expect(res.masked.contains('https://'), isFalse);
+      expect(res.masked.contains('@raroun'), isFalse);
+      expect(res.masked.contains('!friendica'), isFalse);
+      expect(res.masked.contains('#Fediverse'), isFalse);
+      expect(res.masked.split('\n').length, input.split('\n').length);
     });
   });
 }
