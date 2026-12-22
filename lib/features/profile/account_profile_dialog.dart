@@ -497,122 +497,164 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
           ],
         ),
 
-        // Identity + Actions
-        Padding(
-          padding: const EdgeInsets.fromLTRB(112, 10, 16, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        // Identity + Actions (responsive: stacked full-width identity on phones
+        // so long handles & stats never wrap character-by-character beside buttons)
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isWideHeader = constraints.maxWidth >= 600;
+            final identityBlock = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            _account.effectiveName,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (_account.group) ...[
-                          const SizedBox(width: 6),
-                          Chip(
-                            label: Text(
-                              context.tr('Forum/Gruppe', 'Forum/Group'),
-                              style: const TextStyle(fontSize: 10.5),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                        if (followedBy) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: cs.primary.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              context.tr('Folgt dir', 'Follows you'),
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: cs.primary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
                     Text(
-                      context.tr(
-                        '@${_account.acct} • ${_account.statusesCount} Beiträge • ${_account.followersCount} Follower',
-                        '@${_account.acct} • ${_account.statusesCount} Posts • ${_account.followersCount} Followers',
-                      ),
+                      _account.effectiveName,
                       style: Theme.of(context)
                           .textTheme
-                          .bodySmall
-                          ?.copyWith(color: cs.onSurfaceVariant),
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    if (_account.group)
+                      Chip(
+                        label: Text(
+                          context.tr('Forum/Gruppe', 'Forum/Group'),
+                          style: const TextStyle(fontSize: 10.5),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    if (followedBy)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: cs.primary.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          context.tr('Folgt dir', 'Follows you'),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: cs.primary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '@${_account.acct}',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  context.tr(
+                    '${_account.statusesCount} Beiträge • ${_account.followersCount} Follower',
+                    '${_account.statusesCount} Posts • ${_account.followersCount} Followers',
+                  ),
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            );
+
+            final actionsRow = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (canDm) ...[
+                  IconButton.filledTonal(
+                    tooltip: context.tr(
+                      'Private Nachricht schreiben',
+                      'Send private message',
+                    ),
+                    visualDensity: isWideHeader ? null : VisualDensity.compact,
+                    onPressed: _busy ? null : _openDirectMessageDialog,
+                    icon: const Icon(Icons.mail_outline_rounded, size: 19),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                FilledButton.icon(
+                  onPressed: _busy ? null : _toggleFollow,
+                  style: FilledButton.styleFrom(
+                    visualDensity: isWideHeader ? null : VisualDensity.compact,
+                    backgroundColor: following ? cs.surfaceContainerHighest : null,
+                    foregroundColor: following ? cs.onSurface : null,
+                  ),
+                  icon: Icon(
+                    following ? Icons.person_remove_outlined : Icons.person_add_alt_1_rounded,
+                    size: 17,
+                  ),
+                  label: Text(
+                    following ? context.tr('Entfolgen', 'Unfollow') : context.tr('Folgen', 'Follow'),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                PopupMenuButton<String>(
+                  padding: EdgeInsets.zero,
+                  onSelected: (v) {
+                    if (v == 'mute') _toggleMute();
+                    if (v == 'block') _toggleBlock();
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'mute',
+                      child: Text(
+                        muting
+                            ? context.tr('Stummschaltung aufheben', 'Unmute')
+                            : context.tr('Stummschalten', 'Mute'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'block',
+                      child: Text(
+                        blocking
+                            ? context.tr('Blockierung aufheben', 'Unblock')
+                            : context.tr('Blockieren', 'Block'),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              if (canDm) ...[
-                IconButton.filledTonal(
-                  tooltip: context.tr(
-                    'Private Nachricht schreiben',
-                    'Send private message',
-                  ),
-                  onPressed: _busy ? null : _openDirectMessageDialog,
-                  icon: const Icon(Icons.mail_outline_rounded, size: 19),
-                ),
-                const SizedBox(width: 6),
               ],
-              FilledButton.icon(
-                onPressed: _busy ? null : _toggleFollow,
-                style: following
-                    ? FilledButton.styleFrom(
-                        backgroundColor: cs.surfaceContainerHighest,
-                        foregroundColor: cs.onSurface,
-                      )
-                    : null,
-                icon: Icon(following ? Icons.person_remove_outlined : Icons.person_add_alt_1_rounded,
-                    size: 17),
-                label: Text(
-                  following ? context.tr('Entfolgen', 'Unfollow') : context.tr('Folgen', 'Follow'),
+            );
+
+            if (isWideHeader) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(112, 10, 16, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: identityBlock),
+                    const SizedBox(width: 12),
+                    actionsRow,
+                  ],
                 ),
-              ),
-              const SizedBox(width: 4),
-              PopupMenuButton<String>(
-                onSelected: (v) {
-                  if (v == 'mute') _toggleMute();
-                  if (v == 'block') _toggleBlock();
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'mute',
-                    child: Text(
-                      muting
-                          ? context.tr('Stummschaltung aufheben', 'Unmute')
-                          : context.tr('Stummschalten', 'Mute'),
-                    ),
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(108, 6, 8, 4),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: actionsRow,
                   ),
-                  PopupMenuItem(
-                    value: 'block',
-                    child: Text(
-                      blocking
-                          ? context.tr('Blockierung aufheben', 'Unblock')
-                          : context.tr('Blockieren', 'Block'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: identityBlock,
+                ),
+              ],
+            );
+          },
         ),
         const Divider(height: 1),
 
