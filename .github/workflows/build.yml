@@ -15,6 +15,11 @@ on:
         type: boolean
         required: false
         default: true
+      use_github_macos_runner:
+        description: 'Fallback to GitHub-hosted macos-latest instead of self-hosted Mac mini M4'
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'v*'
@@ -132,9 +137,21 @@ jobs:
     name: Build macOS & iOS
     if: ${{ inputs.only_windows != true }}
     needs: analyze_and_test
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(inputs.use_github_macos_runner == true && '"macos-latest"' || '["self-hosted", "macOS", "ARM64"]') }}
     steps:
       - uses: actions/checkout@v7
+      - name: Configure macOS toolchain environment (Homebrew & UTF-8 for CocoaPods)
+        run: |
+          if [ -d /opt/homebrew/bin ]; then
+            echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+            echo "/opt/homebrew/sbin" >> "$GITHUB_PATH"
+          fi
+          echo "LANG=en_US.UTF-8" >> "$GITHUB_ENV"
+          echo "LC_ALL=en_US.UTF-8" >> "$GITHUB_ENV"
+      - name: Verify Xcode & CocoaPods
+        run: |
+          xcodebuild -version
+          pod --version
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -143,6 +160,7 @@ jobs:
       - run: flutter build macos --release
       - name: Package Rarounic.app (macOS)
         run: |
+          rm -f "${{ github.workspace }}/Rarounic-macOS.zip"
           cd build/macos/Build/Products/Release
           zip -r -y "${{ github.workspace }}/Rarounic-macOS.zip" Rarounic.app
       - uses: actions/upload-artifact@v7
@@ -153,6 +171,7 @@ jobs:
       - run: flutter build ios --release --no-codesign
       - name: Archive unsigned Runner.app (iOS)
         run: |
+          rm -f "${{ github.workspace }}/Rarounic-iOS-unsigned.zip"
           cd build/ios/iphoneos
           zip -r -y "${{ github.workspace }}/Rarounic-iOS-unsigned.zip" Runner.app
       - uses: actions/upload-artifact@v7
