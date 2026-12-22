@@ -16,6 +16,7 @@ import '../../core/api/friendica_api_client.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/media/exif_utils.dart';
 import '../../core/models/friendica_models.dart';
+import '../../core/spellcheck/rarounic_spell_check.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/album_photo_picker.dart';
 import '../../shared/emoji_picker_sheet.dart';
@@ -152,6 +153,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       _visibility = widget.editStatus!.visibility;
       _sensitive = widget.editStatus!.sensitive;
       _showCw = widget.editStatus!.effectiveContentWarning.isNotEmpty;
+      // Preserve existing media attachments so Friendica's `PUT /api/v1/statuses/:id`
+      // does not delete them when saving the edited text.
+      _uploadedMedia.addAll(widget.editStatus!.mediaAttachments);
       Future.microtask(_loadEditSource);
     } else if (widget.draft != null) {
       _visibility = widget.draft!.visibility;
@@ -901,12 +905,22 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     try {
       FriendicaStatus? result;
       if (widget.editStatus != null) {
+        final keepMediaIds = _uploadedMedia
+            .map((m) => m.id.trim())
+            .where((id) => id.isNotEmpty)
+            .toList();
+        final mediaAttrs = _uploadedMedia
+            .where((m) => m.id.trim().isNotEmpty && (m.description?.trim().isNotEmpty ?? false))
+            .map((m) => {'id': m.id.trim(), 'description': m.description!.trim()})
+            .toList();
         result = await client.editStatus(
           statusId: widget.editStatus!.id,
           body: _bodyCtrl.text,
           title: _titleCtrl.text.trim(),
           spoilerText: _showCw ? _cwCtrl.text.trim() : '',
           sensitive: _sensitive,
+          mediaIds: keepMediaIds,
+          mediaAttributes: mediaAttrs,
         );
       } else {
         result = await client.publishStatus(
@@ -999,7 +1013,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               Expanded(
                 child: Text(
                   widget.editStatus != null
-                      ? context.tr('Beitrag bearbeiten', 'Edit post')
+                      ? ((widget.editStatus!.inReplyToId?.isNotEmpty ?? false)
+                          ? context.tr('Kommentar bearbeiten', 'Edit comment')
+                          : context.tr('Beitrag bearbeiten', 'Edit post'))
                       : widget.replyTo != null
                           ? context.tr(
                               'Antwort an ${widget.replyTo!.account.effectiveName}',
@@ -1109,10 +1125,20 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
 
               final headerFields = <Widget>[
                 // Native Friendica Post Title (strictly separate from CW!)
-                if (caps.supportsPostTitles && widget.replyTo == null) ...[
+                // Hidden for replies & edited comments since Friendica ignores titles on comments.
+                if (caps.supportsPostTitles &&
+                    widget.replyTo == null &&
+                    !(widget.editStatus != null &&
+                        (widget.editStatus!.inReplyToId?.isNotEmpty ?? false))) ...[
                   TextField(
                     controller: _titleCtrl,
+                    cursorOpacityAnimates: false,
                     onChanged: (_) => setState(() {}),
+                    spellCheckConfiguration: RarounicSpellCheck.configuration(
+                      context,
+                      enabled: ref.watch(spellCheckEnabledProvider),
+                    ),
+                    contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
                     decoration: InputDecoration(
                       labelText: context.tr(
                         'Beitragstitel (optional — Friendica-nativ, KEINE CW)',
@@ -1129,7 +1155,13 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                 if (_showCw) ...[
                   TextField(
                     controller: _cwCtrl,
+                    cursorOpacityAnimates: false,
                     onChanged: (_) => setState(() {}),
+                    spellCheckConfiguration: RarounicSpellCheck.configuration(
+                      context,
+                      enabled: ref.watch(spellCheckEnabledProvider),
+                    ),
+                    contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
                     decoration: InputDecoration(
                       labelText: context.tr(
                         'Inhaltswarnung / Content Warning (CW)',
@@ -1721,13 +1753,20 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         (!canSplit && _viewMode == _ComposerViewMode.split) ? _ComposerViewMode.preview : _viewMode;
     final fallbackHeight = fixedHeight ?? (size.height * 0.34).clamp(160.0, 320.0);
 
+    final spellEnabled = ref.watch(spellCheckEnabledProvider);
     final editor = TextField(
       controller: _bodyCtrl,
       focusNode: _bodyFocusNode,
       expands: true,
       maxLines: null,
       minLines: null,
+      cursorOpacityAnimates: false,
       textAlignVertical: TextAlignVertical.top,
+      spellCheckConfiguration: RarounicSpellCheck.configuration(
+        context,
+        enabled: spellEnabled,
+      ),
+      contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
         hintText: context.tr(

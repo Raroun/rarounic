@@ -1664,8 +1664,8 @@
         <a class="hero-badge" id="release-badge" href="https://github.com/Raroun/rarounic/releases" target="_blank"
           rel="noopener">
           <span class="dot"></span>
-          <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.6</strong> · Open Source (AGPL-3.0)</span>
-          <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.6</strong> · Open Source (AGPL-3.0)</span>
+          <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.7</strong> · Open Source (AGPL-3.0)</span>
+          <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.7</strong> · Open Source (AGPL-3.0)</span>
         </a>
 
         <h1>
@@ -2497,10 +2497,12 @@
             </div>
             <h3><span data-i18n-de>Portable &amp; Sicher</span><span data-i18n-en>Portable &amp; Secure</span></h3>
             <p>
-              <span data-i18n-de>Zugangsdaten bleiben sicher im System-Tresor (DPAPI, Keychain, KeyStore). Unter Windows
-                gibt es zusätzlich eine einzelne Portable-EXE mit optionalem Master-Kennwort.</span>
-              <span data-i18n-en>Credentials stay protected in your OS vault (DPAPI, Keychain, KeyStore). On Windows, a
-                single-file Portable EXE with optional AES-256-GCM master password is included.</span>
+              <span data-i18n-de>Zugangsdaten bleiben sicher im System-Tresor (DPAPI, Keychain, KeyStore). Für Windows
+                und Linux gibt es zusätzlich Portable-Builds mit optionalem Master-Kennwort (Argon2id + AES-256-GCM
+                &amp; XChaCha20-Poly1305).</span>
+              <span data-i18n-en>Credentials stay protected in your OS vault (DPAPI, Keychain, KeyStore). Portable
+                builds for Windows and Linux add an optional master password (Argon2id + AES-256-GCM &amp;
+                XChaCha20-Poly1305).</span>
             </p>
             <div class="f-tags">
               <span class="f-tag">USB-Portable</span>
@@ -2608,7 +2610,7 @@
     <section id="download">
       <div class="container">
         <div class="section-head">
-          <div class="section-eyebrow">Download · <span class="js-ver">v0.9.6</span></div>
+          <div class="section-eyebrow">Download · <span class="js-ver">v0.9.7</span></div>
           <h2>
             <span data-i18n-de>Für alle deine Geräte.</span>
             <span data-i18n-en>For all your devices.</span>
@@ -2643,10 +2645,10 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.6">
+              <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">
                 <span data-i18n-de>Portable ZIP</span><span data-i18n-en>Portable ZIP</span>
               </a>
-              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.6">Windows
+              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Windows
                 x64 ZIP</a>
             </div>
           </div>
@@ -2672,7 +2674,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-macos" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.6">macOS ZIP</a>
+              <a class="dl-btn js-dl-macos" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">macOS ZIP</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
           </div>
@@ -2699,10 +2701,10 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.6">Linux x64
+              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Linux x64
                 tar.gz</a>
               <a class="dl-sublink js-dl-linux-portable"
-                href="https://github.com/Raroun/rarounic/releases/tag/v0.9.6">Linux Portable tar.gz</a>
+                href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Linux Portable tar.gz</a>
             </div>
           </div>
 
@@ -2728,7 +2730,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.6">Android
+              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Android
                 APK</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
@@ -2755,7 +2757,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.6">iOS Unsigned
+              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">iOS Unsigned
                 ZIP</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
@@ -2967,7 +2969,7 @@
         .then(function (list) {
           if (!Array.isArray(list) || !list.length) return;
           const rel = list[0];
-          const tag = rel.tag_name || 'v0.9.6';
+          const tag = rel.tag_name || 'v0.9.7';
           document.querySelectorAll('.js-ver').forEach(function (el) { el.textContent = tag; });
           const badge = document.getElementById('release-badge');
           if (badge && rel.html_url) badge.href = rel.html_url;

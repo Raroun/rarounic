@@ -1,10 +1,12 @@
-Rarounic ist ein freier, unabhängiger und werbefreier Client für Friendica — gebaut von Grund auf für die vielen Besonderheiten von Friendica, mit sauberer Unterstützung für Mastodon-Zweitkonten.
+Rarounic ist ein freier, unabhängiger und werbefreier Client für Friendica — von Grund auf für die vielen Besonderheiten von Friendica entwickelt, mit sauberer Unterstützung für Mastodon-Zweitkonten.
 
 Funktionen:
-• Alle Friendica-Streams: Netzwerk, Lokale Community, Globales Fediverse, Persönlich, Lesezeichen, Kreise, Foren, Kanäle und gefolgte Hashtags.
-• Suche pro Stream (Text, #Hashtags, @Nutzer, -Ausschluss) sowie globale Suche & lokale Filter.
-• Komfortabler Editor mit BBCode & Markdown, Live-Vorschau, 4-Wege-Berechtigungen (Kreise & Kontakte erlauben/ausschließen), Inhaltswarnungen, Beitragstiteln, Entwürfen, Zeitplanung und @/!/#-Autovervollständigung.
-• Vollständige Fotoalben-Verwaltung (Hochladen, Verschieben, Löschen, Verwendungs-Check in Beiträgen).
-• Kalender & Events, Private Nachrichten (DMs) mit Hintergrund-Aktualisierung sowie integrierter XMPP-Chat (inkl. MUC-Gruppen und OMEMO-Ende-zu-Ende-Verschlüsselung).
-• Multi-Account-Unterstützung mit automatischer Server-Erkennung (Friendica & Mastodon), verschlüsselter Zugangsdaten-Speicherung im System-Tresor, Hell-/Dunkel-/System-Modus und 12 Farbschemata.
-• 100 % Open Source (AGPL-3.0-or-later), ohne Tracking, ohne Werbung und ohne Google Play Services.
+• Alle Friendica-Streams: Netzwerk, Lokale Community, Globales Fediverse, Persönlich, Lesezeichen, Kreise, Foren/Gruppen, Kanäle und gefolgte Hashtags.
+• Übersichtliche Threads & Benachrichtigungen: Verschachtelte Kommentar-Bäume mit einklappbaren Zweigen, direktem Sprung zum verlinkten Kommentar aus Benachrichtigungen, Dislikes, Zitaten und Live-Aktualisierung.
+• Editor & Bearbeiten: Beiträge und Kommentare schreiben und nachträglich bearbeiten — mit BBCode & Markdown, Live-Vorschau, 4-Wege-Zugriffsrechten (Kreise & Kontakte erlauben/ausschließen), getrennten Beitragstiteln und Inhaltswarnungen (CW), Zeitplanung, Entwürfen, @/!/#-Autovervollständigung und lokaler Offline-Rechtschreibprüfung.
+• Inline-Videos & Vollbild-Lightbox: HLS-, MP4-, WebM- und GIFV-Videos direkt im Beitrag abspielen sowie Bilder in der Vollbild-Lightbox mit Pinch-/Doppeltipp-Zoom betrachten.
+• Foto-Studio & EXIF-Schutz: Friendica-Fotoalben verwalten, Bildverwendungen einsehen, Fotos aus Alben in Beiträge und Nachrichten einfügen und GPS-/EXIF-Metadaten vor dem Upload lokal entfernen.
+• Kalender, Events & RSVP: Monatsansicht mit Kalenderwochen, Zu-/Absagen (Zusagen / Vielleicht / Absagen) direkt in Kalender und Beiträgen, Countdown und .ics-Export.
+• Private Nachrichten & integrierter XMPP-Chat: Schnelle DMs mit lokalem Cache und Entwürfen pro Konversation sowie XMPP-Einzel- und Gruppenchats (MUC) mit OMEMO-Ende-zu-Ende-Verschlüsselung und Datei-Upload.
+• Datenschutz & Multi-Account: Automatische Erkennung von Friendica- und Mastodon-Servern, verschlüsselte Zugangsdaten im Android KeyStore, Hell-/Dunkel-Design, Akzentfarben, anpassbare Schriftgröße, Deutsch & Englisch.
+• 100 % Open Source (AGPL-3.0-or-later) — ohne Werbung, ohne Tracking und ohne Drittanbieter-Telemetrie.

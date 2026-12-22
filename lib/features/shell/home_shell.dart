@@ -180,28 +180,38 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
     if (!mounted) return;
     final displayTitle = spec.localizedTitle(context.isDe);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          alreadyInDeck
-              ? context.tr(
-                  '„$displayTitle“ ist bereits im Multi-Deck.',
-                  '"$displayTitle" is already in Multi-Deck.',
-                )
-              : context.tr(
-                  '„$displayTitle“ zum Multi-Deck hinzugefügt.',
-                  'Added "$displayTitle" to Multi-Deck.',
+    final alreadyViewingDeck = ref.read(deckModeProvider) && _section == _Section.timeline;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 4),
+          showCloseIcon: true,
+          content: Text(
+            alreadyInDeck
+                ? context.tr(
+                    '„$displayTitle“ ist bereits im Multi-Deck.',
+                    '"$displayTitle" is already in Multi-Deck.',
+                  )
+                : context.tr(
+                    '„$displayTitle“ zum Multi-Deck hinzugefügt.',
+                    'Added "$displayTitle" to Multi-Deck.',
+                  ),
+          ),
+          action: alreadyViewingDeck
+              ? null
+              : SnackBarAction(
+                  label: context.tr('Deck öffnen', 'Open Deck'),
+                  onPressed: () {
+                    messenger.hideCurrentSnackBar();
+                    ref.read(deckModeProvider.notifier).set(true);
+                    setState(() => _section = _Section.timeline);
+                  },
                 ),
         ),
-        action: SnackBarAction(
-          label: context.tr('Deck öffnen', 'Open Deck'),
-          onPressed: () {
-            ref.read(deckModeProvider.notifier).set(true);
-            setState(() => _section = _Section.timeline);
-          },
-        ),
-      ),
-    );
+      );
   }
 
   void _openHashtag(String tag) {

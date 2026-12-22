@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../shared/native_video_player.dart';
 import '../../../shared/photo_lightbox.dart';
 
 /// Native Flutter widget renderer for Friendica's rich HTML (`status.friendica.content`
@@ -177,6 +178,46 @@ class _FriendicaHtmlBodyState extends State<FriendicaHtmlBody> {
               previewUrl: src,
               lightboxUrl: src,
               altText: alt,
+            );
+          }
+        }
+        // Render inline HTML5 `<video>` tags (including PeerTube / Mastodon / Friendica
+        // HLS `.m3u8` and `.mp4` streams) with our native click-to-play video card.
+        if (element.localName == 'video') {
+          final sources = <({String src, String type})>[];
+          final directSrc = element.attributes['src']?.trim() ?? '';
+          if (directSrc.isNotEmpty) {
+            sources.add((src: directSrc, type: element.attributes['type']?.trim() ?? ''));
+          }
+          for (final child in element.children) {
+            if (child.localName == 'source') {
+              final s = child.attributes['src']?.trim() ?? '';
+              if (s.isNotEmpty) {
+                sources.add((src: s, type: child.attributes['type']?.trim() ?? ''));
+              }
+            }
+          }
+          final bestSrc = NativeVideoPlayerCard.pickBestVideoSource(sources);
+          if (bestSrc != null) {
+            final posterRaw = element.attributes['poster']?.trim();
+            final poster = (posterRaw != null &&
+                    (posterRaw.startsWith('http://') || posterRaw.startsWith('https://')))
+                ? posterRaw
+                : null;
+            final isLoop = element.attributes.containsKey('loop');
+            final title =
+                (element.attributes['title'] ?? element.attributes['aria-label'] ?? '').trim();
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: NativeVideoPlayerCard(
+                url: bestSrc,
+                posterUrl: poster,
+                description: title.isNotEmpty ? title : null,
+                isGifv: isLoop,
+                httpHeaders: _headersForUrl(bestSrc),
+                posterHeaders: poster != null ? _headersForUrl(poster) : null,
+                onInteractiveTap: _markInnerInteractiveTap,
+              ),
             );
           }
         }

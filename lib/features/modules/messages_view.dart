@@ -16,6 +16,7 @@ import '../../app/theme.dart';
 import '../../core/api/friendica_api_client.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
+import '../../core/spellcheck/rarounic_spell_check.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/album_photo_picker.dart';
 import '../../shared/composer_input_card.dart';
@@ -1711,6 +1712,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                       width: 240,
                       child: TextField(
                         controller: _searchCtrl,
+                        cursorOpacityAnimates: false,
                         decoration: InputDecoration(
                           hintText: context.tr('Nachrichten durchsuchen…', 'Search messages…'),
                           prefixIcon: const Icon(Icons.search_rounded, size: 18),
@@ -1820,6 +1822,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     const SizedBox(height: 6),
                     TextField(
                       controller: _searchCtrl,
+                      cursorOpacityAnimates: false,
                       decoration: InputDecoration(
                         hintText: context.tr('Nachrichten durchsuchen…', 'Search messages…'),
                         prefixIcon: const Icon(Icons.search_rounded, size: 18),
@@ -2211,12 +2214,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            controller: _chatScrollCtrl,
-            reverse: true,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            itemCount: msgs.length + (hasMoreInThread ? 1 : 0),
-            itemBuilder: (context, i) {
+          child: RepaintBoundary(
+            child: SelectionArea(
+              child: ListView.builder(
+                controller: _chatScrollCtrl,
+                reverse: true,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                itemCount: msgs.length + (hasMoreInThread ? 1 : 0),
+                itemBuilder: (context, i) {
               if (hasMoreInThread && i == msgs.length) {
                 final oldestId = msgs.isNotEmpty ? msgs.first.id : null;
                 return Padding(
@@ -2299,7 +2304,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                           if (_groupMode == _DmGroupMode.contact && m.title.trim().isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 4),
-                              child: SelectableText(
+                              child: Text(
                                 m.title,
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
@@ -2371,10 +2376,13 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                 ],
               );
             },
+              ),
+            ),
           ),
         ),
         // Full-width Two-Row Reply Composer (TextField on top, Toolbar + Send underneath)
-        Container(
+        RepaintBoundary(
+          child: Container(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
@@ -2396,6 +2404,12 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
                     focusNode: _replyFocusNode,
                     minLines: 1,
                     maxLines: 5,
+                    cursorOpacityAnimates: false,
+                    spellCheckConfiguration: RarounicSpellCheck.configuration(
+                      context,
+                      enabled: ref.watch(spellCheckEnabledProvider),
+                    ),
+                    contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
                     decoration: ComposerInputCard.inputDecoration(
                       hintText: context.tr('Antwort schreiben…', 'Write a reply…'),
                     ),
@@ -2476,6 +2490,7 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
             ),
           ),
         ),
+        ),
       ],
     ),
     );
@@ -2522,13 +2537,14 @@ class _MessagesViewState extends ConsumerState<MessagesView> {
       final html = hasHtml ? raw : FriendicaBbcodePreview.toHtml(raw);
       return FriendicaHtmlBody(
         html: html,
+        selectable: false,
         imageHeadersBuilder: _imageHeadersForUrl,
         textStyle: TextStyle(color: textColor, height: 1.4),
         linkColor: isMe ? cs.onPrimary : cs.primary,
       );
     }
 
-    return SelectableText(
+    return Text(
       raw,
       style: TextStyle(
         color: textColor,

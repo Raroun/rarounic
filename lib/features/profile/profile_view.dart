@@ -18,6 +18,7 @@ import '../../core/state/app_providers.dart';
 import '../../shared/file_drop_zone.dart';
 import '../../shared/responsive_dialog.dart';
 import '../composer/bbcode_preview.dart';
+import '../composer/composer_dialog.dart';
 import '../modules/photos_view.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import '../timeline/widgets/status_card.dart';
@@ -30,6 +31,23 @@ class ProfileView extends ConsumerStatefulWidget {
   const ProfileView({super.key, required this.onSelectStatus});
   final ValueChanged<FriendicaStatus> onSelectStatus;
 
+  /// Filters account statuses fetched with `exclude_replies=false` (required on
+  /// Friendica so `post-timeline-view` includes `ANNOUNCE` reshares/reblogs).
+  ///
+  /// When [includeReplies] is `false`, keeps all top-level posts AND all shared
+  /// posts (`status.reblog != null`), while hiding standalone replies/comments.
+  static List<FriendicaStatus> filterProfileStatuses(
+    List<FriendicaStatus> statuses, {
+    required bool includeReplies,
+  }) {
+    if (includeReplies) return statuses;
+    return statuses.where((s) {
+      if (s.reblog != null) return true;
+      final parentId = s.inReplyToId;
+      return parentId == null || parentId.isEmpty;
+    }).toList();
+  }
+
   @override
   ConsumerState<ProfileView> createState() => _ProfileViewState();
 }
@@ -38,6 +56,9 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
   late final TabController _tabs;
   FriendicaAccount? _account;
   List<FriendicaStatus> _ownStatuses = [];
+  String? _statusesNextMaxId;
+  bool _loadingMoreStatuses = false;
+  bool _showReplies = false;
   Map<String, dynamic> _friendicaProfile = const {};
   bool _loading = true;
   bool _saving = false;
@@ -65,11 +86,39 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
     });
     try {
       final acc = await client.verifyCredentials();
-      final statusesPage = await client.getAccountStatuses(
+      // Use excludeReplies: false so Friendica queries `post-timeline-view`
+      // and includes our own reshares (`ANNOUNCE` / reblogs). Replies are
+      // filtered client-side via `ProfileView.filterProfileStatuses`.
+      var statusesPage = await client.getAccountStatuses(
         acc.id,
         order: TimelineOrder.created,
-        limit: 20,
+        limit: 40,
+        excludeReplies: false,
       );
+      var collected = List<FriendicaStatus>.from(statusesPage.items);
+      var nextCursor = statusesPage.nextCursor;
+
+      // If the user recently wrote many comments, top up once so the default
+      // "Posts & Shares" tab is never unexpectedly sparse.
+      if (!_showReplies &&
+          nextCursor != null &&
+          ProfileView.filterProfileStatuses(collected, includeReplies: false).length < 5) {
+        try {
+          final extra = await client.getAccountStatuses(
+            acc.id,
+            order: TimelineOrder.created,
+            limit: 40,
+            excludeReplies: false,
+            maxId: nextCursor,
+          );
+          final seen = collected.map((s) => s.id).toSet();
+          for (final item in extra.items) {
+            if (seen.add(item.id)) collected.add(item);
+          }
+          nextCursor = extra.nextCursor;
+        } catch (_) {}
+      }
+
       Map<String, dynamic> rawProfile = const {};
       try {
         rawProfile = await client.getFriendicaProfileRaw();
@@ -78,7 +127,8 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
       if (mounted) {
         setState(() {
           _account = acc;
-          _ownStatuses = statusesPage.items;
+          _ownStatuses = collected;
+          _statusesNextMaxId = nextCursor;
           _friendicaProfile = rawProfile;
         });
       }
@@ -86,6 +136,176 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
       if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMoreStatuses() async {
+    final client = ref.read(apiClientProvider);
+    final acc = _account;
+    if (client == null || acc == null || _loadingMoreStatuses || _statusesNextMaxId == null) {
+      return;
+    }
+    setState(() => _loadingMoreStatuses = true);
+    try {
+      final page = await client.getAccountStatuses(
+        acc.id,
+        order: TimelineOrder.created,
+        limit: 40,
+        excludeReplies: false,
+        maxId: _statusesNextMaxId,
+      );
+      if (!mounted) return;
+      final seen = _ownStatuses.map((s) => s.id).toSet();
+      final fresh = page.items.where((s) => seen.add(s.id)).toList();
+      setState(() {
+        _ownStatuses = [..._ownStatuses, ...fresh];
+        _statusesNextMaxId = page.nextCursor;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMoreStatuses = false);
+    }
+  }
+
+  void _replaceOwnStatus(FriendicaStatus updated) {
+    final updatedTarget = updated.displayStatus;
+    setState(() {
+      _ownStatuses = _ownStatuses.map((item) {
+        if (item.id == updated.id) return updated;
+        if (item.reblog != null && item.reblog!.id == updatedTarget.id) {
+          return item.copyWith(reblog: updatedTarget);
+        }
+        return item;
+      }).toList();
+    });
+  }
+
+  Future<void> _toggleFavourite(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleFavourite(target.id, favourite: !target.favourited);
+      if (mounted) _replaceOwnStatus(updated);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _toggleDislike(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    final disliked = target.friendica?.disliked ?? false;
+    try {
+      final updated = await client.toggleDislike(target.id, dislike: !disliked);
+      if (mounted) _replaceOwnStatus(updated);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _toggleReblog(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    final willReblog = !target.reblogged;
+    try {
+      final updated = await client.toggleReblog(target.id, reblog: willReblog);
+      if (!mounted) return;
+      if (!willReblog && outer.reblog != null) {
+        // Removing own reshare from "My posts"
+        setState(() {
+          _ownStatuses = _ownStatuses.where((s) => s.id != outer.id).toList();
+        });
+      } else {
+        _replaceOwnStatus(updated);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _toggleBookmark(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleBookmark(target.id, bookmark: !target.bookmarked);
+      if (mounted) _replaceOwnStatus(updated);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _editOwnStatus(FriendicaStatus status) async {
+    final edited = await showComposerDialog(context, editStatus: status);
+    if (edited != null && mounted) {
+      _replaceOwnStatus(edited);
+      ref.read(statusSyncProvider.notifier).notifyUpdated(edited);
+    }
+  }
+
+  Future<void> _deleteOwnStatus(FriendicaStatus status) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('Beitrag löschen?', 'Delete post?')),
+        content: Text(
+          ctx.tr(
+            'Möchtest du diesen Beitrag wirklich dauerhaft löschen?',
+            'Do you really want to permanently delete this post?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Löschen', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await client.deleteStatus(status.id);
+      if (mounted) {
+        setState(() {
+          _ownStatuses = _ownStatuses.where((s) => s.id != status.id).toList();
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
     }
   }
 
@@ -562,24 +782,154 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
           child: TabBarView(
             controller: _tabs,
             children: [
-              // Tab 1: Own Posts
+              // Tab 1: Own Posts & Shares
               Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 840),
-                  child: _ownStatuses.isEmpty
-                      ? Center(
-                          child: Text(
-                            context.tr('Keine eigenen Beiträge geladen.', 'No own posts loaded.'),
+                  child: Builder(
+                    builder: (context) {
+                      final visibleStatuses = ProfileView.filterProfileStatuses(
+                        _ownStatuses,
+                        includeReplies: _showReplies,
+                      );
+                      return Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      ChoiceChip(
+                                        label: Text(
+                                          context.tr('Beiträge & Geteiltes', 'Posts & Shares'),
+                                        ),
+                                        selected: !_showReplies,
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: (_) => setState(() => _showReplies = false),
+                                      ),
+                                      ChoiceChip(
+                                        label: Text(
+                                          context.tr('Mit Antworten', 'With replies'),
+                                        ),
+                                        selected: _showReplies,
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: (_) => setState(() => _showReplies = true),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: context.tr('Aktualisieren', 'Refresh'),
+                                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                                  onPressed: _loading ? null : _load,
+                                ),
+                              ],
+                            ),
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          itemCount: _ownStatuses.length,
-                          itemBuilder: (context, idx) => StatusCard(
-                            status: _ownStatuses[idx],
-                            onTap: () => widget.onSelectStatus(_ownStatuses[idx]),
+                          Expanded(
+                            child: RefreshIndicator(
+                              onRefresh: _load,
+                              child: visibleStatuses.isEmpty
+                                  ? ListView(
+                                      physics: const AlwaysScrollableScrollPhysics(),
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 48,
+                                            horizontal: 16,
+                                          ),
+                                          child: Center(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  context.tr(
+                                                    'Keine eigenen Beiträge geladen.',
+                                                    'No own posts loaded.',
+                                                  ),
+                                                ),
+                                                if (_statusesNextMaxId != null) ...[
+                                                  const SizedBox(height: 12),
+                                                  OutlinedButton.icon(
+                                                    onPressed: _loadingMoreStatuses
+                                                        ? null
+                                                        : _loadMoreStatuses,
+                                                    icon: const Icon(Icons.expand_more_rounded),
+                                                    label: Text(
+                                                      context.tr('Mehr laden', 'Load more'),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : ListView.builder(
+                                      physics: const AlwaysScrollableScrollPhysics(),
+                                      padding: const EdgeInsets.symmetric(vertical: 8),
+                                      itemCount: visibleStatuses.length +
+                                          (_statusesNextMaxId != null ? 1 : 0),
+                                      itemBuilder: (context, idx) {
+                                        if (idx >= visibleStatuses.length) {
+                                          return Padding(
+                                            padding: const EdgeInsets.symmetric(vertical: 14),
+                                            child: Center(
+                                              child: OutlinedButton.icon(
+                                                onPressed: _loadingMoreStatuses
+                                                    ? null
+                                                    : _loadMoreStatuses,
+                                                icon: _loadingMoreStatuses
+                                                    ? const SizedBox(
+                                                        width: 15,
+                                                        height: 15,
+                                                        child: CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                        ),
+                                                      )
+                                                    : const Icon(
+                                                        Icons.expand_more_rounded,
+                                                        size: 18,
+                                                      ),
+                                                label: Text(
+                                                  context.tr(
+                                                    'Ältere Beiträge laden',
+                                                    'Load older posts',
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                        final status = visibleStatuses[idx];
+                                        final isOwnPost = status.isAuthoredBy(
+                                          accountId: acc.id,
+                                          acct: acc.acct,
+                                        );
+                                        return StatusCard(
+                                          status: status,
+                                          onTap: () => widget.onSelectStatus(status),
+                                          onToggleFavourite: () => _toggleFavourite(status),
+                                          onToggleDislike: () => _toggleDislike(status),
+                                          onToggleReblog: () => _toggleReblog(status),
+                                          onToggleBookmark: () => _toggleBookmark(status),
+                                          onEdit: isOwnPost ? () => _editOwnStatus(status) : null,
+                                          onDelete:
+                                              isOwnPost ? () => _deleteOwnStatus(status) : null,
+                                        );
+                                      },
+                                    ),
+                            ),
                           ),
-                        ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
               // Tab 2: Photos & Photoalbums right inside Profile!
