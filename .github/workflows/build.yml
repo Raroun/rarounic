@@ -173,6 +173,16 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter build linux --release
+      - name: Verify Linux binary has no hard libmpv/libepoxy DT_NEEDED dependency
+        run: |
+          BIN="build/linux/x64/release/bundle/rarounic"
+          echo "=== readelf -d $BIN (NEEDED) ==="
+          readelf -d "$BIN" | grep NEEDED
+          if readelf -d "$BIN" | grep -E "libmpv|libepoxy|libmedia_kit_video"; then
+            echo "ERROR: rarounic binary must not directly link libmpv/libepoxy/libmedia_kit_video!"
+            exit 1
+          fi
+          test -f "build/linux/x64/release/bundle/lib/libmedia_kit_video_plugin.so"
       - uses: actions/upload-artifact@v7
         with:
           name: rarounic-linux-x64

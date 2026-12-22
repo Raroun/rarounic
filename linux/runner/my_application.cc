@@ -1,8 +1,85 @@
 #include "my_application.h"
 
+#include <dlfcn.h>
 #include <flutter_linux/flutter_linux.h>
+#include <limits.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+using MediaKitVideoRegisterFn = void (*)(FlPluginRegistrar*);
+MediaKitVideoRegisterFn g_media_kit_video_register_fn = nullptr;
+bool g_media_kit_video_probed = false;
+
+void ProbeOptionalMediaKitVideoPlugin() {
+  if (g_media_kit_video_probed) return;
+  g_media_kit_video_probed = true;
+
+  std::string plugin_path = "libmedia_kit_video_plugin.so";
+  char exe_buf[PATH_MAX];
+  const ssize_t len = ::readlink("/proc/self/exe", exe_buf, sizeof(exe_buf) - 1);
+  if (len > 0) {
+    exe_buf[len] = '\0';
+    std::string exe_dir(exe_buf);
+    const std::size_t slash = exe_dir.find_last_of('/');
+    if (slash != std::string::npos) {
+      plugin_path =
+          exe_dir.substr(0, slash) + "/lib/libmedia_kit_video_plugin.so";
+    }
+  }
+
+  ::dlerror();
+  void* handle = ::dlopen(plugin_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!handle) {
+    handle = ::dlopen("libmedia_kit_video_plugin.so", RTLD_NOW | RTLD_LOCAL);
+  }
+  if (!handle) {
+    const char* err = ::dlerror();
+    g_message(
+        "Rarounic: Optional inline video plugin unavailable (%s) — "
+        "starting with external video fallback.",
+        err ? err : "unknown error");
+    ::setenv("RAROUNIC_MEDIA_KIT_VIDEO_READY", "0", 1);
+    return;
+  }
+
+  ::dlerror();
+  void* sym = ::dlsym(handle, "media_kit_video_plugin_register_with_registrar");
+  if (!sym) {
+    const char* err = ::dlerror();
+    g_warning(
+        "Rarounic: media_kit_video_plugin symbol missing (%s) — "
+        "starting with external video fallback.",
+        err ? err : "unknown error");
+    ::dlclose(handle);
+    ::setenv("RAROUNIC_MEDIA_KIT_VIDEO_READY", "0", 1);
+    return;
+  }
+
+  // Keep handle open for the process lifetime so plugin callbacks remain valid.
+  g_media_kit_video_register_fn =
+      reinterpret_cast<MediaKitVideoRegisterFn>(sym);
+  ::setenv("RAROUNIC_MEDIA_KIT_VIDEO_READY", "1", 1);
+}
+
+}  // namespace
+
+// Hidden-visibility trampoline called by generated_plugin_registrant.cc so the
+// rarounic ELF binary has no hard DT_NEEDED dependency on libmpv.so.2.
+// Hidden visibility guarantees dlsym() above resolves libmedia_kit_video_plugin.so's
+// exported function rather than recursing into this trampoline.
+extern "C" __attribute__((visibility("hidden"))) void
+media_kit_video_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
+  ProbeOptionalMediaKitVideoPlugin();
+  if (g_media_kit_video_register_fn) {
+    g_media_kit_video_register_fn(registrar);
+  }
+}
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -34,6 +111,10 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "Rarounic");
+
+  // Probe optional media_kit_video plugin BEFORE launching the Dart isolate
+  // so Dart's main() sees RAROUNIC_MEDIA_KIT_VIDEO_READY deterministically.
+  ProbeOptionalMediaKitVideoPlugin();
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
