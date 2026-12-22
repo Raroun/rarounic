@@ -1,0 +1,7 @@
+New in v0.9.7:
+• Inline video playback (HLS, MP4, WebM & GIFV) right inside posts
+• Edit your own posts & comments with live sync
+• Send Direct Messages directly from Friendica user profiles
+• Full thread loading from notifications with jump-to-comment
+• Cleaner mobile portrait threads (capped indentation, consistent lanes & parent links)
+• Higher-contrast photo lightbox controls & local offline spell checking

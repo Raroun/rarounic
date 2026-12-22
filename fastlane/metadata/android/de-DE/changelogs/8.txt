@@ -1,0 +1,7 @@
+Neu in v0.9.7:
+• Inline-Videos (HLS, MP4, WebM & GIFV) direkt im Beitrag abspielen
+• Eigene Beiträge & Kommentare nachträglich bearbeiten
+• Private Nachrichten direkt aus Friendica-Benutzerprofilen schreiben
+• Vollständige Threads aus Benachrichtigungen inkl. Sprung zum Kommentar
+• Übersichtlichere mobile Threads (begrenzte Einrückung, klare Linien & Antwort-Verweise)
+• Kontrastreichere Lightbox-Buttons & lokale Offline-Rechtschreibprüfung
