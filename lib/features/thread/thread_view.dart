@@ -1072,7 +1072,6 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     return CustomPaint(
       painter: _ThreadGuidePainter(
         visualDepth: metrics.visualDepth,
-        actualDepth: node.depth,
         indentStep: metrics.indentStep,
         palette: _depthPalette(cs),
       ),
@@ -1098,13 +1097,11 @@ class _VisibleThreadItem {
 class _ThreadGuidePainter extends CustomPainter {
   const _ThreadGuidePainter({
     required this.visualDepth,
-    required this.actualDepth,
     required this.indentStep,
     required this.palette,
   });
 
   final int visualDepth;
-  final int actualDepth;
   final double indentStep;
   final List<Color> palette;
 
@@ -1112,9 +1109,7 @@ class _ThreadGuidePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     for (var level = 1; level <= visualDepth; level++) {
       final isInnermost = level == visualDepth;
-      final colorIndex = isInnermost
-          ? (actualDepth - 1).clamp(0, 1000) % palette.length
-          : (level - 1) % palette.length;
+      final colorIndex = (level - 1) % palette.length;
       final paint = Paint()
         ..color = palette[colorIndex].withValues(alpha: isInnermost ? 0.65 : 0.24)
         ..strokeWidth = isInnermost ? 2.0 : 1.5
@@ -1127,7 +1122,6 @@ class _ThreadGuidePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ThreadGuidePainter oldDelegate) =>
       oldDelegate.visualDepth != visualDepth ||
-      oldDelegate.actualDepth != actualDepth ||
       oldDelegate.indentStep != indentStep ||
       oldDelegate.palette != palette;
 }

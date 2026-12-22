@@ -390,8 +390,9 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                     child: IconButton.filled(
                       tooltip: context.tr('Vorheriges Foto (←)', 'Previous photo (←)'),
                       style: IconButton.styleFrom(
-                        backgroundColor: Colors.black.withValues(alpha: 0.55),
+                        backgroundColor: Colors.black.withValues(alpha: 0.74),
                         foregroundColor: Colors.white,
+                        side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
                       ),
                       onPressed: () {
                         _stopSlideshow();
@@ -413,8 +414,9 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                     child: IconButton.filled(
                       tooltip: context.tr('Nächstes Foto (→)', 'Next photo (→)'),
                       style: IconButton.styleFrom(
-                        backgroundColor: Colors.black.withValues(alpha: 0.55),
+                        backgroundColor: Colors.black.withValues(alpha: 0.74),
                         foregroundColor: Colors.white,
+                        side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
                       ),
                       onPressed: () {
                         _stopSlideshow();
@@ -436,13 +438,15 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                     opacity: _showChrome ? 1.0 : 0.0,
                     duration: const Duration(milliseconds: 160),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
+                          stops: const [0.0, 0.65, 1.0],
                           colors: [
-                            Colors.black.withValues(alpha: 0.78),
+                            Colors.black.withValues(alpha: 0.84),
+                            Colors.black.withValues(alpha: 0.52),
                             Colors.transparent,
                           ],
                         ),
@@ -462,6 +466,9 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                                     color: Colors.white,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 14,
+                                    shadows: [
+                                      Shadow(color: Colors.black87, blurRadius: 6),
+                                    ],
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -474,6 +481,9 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                                         style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 12,
+                                          shadows: [
+                                            Shadow(color: Colors.black87, blurRadius: 5),
+                                          ],
                                         ),
                                       ),
                                     if (item.dimensions != null &&
@@ -488,6 +498,9 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                                         style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 12,
+                                          shadows: [
+                                            Shadow(color: Colors.black87, blurRadius: 5),
+                                          ],
                                         ),
                                       ),
                                     ],
@@ -521,48 +534,90 @@ class _PhotoLightboxViewState extends State<_PhotoLightboxView> {
                               ],
                             ),
                           ),
-                          if (widget.items.length > 1)
-                            IconButton(
-                              tooltip: _slideshowActive
-                                  ? context.tr('Diashow pausieren (Leertaste)', 'Pause slideshow (Space)')
-                                  : context.tr('Diashow starten (Leertaste)', 'Start slideshow (Space)'),
-                              icon: Icon(
-                                _slideshowActive
-                                    ? Icons.pause_circle_filled_rounded
-                                    : Icons.play_circle_outline_rounded,
-                                color: _slideshowActive ? cs.primary : Colors.white,
+                          const SizedBox(width: 10),
+                          // High-contrast floating pill so action icons remain clearly
+                          // legible over bright, white, or visually busy photos on all OSes.
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.22),
                               ),
-                              onPressed: _toggleSlideshow,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
                             ),
-                          if (item.onOpenPost != null)
-                            IconButton(
-                              tooltip: context.tr('Zum Beitrag', 'Open post'),
-                              icon: const Icon(Icons.forum_outlined, color: Colors.white),
-                              onPressed: () {
-                                Navigator.of(context).pop();
-                                item.onOpenPost!();
-                              },
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (widget.items.length > 1)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: _slideshowActive
+                                        ? context.tr(
+                                            'Diashow pausieren (Leertaste)',
+                                            'Pause slideshow (Space)',
+                                          )
+                                        : context.tr(
+                                            'Diashow starten (Leertaste)',
+                                            'Start slideshow (Space)',
+                                          ),
+                                    icon: Icon(
+                                      _slideshowActive
+                                          ? Icons.pause_circle_filled_rounded
+                                          : Icons.play_circle_outline_rounded,
+                                      color: _slideshowActive ? cs.primary : Colors.white,
+                                    ),
+                                    onPressed: _toggleSlideshow,
+                                  ),
+                                if (item.onOpenPost != null)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: context.tr('Zum Beitrag', 'Open post'),
+                                    icon: const Icon(Icons.forum_outlined, color: Colors.white),
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      item.onOpenPost!();
+                                    },
+                                  ),
+                                if (item.onDownload != null)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: context.tr('Herunterladen', 'Download'),
+                                    icon: const Icon(Icons.download_rounded, color: Colors.white),
+                                    onPressed: item.onDownload,
+                                  ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: context.tr('Im Browser öffnen', 'Open in browser'),
+                                  icon: const Icon(Icons.open_in_new_rounded, color: Colors.white),
+                                  onPressed: () {
+                                    final uri = Uri.tryParse(item.openExternalUrl ?? item.url);
+                                    if (uri != null) {
+                                      launchUrl(uri, mode: LaunchMode.externalApplication);
+                                    }
+                                  },
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 20,
+                                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                                  color: Colors.white.withValues(alpha: 0.20),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: context.tr('Schließen (Esc)', 'Close (Esc)'),
+                                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                                  onPressed: () => Navigator.of(context).maybePop(),
+                                ),
+                              ],
                             ),
-                          if (item.onDownload != null)
-                            IconButton(
-                              tooltip: context.tr('Herunterladen', 'Download'),
-                              icon: const Icon(Icons.download_rounded, color: Colors.white),
-                              onPressed: item.onDownload,
-                            ),
-                          IconButton(
-                            tooltip: context.tr('Im Browser öffnen', 'Open in browser'),
-                            icon: const Icon(Icons.open_in_new_rounded, color: Colors.white),
-                            onPressed: () {
-                              final uri = Uri.tryParse(item.openExternalUrl ?? item.url);
-                              if (uri != null) {
-                                launchUrl(uri, mode: LaunchMode.externalApplication);
-                              }
-                            },
-                          ),
-                          IconButton(
-                            tooltip: context.tr('Schließen (Esc)', 'Close (Esc)'),
-                            icon: const Icon(Icons.close_rounded, color: Colors.white),
-                            onPressed: () => Navigator.of(context).maybePop(),
                           ),
                         ],
                       ),
