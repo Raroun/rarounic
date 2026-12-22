@@ -504,6 +504,260 @@ class FriendicaApiClient {
     );
   }
 
+  /// Fetches ALL pages of `/api/v1/statuses/:id/context`, following RFC 5988
+  /// `Link` pagination headers when present so long threads are never truncated.
+  Future<ThreadContext> getFullStatusContext(
+    String id, {
+    bool showAll = false,
+    int pageLimit = 100,
+    int maxPages = 15,
+  }) async {
+    final first = await getStatusContext(
+      id,
+      limit: pageLimit,
+      showAll: showAll,
+    );
+    final ancestorsById = <String, FriendicaStatus>{
+      for (final a in first.ancestors)
+        if (a.id != id) a.id: a,
+    };
+    final descendantsById = <String, FriendicaStatus>{
+      for (final d in first.descendants)
+        if (d.id != id) d.id: d,
+    };
+
+    var cursor = first.nextCursor;
+    final seenCursors = <String>{};
+    var pages = 1;
+
+    while (cursor != null &&
+        cursor.isNotEmpty &&
+        !seenCursors.contains(cursor) &&
+        pages < maxPages) {
+      seenCursors.add(cursor);
+      pages++;
+      ThreadContext nextPage;
+      try {
+        nextPage = await getStatusContext(
+          id,
+          maxId: cursor,
+          limit: pageLimit,
+          showAll: showAll,
+        );
+      } catch (_) {
+        break;
+      }
+
+      var added = 0;
+      for (final a in nextPage.ancestors) {
+        if (a.id != id && !ancestorsById.containsKey(a.id)) {
+          ancestorsById[a.id] = a;
+          added++;
+        }
+      }
+      for (final d in nextPage.descendants) {
+        if (d.id != id && !descendantsById.containsKey(d.id)) {
+          descendantsById[d.id] = d;
+          added++;
+        }
+      }
+      if (added == 0) break;
+      cursor = nextPage.nextCursor;
+    }
+
+    return ThreadContext(
+      ancestors: ancestorsById.values.toList(),
+      descendants: descendantsById.values.toList(),
+      nextCursor: cursor,
+    );
+  }
+
+  /// Resolves the complete conversation thread for any [target] status (whether
+  /// it is a root post or a deeply nested reply opened from a notification).
+  ///
+  /// When [target] is a reply, `/api/v1/statuses/:targetId/context` only returns
+  /// its direct ancestor chain and its own sub-replies — sibling comments and
+  /// other branches of the thread would be missing. This method walks up to the
+  /// true conversation root, loads the full paginated context from that root,
+  /// and merges [target] plus any intermediate ancestors/sub-replies so the
+  /// triggering comment is guaranteed to appear inside the complete thread.
+  Future<ResolvedThread> getFullThread(
+    FriendicaStatus target, {
+    bool showAll = false,
+    int pageLimit = 100,
+    int maxPages = 15,
+  }) async {
+    final targetCtx = await getFullStatusContext(
+      target.id,
+      showAll: showAll,
+      pageLimit: pageLimit,
+      maxPages: maxPages,
+    );
+
+    final hasReplyParent = target.inReplyToId != null && target.inReplyToId!.isNotEmpty;
+    if (targetCtx.ancestors.isEmpty && !hasReplyParent) {
+      final sortedDescendants = _mergeAndSortDescendants(
+        rootId: target.id,
+        sources: [targetCtx.descendants],
+      );
+      return ResolvedThread(
+        root: target,
+        target: target,
+        context: ThreadContext(
+          ancestors: const [],
+          descendants: sortedDescendants,
+          nextCursor: targetCtx.nextCursor,
+        ),
+      );
+    }
+
+    // Collect every discovered ancestor/intermediate status so nothing is lost.
+    final collectedIntermediates = <FriendicaStatus>[
+      ...targetCtx.ancestors,
+      target,
+      ...targetCtx.descendants,
+    ];
+
+    FriendicaStatus top = targetCtx.ancestors.isNotEmpty
+        ? _pickTopMostAncestor(targetCtx.ancestors)
+        : target;
+
+    // Walk further up if the highest returned ancestor still points to a parent
+    // (e.g. deeply nested threads or servers that truncate `ancestors`).
+    final visitedRootIds = <String>{top.id};
+    for (var hop = 0; hop < 5; hop++) {
+      final parentId = top.inReplyToId;
+      if (parentId == null || parentId.isEmpty || visitedRootIds.contains(parentId)) {
+        break;
+      }
+
+      FriendicaStatus? higher;
+      if (top.id != target.id) {
+        try {
+          final parentCtx = await getStatusContext(
+            top.id,
+            limit: pageLimit,
+            showAll: showAll,
+          );
+          if (parentCtx.ancestors.isNotEmpty) {
+            collectedIntermediates.addAll(parentCtx.ancestors);
+            final candidate = _pickTopMostAncestor(parentCtx.ancestors);
+            if (!visitedRootIds.contains(candidate.id)) {
+              higher = candidate;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (higher == null) {
+        try {
+          final fetchedParent = await getStatus(parentId);
+          if (!visitedRootIds.contains(fetchedParent.id)) {
+            collectedIntermediates.add(fetchedParent);
+            higher = fetchedParent;
+          }
+        } catch (_) {
+          // Parent may be deleted or unavailable on this server -> stop here.
+          break;
+        }
+      }
+
+      if (higher == null) break;
+      visitedRootIds.add(higher.id);
+      top = higher;
+    }
+
+    // If we couldn't climb above `target`, keep `target` as focal root.
+    if (top.id == target.id) {
+      final sortedDescendants = _mergeAndSortDescendants(
+        rootId: target.id,
+        sources: [targetCtx.descendants],
+      );
+      return ResolvedThread(
+        root: target,
+        target: target,
+        context: ThreadContext(
+          ancestors: targetCtx.ancestors,
+          descendants: sortedDescendants,
+          nextCursor: targetCtx.nextCursor,
+        ),
+      );
+    }
+
+    // Fetch fresh root status and the full thread context anchored on `top` in parallel.
+    final results = await Future.wait<dynamic>([
+      getStatus(top.id).catchError((_) => top),
+      getFullStatusContext(
+        top.id,
+        showAll: showAll,
+        pageLimit: pageLimit,
+        maxPages: maxPages,
+      ),
+    ]);
+    final freshRoot = results[0] as FriendicaStatus;
+    final rootCtx = results[1] as ThreadContext;
+
+    // Merge root's full descendants with target + intermediate chain so the
+    // triggering comment is guaranteed to exist even if filtered out of rootCtx.
+    final mergedDescendants = _mergeAndSortDescendants(
+      rootId: freshRoot.id,
+      sources: [
+        rootCtx.descendants,
+        collectedIntermediates,
+        [target],
+      ],
+    );
+
+    final resolvedTarget = mergedDescendants.firstWhere(
+      (s) => s.id == target.id,
+      orElse: () => target,
+    );
+
+    return ResolvedThread(
+      root: freshRoot,
+      target: resolvedTarget,
+      context: ThreadContext(
+        ancestors: rootCtx.ancestors.where((s) => s.id != freshRoot.id).toList(),
+        descendants: mergedDescendants,
+        nextCursor: rootCtx.nextCursor,
+      ),
+    );
+  }
+
+  static FriendicaStatus _pickTopMostAncestor(List<FriendicaStatus> ancestors) {
+    final ids = {for (final a in ancestors) a.id};
+    for (final a in ancestors) {
+      if (a.inReplyToId == null || a.inReplyToId!.isEmpty) return a;
+    }
+    for (final a in ancestors) {
+      if (!ids.contains(a.inReplyToId)) return a;
+    }
+    return ancestors.first;
+  }
+
+  static List<FriendicaStatus> _mergeAndSortDescendants({
+    required String rootId,
+    required List<List<FriendicaStatus>> sources,
+  }) {
+    final byId = <String, FriendicaStatus>{};
+    for (final list in sources) {
+      for (final s in list) {
+        if (s.id.isEmpty || s.id == rootId) continue;
+        byId[s.id] = s;
+      }
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) {
+        final cmp = a.createdAt.compareTo(b.createdAt);
+        if (cmp != 0) return cmp;
+        final aNum = int.tryParse(a.id);
+        final bNum = int.tryParse(b.id);
+        if (aNum != null && bNum != null) return aNum.compareTo(bNum);
+        return a.id.compareTo(b.id);
+      });
+    return merged;
+  }
+
   Future<FriendicaStatus> toggleFavourite(String statusId, {required bool favourite}) async {
     final action = favourite ? 'favourite' : 'unfavourite';
     final data = await _postJson('/api/v1/statuses/$statusId/$action');

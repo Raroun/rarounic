@@ -977,32 +977,94 @@ class ThreadContext {
   final List<FriendicaStatus> descendants;
   final String? nextCursor;
 
+  /// Returns all ancestor comment IDs inside [descendants] leading up to
+  /// [targetStatusId] (excluding [rootStatusId] and [targetStatusId] itself).
+  Set<String> ancestorChainIds(String targetStatusId, {String? rootStatusId}) {
+    final byId = <String, FriendicaStatus>{for (final s in descendants) s.id: s};
+    final chain = <String>{};
+    var cur = byId[targetStatusId]?.inReplyToId;
+    while (cur != null &&
+        cur.isNotEmpty &&
+        cur != rootStatusId &&
+        cur != targetStatusId &&
+        !chain.contains(cur)) {
+      if (!byId.containsKey(cur)) break;
+      chain.add(cur);
+      cur = byId[cur]?.inReplyToId;
+    }
+    return chain;
+  }
+
   /// Builds a nested comment tree anchored on [rootStatusId].
   List<ThreadNode> buildDescendantTree(String rootStatusId) {
-    final byId = <String, FriendicaStatus>{for (final s in descendants) s.id: s};
+    final byId = <String, FriendicaStatus>{};
+    final unique = <FriendicaStatus>[];
+    for (final s in descendants) {
+      if (s.id == rootStatusId || byId.containsKey(s.id)) continue;
+      byId[s.id] = s;
+      unique.add(s);
+    }
+
     final childrenMap = <String, List<FriendicaStatus>>{};
     final topLevel = <FriendicaStatus>[];
 
-    for (final s in descendants) {
+    for (final s in unique) {
       final parentId = s.inReplyToId;
-      if (parentId == null || parentId == rootStatusId || !byId.containsKey(parentId)) {
+      if (parentId == null ||
+          parentId.isEmpty ||
+          parentId == rootStatusId ||
+          parentId == s.id ||
+          !byId.containsKey(parentId)) {
         topLevel.add(s);
       } else {
         childrenMap.putIfAbsent(parentId, () => []).add(s);
       }
     }
 
+    final visited = <String>{};
     ThreadNode build(FriendicaStatus s, int depth) {
+      visited.add(s.id);
       final kids = childrenMap[s.id] ?? const [];
       return ThreadNode(
         status: s,
         depth: depth,
-        children: kids.map((k) => build(k, depth + 1)).toList(),
+        children: [
+          for (final k in kids)
+            if (!visited.contains(k.id)) build(k, depth + 1),
+        ],
       );
     }
 
-    return topLevel.map((s) => build(s, 0)).toList();
+    final roots = <ThreadNode>[
+      for (final s in topLevel)
+        if (!visited.contains(s.id)) build(s, 0),
+    ];
+    // Safety net: surface any malformed cyclic subgraph instead of dropping comments.
+    for (final s in unique) {
+      if (!visited.contains(s.id)) {
+        roots.add(build(s, 0));
+      }
+    }
+    return roots;
   }
+}
+
+/// A fully resolved conversation thread anchored on its top-most [root] status,
+/// while preserving the originally requested [target] status (e.g. a comment
+/// opened from a notification so the UI can highlight and scroll directly to it).
+class ResolvedThread {
+  const ResolvedThread({
+    required this.root,
+    required this.target,
+    required this.context,
+  });
+
+  final FriendicaStatus root;
+  final FriendicaStatus target;
+  final ThreadContext context;
+
+  /// True when the requested status is a reply/comment within [root]'s thread.
+  bool get hasDistinctTarget => target.id != root.id;
 }
 
 enum FriendicaListKind { circle, channel, group }

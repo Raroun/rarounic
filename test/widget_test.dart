@@ -4,10 +4,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'dart:ui' show Locale;
-
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:xml/xml.dart';
 import 'package:rarounic/core/api/friendica_api_client.dart';
 import 'package:rarounic/core/api/link_header_parser.dart';
@@ -29,6 +29,7 @@ import 'package:rarounic/shared/native_video_player.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/features/modules/events_view.dart';
 import 'package:rarounic/features/profile/profile_view.dart';
+import 'package:rarounic/features/thread/thread_view.dart';
 import 'package:rarounic/features/timeline/timeline_view.dart';
 import 'package:rarounic/features/timeline/widgets/status_card.dart';
 import 'package:rarounic/shared/platform_logo.dart';
@@ -1841,4 +1842,329 @@ void main() {
       }
     });
   });
+
+  group('Full thread resolution & notification jump-to-comment', () {
+    FriendicaStatus mkStatus(
+      String id, {
+      String? inReplyToId,
+      String body = '',
+      int minuteOffset = 0,
+    }) {
+      final ts = DateTime.utc(2026, 12, 22, 9, 0).add(Duration(minutes: minuteOffset));
+      return FriendicaStatus.fromJson({
+        'id': id,
+        'in_reply_to_id': inReplyToId,
+        'created_at': ts.toIso8601String(),
+        'content': '<p>${body.isEmpty ? 'Beitrag $id' : body}</p>',
+        'replies_count': 0,
+        'account': {
+          'id': 'u_$id',
+          'username': 'user$id',
+          'acct': 'user$id',
+          'display_name': 'User $id',
+        },
+      });
+    }
+
+    test('getFullThread climbs from a leaf notification comment to root and loads all siblings', () async {
+      final root = mkStatus('1', body: 'Ursprünglicher Beitrag', minuteOffset: 0);
+      final c1 = mkStatus('2', inReplyToId: '1', body: 'Erster Kommentar', minuteOffset: 1);
+      final c2 = mkStatus('3', inReplyToId: '2', body: 'Antwort auf ersten Kommentar', minuteOffset: 2);
+      final c3 = mkStatus('4', inReplyToId: '1', body: 'Benachrichtigungs-Kommentar', minuteOffset: 3);
+      final c4 = mkStatus('5', inReplyToId: '1', body: 'Späterer Kommentar', minuteOffset: 4);
+
+      final client = _FakeThreadApiClient(
+        statuses: {'1': root, '2': c1, '3': c2, '4': c3, '5': c4},
+        contexts: {
+          // Simulates real Friendica/Mastodon API: context of leaf comment `4`
+          // only returns `[root]` as ancestor and `[]` as descendants!
+          '4': [
+            ThreadContext(ancestors: [root], descendants: const []),
+          ],
+          // Context of root `1` returns the full conversation across 2 pages!
+          '1': [
+            ThreadContext(ancestors: const [], descendants: [c1, c2], nextCursor: 'page2'),
+            ThreadContext(ancestors: const [], descendants: [c3, c4]),
+          ],
+        },
+      );
+
+      final resolved = await client.getFullThread(c3);
+
+      expect(resolved.root.id, '1');
+      expect(resolved.target.id, '4');
+      expect(resolved.hasDistinctTarget, isTrue);
+      expect(resolved.context.ancestors, isEmpty);
+      expect(
+        resolved.context.descendants.map((s) => s.id).toList(),
+        ['2', '3', '4', '5'],
+      );
+      expect(resolved.context.ancestorChainIds('3', rootStatusId: '1'), {'2'});
+    });
+
+    test('getFullThread walks past truncated ancestors and preserves target even if omitted from root context', () async {
+      final root = mkStatus('10', body: 'Root', minuteOffset: 0);
+      final mid = mkStatus('11', inReplyToId: '10', body: 'Mid', minuteOffset: 1);
+      final sibling = mkStatus('12', inReplyToId: '10', body: 'Sibling', minuteOffset: 2);
+      final deep = mkStatus('13', inReplyToId: '11', body: 'Deep reply', minuteOffset: 3);
+
+      final client = _FakeThreadApiClient(
+        statuses: {'10': root, '11': mid, '12': sibling, '13': deep},
+        contexts: {
+          // Only returns `mid` (whose inReplyToId still points to `10`).
+          '13': [
+            ThreadContext(ancestors: [mid], descendants: const []),
+          ],
+          // Climbing from `mid` finds `root`.
+          '11': [
+            ThreadContext(ancestors: [root], descendants: [deep]),
+          ],
+          // Suppose root's context omitted `deep` (e.g. muted/filtered); merge must retain it!
+          '10': [
+            ThreadContext(ancestors: const [], descendants: [mid, sibling]),
+          ],
+        },
+      );
+
+      final resolved = await client.getFullThread(deep);
+
+      expect(resolved.root.id, '10');
+      expect(resolved.target.id, '13');
+      expect(
+        resolved.context.descendants.map((s) => s.id).toList(),
+        ['11', '12', '13'],
+      );
+    });
+
+    testWidgets('ThreadView loads full thread for notification comment and scrolls to it', (tester) async {
+      final root = mkStatus('100', body: 'Root Post Content', minuteOffset: 0);
+      final comments = <FriendicaStatus>[
+        for (var i = 1; i <= 20; i++)
+          mkStatus(
+            '${100 + i}',
+            inReplyToId: '100',
+            body: 'Kommentar Nummer $i mit etwas längerem Text für die Scrollhöhe',
+            minuteOffset: i,
+          ),
+      ];
+      final targetComment = comments[17]; // Kommentar Nummer 18 (id: 118)
+
+      final fakeClient = _FakeThreadApiClient(
+        statuses: {
+          root.id: root,
+          for (final c in comments) c.id: c,
+        },
+        contexts: {
+          // Leaf notification comment context only returns root + no descendants.
+          targetComment.id: [
+            ThreadContext(ancestors: [root], descendants: const []),
+          ],
+          // Root context returns all 20 comments.
+          root.id: [
+            ThreadContext(ancestors: const [], descendants: comments),
+          ],
+        },
+      );
+
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(fakeClient),
+            accountsProvider.overrideWith(_StaticAccountsNotifier.new),
+            conversationDraftsProvider.overrideWith(_StaticDraftsNotifier.new),
+            spellCheckEnabledProvider.overrideWith(_StaticSpellCheckNotifier.new),
+            followedTagsProvider.overrideWith((ref) async => const <String>[]),
+            mentionContactsProvider.overrideWith((ref) async => const <FriendicaAccount>[]),
+          ],
+          child: MaterialApp(
+            locale: const Locale('de'),
+            supportedLocales: AppL10n.supportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: ThreadView(rootStatus: targetComment),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Header reflects all 20 comments of the full thread, not 0.
+      expect(find.text('Thread (20 Kommentare)'), findsOneWidget);
+      // Both sibling comments AND the triggering comment are present (rendered in HtmlWidget RichText).
+      expect(find.textContaining('Kommentar Nummer 1 ', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Kommentar Nummer 18 ', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Kommentar Nummer 20 ', findRichText: true), findsOneWidget);
+      // Highlight badge and jump button are displayed for the linked comment.
+      expect(find.text('Verlinkter Kommentar'), findsOneWidget);
+      expect(find.byIcon(Icons.my_location_rounded), findsOneWidget);
+
+      // The scroll view actually scrolled down to reveal comment #18 inside the viewport!
+      final scrollView = tester.widget<SingleChildScrollView>(find.byType(SingleChildScrollView));
+      expect(scrollView.controller, isNotNull);
+      expect(scrollView.controller!.offset, greaterThan(0));
+      final badgeTopLeft = tester.getTopLeft(find.text('Verlinkter Kommentar'));
+      expect(badgeTopLeft.dy, greaterThanOrEqualTo(0));
+      expect(badgeTopLeft.dy, lessThan(600));
+    });
+
+    test('ThreadIndentMetrics caps indentation cleanly on narrow phones and desktop', () {
+      // Portrait phone (390 px): 10 px per level, capped at 3 levels (30 px max).
+      expect(ThreadIndentMetrics.compute(390, 0).leftIndent, 0);
+      expect(ThreadIndentMetrics.compute(390, 1).leftIndent, 10);
+      expect(ThreadIndentMetrics.compute(390, 2).leftIndent, 20);
+      final phoneDepth3 = ThreadIndentMetrics.compute(390, 3);
+      expect(phoneDepth3.leftIndent, 30);
+      expect(phoneDepth3.isDepthCapped, isTrue);
+      expect(ThreadIndentMetrics.compute(390, 8).leftIndent, 30);
+
+      // Desktop (900 px): 16 px per level, capped at 5 levels (80 px max).
+      expect(ThreadIndentMetrics.compute(900, 1).leftIndent, 16);
+      expect(ThreadIndentMetrics.compute(900, 5).leftIndent, 80);
+      expect(ThreadIndentMetrics.compute(900, 9).leftIndent, 80);
+    });
+
+    testWidgets('ThreadView keeps deep mobile portrait threads wide with parent link & smart collapse', (tester) async {
+      final root = mkStatus('200', body: 'Root Mobile Thread', minuteOffset: 0);
+      // 7-level deep chain: 200 -> 201 -> 202 -> 203 -> 204 -> 205 -> 206 -> 207
+      final chain = <FriendicaStatus>[
+        for (var i = 1; i <= 7; i++)
+          mkStatus(
+            '${200 + i}',
+            inReplyToId: '${200 + i - 1}',
+            body: 'Tiefe Antwort Ebene $i im mobilen Thread',
+            minuteOffset: i,
+          ),
+      ];
+
+      final fakeClient = _FakeThreadApiClient(
+        statuses: {
+          root.id: root,
+          for (final c in chain) c.id: c,
+        },
+        contexts: {
+          root.id: [ThreadContext(ancestors: const [], descendants: chain)],
+        },
+      );
+
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(fakeClient),
+            accountsProvider.overrideWith(_StaticAccountsNotifier.new),
+            conversationDraftsProvider.overrideWith(_StaticDraftsNotifier.new),
+            spellCheckEnabledProvider.overrideWith(_StaticSpellCheckNotifier.new),
+            followedTagsProvider.overrideWith((ref) async => const <String>[]),
+            mentionContactsProvider.overrideWith((ref) async => const <FriendicaAccount>[]),
+          ],
+          child: MaterialApp(
+            locale: const Locale('de'),
+            supportedLocales: AppL10n.supportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: ThreadView(rootStatus: root),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Deepest comment (depth 6) keeps >= 300 px card width on a 360 px screen (max 30 px indent)!
+      final deepestCard = find.ancestor(
+        of: find.textContaining('Tiefe Antwort Ebene 7', findRichText: true),
+        matching: find.byType(StatusCard),
+      );
+      expect(deepestCard, findsOneWidget);
+      expect(tester.getSize(deepestCard).width, greaterThanOrEqualTo(300));
+
+      // Deep comments at/above the visual cap show tappable parent reference.
+      expect(find.text('Antwort an User 206'), findsOneWidget);
+
+      // Single-child parent (206 -> 207) does NOT show cluttering collapse row,
+      // while branch root 201 (6 descendants) shows total subtree count and collapses cleanly.
+      expect(find.text('1 Antworten einklappen'), findsNothing);
+      final collapseBtn = find.text('6 Antworten einklappen');
+      expect(collapseBtn, findsOneWidget);
+
+      await tester.ensureVisible(collapseBtn);
+      await tester.tap(collapseBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('6 Antworten anzeigen'), findsOneWidget);
+      expect(find.textContaining('Tiefe Antwort Ebene 7', findRichText: true), findsNothing);
+
+      // Expanding restores the deep branch.
+      await tester.tap(find.text('6 Antworten anzeigen'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Tiefe Antwort Ebene 7', findRichText: true), findsOneWidget);
+    });
+  });
+}
+
+class _StaticAccountsNotifier extends AccountsNotifier {
+  @override
+  AccountsState build() => const AccountsState(initialized: true);
+}
+
+class _StaticDraftsNotifier extends ConversationDraftsNotifier {
+  @override
+  Map<String, String> build() => const {};
+
+  @override
+  void setDraft(String key, String text, {bool immediate = false}) {}
+
+  @override
+  void flush() {}
+}
+
+class _StaticSpellCheckNotifier extends SpellCheckEnabledNotifier {
+  @override
+  bool build() => false;
+}
+
+class _FakeThreadApiClient extends FriendicaApiClient {
+  _FakeThreadApiClient({
+    required this.statuses,
+    required this.contexts,
+  }) : super(instanceUrl: 'https://example.org', authorizationHeader: 'Bearer test');
+
+  final Map<String, FriendicaStatus> statuses;
+  final Map<String, List<ThreadContext>> contexts;
+
+  @override
+  Future<FriendicaStatus> getStatus(String id) async {
+    final s = statuses[id];
+    if (s == null) throw Exception('Status $id not found');
+    return s;
+  }
+
+  @override
+  Future<ThreadContext> getStatusContext(
+    String id, {
+    String? maxId,
+    int limit = 60,
+    bool showAll = false,
+  }) async {
+    final pages = contexts[id] ?? const [ThreadContext(ancestors: [], descendants: [])];
+    if (maxId == null || maxId.isEmpty) {
+      return pages.first;
+    }
+    for (var i = 0; i < pages.length - 1; i++) {
+      if (pages[i].nextCursor == maxId) {
+        return pages[i + 1];
+      }
+    }
+    return const ThreadContext(ancestors: [], descendants: []);
+  }
 }

@@ -16,6 +16,42 @@ import '../composer/composer_dialog.dart';
 import '../profile/account_profile_dialog.dart';
 import '../timeline/widgets/status_card.dart';
 
+/// Non-cumulative responsive indentation metrics for a comment at [depth]
+/// inside a thread pane of [availableWidth] logical pixels.
+class ThreadIndentMetrics {
+  const ThreadIndentMetrics({
+    required this.isNarrow,
+    required this.indentStep,
+    required this.maxVisualDepth,
+    required this.visualDepth,
+    required this.leftIndent,
+    required this.isDepthCapped,
+  });
+
+  final bool isNarrow;
+  final double indentStep;
+  final int maxVisualDepth;
+  final int visualDepth;
+  final double leftIndent;
+  final bool isDepthCapped;
+
+  static ThreadIndentMetrics compute(double availableWidth, int depth) {
+    final isNarrow = availableWidth < 600;
+    final indentStep = isNarrow ? 10.0 : 16.0;
+    final maxVisualDepth = isNarrow ? 3 : 5;
+    final safeDepth = depth < 0 ? 0 : depth;
+    final visualDepth = safeDepth > maxVisualDepth ? maxVisualDepth : safeDepth;
+    return ThreadIndentMetrics(
+      isNarrow: isNarrow,
+      indentStep: indentStep,
+      maxVisualDepth: maxVisualDepth,
+      visualDepth: visualDepth,
+      leftIndent: visualDepth * indentStep,
+      isDepthCapped: safeDepth >= maxVisualDepth,
+    );
+  }
+}
+
 /// Native Friendica Tree-View Thread Reader with collapsible nested comments,
 /// `show_all` option for muted/blocked replies, and quick inline reply bar.
 class ThreadView extends ConsumerStatefulWidget {
@@ -39,9 +75,11 @@ class ThreadView extends ConsumerStatefulWidget {
 class _ThreadViewState extends ConsumerState<ThreadView> {
   late FriendicaStatus _focal;
   ThreadContext? _context;
+  String? _highlightedStatusId;
   bool _loading = true;
   bool _showAll = false;
   bool _sendingReply = false;
+  int _loadSeq = 0;
 
   void _openProfile(FriendicaAccount account) {
     showAccountProfile(
@@ -53,11 +91,35 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   String? _error;
 
   FriendicaStatus? _replyTarget;
+  final _scrollController = ScrollController();
+  final _statusKeys = <String, GlobalKey>{};
   final _quickReplyController = TextEditingController();
   final Set<String> _collapsedBranches = {};
   late final ConversationDraftsNotifier _draftsNotifier;
   String? _activeDraftKey;
   bool _suppressDraftListener = false;
+
+  GlobalKey _keyForStatus(String id) => _statusKeys.putIfAbsent(id, GlobalKey.new);
+
+  void _scrollToStatus(String statusId, {bool animate = true}) {
+    if (_context != null) {
+      final toExpand = _context!.ancestorChainIds(statusId, rootStatusId: _focal.id);
+      if (toExpand.any(_collapsedBranches.contains)) {
+        setState(() => _collapsedBranches.removeAll(toExpand));
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final targetCtx = _statusKeys[statusId]?.currentContext;
+      if (targetCtx == null) return;
+      Scrollable.ensureVisible(
+        targetCtx,
+        alignment: 0.18,
+        duration: animate ? const Duration(milliseconds: 280) : Duration.zero,
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -67,7 +129,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     _focal = widget.rootStatus.displayStatus;
     _replyTarget = _focal;
     _applyDraftKey(_threadDraftKeyFor(_focal.id));
-    _loadThread();
+    _loadThread(scrollToHighlight: true);
   }
 
   String? _threadDraftKeyFor(String statusId) {
@@ -113,12 +175,30 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   @override
   void didUpdateWidget(covariant ThreadView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.rootStatus.displayStatus.id != widget.rootStatus.displayStatus.id) {
-      _focal = widget.rootStatus.displayStatus;
-      _replyTarget = _focal;
-      _collapsedBranches.clear();
-      _applyDraftKey(_threadDraftKeyFor(_focal.id));
-      _loadThread();
+    final nextStatus = widget.rootStatus.displayStatus;
+    if (oldWidget.rootStatus.displayStatus.id != nextStatus.id) {
+      final alreadyInCurrentThread = _context != null &&
+          (_focal.id == nextStatus.id ||
+              _context!.descendants.any((s) => s.id == nextStatus.id));
+      if (alreadyInCurrentThread) {
+        final existing = _focal.id == nextStatus.id
+            ? _focal
+            : _context!.descendants.firstWhere((s) => s.id == nextStatus.id);
+        setState(() {
+          _highlightedStatusId = nextStatus.id != _focal.id ? nextStatus.id : null;
+          _replyTarget = existing;
+        });
+        _scrollToStatus(nextStatus.id);
+      } else {
+        _focal = nextStatus;
+        _context = null;
+        _highlightedStatusId = null;
+        _replyTarget = _focal;
+        _collapsedBranches.clear();
+        _statusKeys.clear();
+        _applyDraftKey(_threadDraftKeyFor(_focal.id));
+      }
+      _loadThread(scrollToHighlight: true);
     }
   }
 
@@ -128,12 +208,17 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     _draftsNotifier.flush();
     _quickReplyController.removeListener(_onQuickReplyChanged);
     _quickReplyController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadThread() async {
+  Future<void> _loadThread({
+    bool scrollToHighlight = false,
+    String? scrollToStatusId,
+  }) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
+    final seq = ++_loadSeq;
 
     setState(() {
       _loading = true;
@@ -141,57 +226,100 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     });
 
     try {
-      final focalUrl = _focal.url ?? '';
-      FriendicaStatus freshStatus;
-      if (_focal.id.startsWith('native:') && focalUrl.isNotEmpty) {
-        final resolved = await client.resolveStatusByUrl(focalUrl);
+      final requested = widget.rootStatus.displayStatus;
+      final requestedUrl = requested.url ?? '';
+      FriendicaStatus freshTarget;
+      if (requested.id.startsWith('native:') && requestedUrl.isNotEmpty) {
+        final resolved = await client.resolveStatusByUrl(requestedUrl);
         if (resolved == null) {
           throw Exception('Beitrag konnte nicht geladen werden.');
         }
-        freshStatus = resolved;
+        freshTarget = resolved;
       } else {
         try {
-          freshStatus = await client.getStatus(_focal.id);
+          freshTarget = await client.getStatus(requested.id);
         } catch (e) {
-          if (focalUrl.isNotEmpty) {
-            final resolved = await client.resolveStatusByUrl(focalUrl);
+          if (requestedUrl.isNotEmpty) {
+            final resolved = await client.resolveStatusByUrl(requestedUrl);
             if (resolved != null) {
-              freshStatus = resolved;
+              freshTarget = resolved;
+            } else if (!scrollToHighlight && _focal.id != requested.id) {
+              freshTarget = await client.getStatus(_focal.id);
             } else {
               rethrow;
             }
+          } else if (!scrollToHighlight && _focal.id != requested.id) {
+            freshTarget = await client.getStatus(_focal.id);
           } else {
             rethrow;
           }
         }
       }
-      final ctx = await client.getStatusContext(freshStatus.id, showAll: _showAll);
-      if (mounted) {
-        final resolvedKey = _threadDraftKeyFor(freshStatus.id);
-        if (resolvedKey != null && resolvedKey != _activeDraftKey) {
-          final currentTyped = _quickReplyController.text;
-          final oldKey = _activeDraftKey;
-          _activeDraftKey = resolvedKey;
-          if (currentTyped.trim().isNotEmpty) {
-            if (oldKey != null) _draftsNotifier.clearDraft(oldKey);
-            _draftsNotifier.setDraft(resolvedKey, currentTyped, immediate: true);
-          } else {
-            final saved = ref.read(conversationDraftsProvider)[resolvedKey] ?? '';
-            if (saved.isNotEmpty) _setQuickReplySilently(saved);
+      if (!mounted || seq != _loadSeq) return;
+
+      final resolved = await client.getFullThread(freshTarget, showAll: _showAll);
+      if (!mounted || seq != _loadSeq) return;
+
+      final resolvedKey = _threadDraftKeyFor(resolved.root.id);
+      if (resolvedKey != null && resolvedKey != _activeDraftKey) {
+        final currentTyped = _quickReplyController.text;
+        final oldKey = _activeDraftKey;
+        _activeDraftKey = resolvedKey;
+        if (currentTyped.trim().isNotEmpty) {
+          if (oldKey != null) _draftsNotifier.clearDraft(oldKey);
+          _draftsNotifier.setDraft(resolvedKey, currentTyped, immediate: true);
+        } else {
+          final saved = ref.read(conversationDraftsProvider)[resolvedKey] ?? '';
+          if (saved.isNotEmpty) _setQuickReplySilently(saved);
+        }
+      }
+
+      FriendicaStatus nextReplyTarget = resolved.target;
+      if (!scrollToHighlight && _replyTarget != null) {
+        final prevId = _replyTarget!.id;
+        if (resolved.root.id == prevId) {
+          nextReplyTarget = resolved.root;
+        } else {
+          for (final d in resolved.context.descendants) {
+            if (d.id == prevId) {
+              nextReplyTarget = d;
+              break;
+            }
           }
         }
-        setState(() {
-          _focal = freshStatus;
-          _replyTarget = freshStatus;
-          _context = ctx;
-        });
-        // Sync updated counts (e.g. likes / comments after replying) back to Timeline & Deck columns.
-        ref.read(statusSyncProvider.notifier).notifyUpdated(freshStatus);
+      }
+
+      final targetToScroll = scrollToStatusId ??
+          (scrollToHighlight && resolved.hasDistinctTarget ? resolved.target.id : null);
+
+      setState(() {
+        _focal = resolved.root;
+        _highlightedStatusId = resolved.hasDistinctTarget ? resolved.target.id : null;
+        _replyTarget = nextReplyTarget;
+        _context = resolved.context;
+        if (targetToScroll != null) {
+          _collapsedBranches.removeAll(
+            resolved.context.ancestorChainIds(
+              targetToScroll,
+              rootStatusId: resolved.root.id,
+            ),
+          );
+        }
+      });
+
+      // Sync updated counts (e.g. likes / comments after replying) back to Timeline & Deck columns.
+      ref.read(statusSyncProvider.notifier).notifyUpdated(resolved.root);
+      if (resolved.hasDistinctTarget) {
+        ref.read(statusSyncProvider.notifier).notifyUpdated(resolved.target);
+      }
+
+      if (targetToScroll != null) {
+        _scrollToStatus(targetToScroll);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && seq == _loadSeq) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq) setState(() => _loading = false);
     }
   }
 
@@ -203,7 +331,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
 
     setState(() => _sendingReply = true);
     try {
-      await client.publishStatus(
+      final created = await client.publishStatus(
         body: text,
         visibility: target.visibility,
         inReplyToId: target.id,
@@ -213,7 +341,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
       if (sentKey != null) {
         _draftsNotifier.clearDraft(sentKey);
       }
-      await _loadThread();
+      await _loadThread(scrollToStatusId: created?.id);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -314,6 +442,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
       } else if (_context != null) {
         setState(() {
           if (_replyTarget?.id == status.id) _replyTarget = _focal;
+          if (_highlightedStatusId == status.id) _highlightedStatusId = null;
           _context = ThreadContext(
             ancestors: _context!.ancestors.where((s) => s.id != status.id).toList(),
             descendants: _context!.descendants.where((s) => s.id != status.id).toList(),
@@ -464,6 +593,15 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                   _loadThread();
                 },
               ),
+              if (_highlightedStatusId != null)
+                IconButton(
+                  tooltip: context.tr(
+                    'Zum verlinkten Kommentar springen',
+                    'Jump to linked comment',
+                  ),
+                  icon: Icon(Icons.my_location_rounded, size: 19, color: cs.primary),
+                  onPressed: () => _scrollToStatus(_highlightedStatusId!),
+                ),
               IconButton(
                 tooltip: context.tr('Thread aktualisieren', 'Refresh thread'),
                 icon: const Icon(Icons.refresh_rounded, size: 19),
@@ -482,88 +620,110 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         Expanded(
           child: _loading && _context == null
               ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  children: [
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          '${context.tr('Fehler', 'Error')}: $_error',
-                          style: TextStyle(color: cs.error),
-                        ),
-                      ),
-                    if (_context != null && _context!.ancestors.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                        child: Text(
-                          context.tr('Vorherige Beiträge', 'Previous posts'),
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelMedium
-                              ?.copyWith(color: cs.onSurfaceVariant),
-                        ),
-                      ),
-                      for (final anc in _context!.ancestors)
-                        StatusCard(
-                          status: anc,
-                          isCompact: true,
-                          onReply: () => setState(() => _replyTarget = anc),
-                          onToggleFavourite: () => _toggleFavourite(anc),
-                          onToggleDislike: () => _toggleDislike(anc),
-                          onToggleReblog: () => _toggleReblog(anc),
-                          onToggleBookmark: () => _toggleBookmark(anc),
-                          onEdit: _isOwnStatus(anc) ? () => _editStatus(anc) : null,
-                          onDelete: _isOwnStatus(anc) ? () => _deleteStatus(anc) : null,
-                          onHashtagTap: widget.onOpenHashtag,
-                          onAccountTap: _openProfile,
-                        ),
-                    ],
-                    // Focal Post
-                    StatusCard(
-                      status: _focal,
-                      isSelected: true,
-                      onReply: () => setState(() => _replyTarget = _focal),
-                      onQuote: () async {
-                        final res = await showComposerDialog(context, quoteStatus: _focal);
-                        if (res != null) _loadThread();
-                      },
-                      onToggleFavourite: () => _toggleFavourite(_focal),
-                      onToggleDislike: () => _toggleDislike(_focal),
-                      onToggleReblog: () => _toggleReblog(_focal),
-                      onToggleBookmark: () => _toggleBookmark(_focal),
-                      onEdit: _isOwnStatus(_focal) ? () => _editStatus(_focal) : null,
-                      onDelete: _isOwnStatus(_focal) ? () => _deleteStatus(_focal) : null,
-                      onHashtagTap: widget.onOpenHashtag,
-                      onAccountTap: _openProfile,
-                    ),
-                    if (tree.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                        child: Text(
-                          context.tr('Kommentarbaum', 'Comment tree'),
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelMedium
-                              ?.copyWith(color: cs.primary, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      for (final node in tree) _buildTreeNode(context, node),
-                    ] else if (!_loading) ...[
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Center(
-                          child: Text(
-                            context.tr(
-                              'Noch keine Kommentare — starte die Diskussion!',
-                              'No comments yet — start the discussion!',
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final paneWidth = constraints.maxWidth;
+                    final visibleItems = _flattenVisibleTree(tree);
+                    return SingleChildScrollView(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_error != null)
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                '${context.tr('Fehler', 'Error')}: $_error',
+                                style: TextStyle(color: cs.error),
+                              ),
                             ),
-                            style: TextStyle(color: cs.onSurfaceVariant),
+                          if (_context != null && _context!.ancestors.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              child: Text(
+                                context.tr('Vorherige Beiträge', 'Previous posts'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelMedium
+                                    ?.copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            ),
+                            for (final anc in _context!.ancestors)
+                              StatusCard(
+                                key: _keyForStatus(anc.id),
+                                status: anc,
+                                isCompact: true,
+                                isSelected: _replyTarget?.id == anc.id,
+                                onTap: () => setState(() => _replyTarget = anc),
+                                onReply: () => setState(() => _replyTarget = anc),
+                                onToggleFavourite: () => _toggleFavourite(anc),
+                                onToggleDislike: () => _toggleDislike(anc),
+                                onToggleReblog: () => _toggleReblog(anc),
+                                onToggleBookmark: () => _toggleBookmark(anc),
+                                onEdit: _isOwnStatus(anc) ? () => _editStatus(anc) : null,
+                                onDelete: _isOwnStatus(anc) ? () => _deleteStatus(anc) : null,
+                                onHashtagTap: widget.onOpenHashtag,
+                                onAccountTap: _openProfile,
+                              ),
+                          ],
+                          // Root / Focal Post
+                          StatusCard(
+                            key: _keyForStatus(_focal.id),
+                            status: _focal,
+                            isSelected: (_replyTarget ?? _focal).id == _focal.id,
+                            onTap: () => setState(() => _replyTarget = _focal),
+                            onReply: () => setState(() => _replyTarget = _focal),
+                            onQuote: () async {
+                              final res = await showComposerDialog(context, quoteStatus: _focal);
+                              if (res != null) _loadThread();
+                            },
+                            onToggleFavourite: () => _toggleFavourite(_focal),
+                            onToggleDislike: () => _toggleDislike(_focal),
+                            onToggleReblog: () => _toggleReblog(_focal),
+                            onToggleBookmark: () => _toggleBookmark(_focal),
+                            onEdit: _isOwnStatus(_focal) ? () => _editStatus(_focal) : null,
+                            onDelete: _isOwnStatus(_focal) ? () => _deleteStatus(_focal) : null,
+                            onHashtagTap: widget.onOpenHashtag,
+                            onAccountTap: _openProfile,
                           ),
-                        ),
+                          if (visibleItems.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                              child: Text(
+                                context.tr('Kommentarbaum', 'Comment tree'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelMedium
+                                    ?.copyWith(color: cs.primary, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            for (var i = 0; i < visibleItems.length; i++)
+                              _buildVisibleItem(
+                                context,
+                                visibleItems[i],
+                                paneWidth: paneWidth,
+                                previousStatusId:
+                                    i > 0 ? visibleItems[i - 1].node.status.id : null,
+                              ),
+                          ] else if (!_loading) ...[
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Center(
+                                child: Text(
+                                  context.tr(
+                                    'Noch keine Kommentare — starte die Diskussion!',
+                                    'No comments yet — start the discussion!',
+                                  ),
+                                  style: TextStyle(color: cs.onSurfaceVariant),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
-                  ],
+                    );
+                  },
                 ),
         ),
 
@@ -607,7 +767,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                         );
                         if (res != null) {
                           _quickReplyController.clear();
-                          _loadThread();
+                          _loadThread(scrollToStatusId: res.id);
                         }
                       },
                       child: Text(context.tr('Voll-Editor', 'Full editor')),
@@ -694,75 +854,280 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     );
   }
 
-  Widget _buildTreeNode(BuildContext context, ThreadNode node) {
-    final cs = Theme.of(context).colorScheme;
-    final indent = (node.depth.clamp(0, 5)) * 18.0;
-    final isCollapsed = _collapsedBranches.contains(node.status.id);
+  static int _countDescendants(ThreadNode node) {
+    var count = 0;
+    for (final child in node.children) {
+      count += 1 + _countDescendants(child);
+    }
+    return count;
+  }
 
-    return Padding(
-      padding: EdgeInsets.only(left: indent),
-      child: Container(
-        decoration: node.depth > 0
-            ? BoxDecoration(
-                border: Border(
-                  left: BorderSide(color: cs.primary.withValues(alpha: 0.35), width: 2),
+  List<_VisibleThreadItem> _flattenVisibleTree(List<ThreadNode> roots) {
+    final items = <_VisibleThreadItem>[];
+    void visit(ThreadNode node, FriendicaStatus? parent) {
+      final isCollapsed = _collapsedBranches.contains(node.status.id);
+      items.add(_VisibleThreadItem(
+        node: node,
+        parent: parent,
+        totalDescendants: _countDescendants(node),
+        isCollapsed: isCollapsed,
+      ));
+      if (!isCollapsed) {
+        for (final child in node.children) {
+          visit(child, node.status);
+        }
+      }
+    }
+
+    for (final root in roots) {
+      visit(root, null);
+    }
+    return items;
+  }
+
+  static List<Color> _depthPalette(ColorScheme cs) => [
+        cs.primary,
+        const Color(0xFF14B8A6),
+        const Color(0xFFF59E0B),
+        const Color(0xFFA855F7),
+        const Color(0xFFEC4899),
+      ];
+
+  Widget _buildVisibleItem(
+    BuildContext context,
+    _VisibleThreadItem item, {
+    required double paneWidth,
+    required String? previousStatusId,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final node = item.node;
+    final metrics = ThreadIndentMetrics.compute(paneWidth, node.depth);
+    final isHighlighted = _highlightedStatusId == node.status.id;
+    final showParentRef = item.parent != null &&
+        (metrics.isDepthCapped || previousStatusId != item.parent!.id);
+    final showCollapseControl = item.isCollapsed || item.totalDescendants >= 2;
+
+    final content = Padding(
+      padding: EdgeInsets.only(left: metrics.leftIndent),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            key: _keyForStatus(node.status.id),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isHighlighted || showParentRef)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (isHighlighted)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.notifications_active_outlined,
+                                size: 13,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                context.tr('Verlinkter Kommentar', 'Linked comment'),
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                      color: cs.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        if (showParentRef)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => _scrollToStatus(item.parent!.id),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.subdirectory_arrow_right_rounded,
+                                    size: 13,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Flexible(
+                                    child: Text(
+                                      context.tr(
+                                        'Antwort an ${item.parent!.account.effectiveName}',
+                                        'Reply to ${item.parent!.account.effectiveName}',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                            color: cs.onSurfaceVariant,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                StatusCard(
+                  status: node.status,
+                  isCompact: true,
+                  isSelected: _replyTarget?.id == node.status.id || isHighlighted,
+                  onTap: () => setState(() => _replyTarget = node.status),
+                  onReply: () => setState(() => _replyTarget = node.status),
+                  onQuote: () async {
+                    final res = await showComposerDialog(context, quoteStatus: node.status);
+                    if (res != null) _loadThread();
+                  },
+                  onToggleFavourite: () => _toggleFavourite(node.status),
+                  onToggleDislike: () => _toggleDislike(node.status),
+                  onToggleReblog: () => _toggleReblog(node.status),
+                  onToggleBookmark: () => _toggleBookmark(node.status),
+                  onEdit: _isOwnStatus(node.status) ? () => _editStatus(node.status) : null,
+                  onDelete: _isOwnStatus(node.status) ? () => _deleteStatus(node.status) : null,
+                  onHashtagTap: widget.onOpenHashtag,
+                  onAccountTap: _openProfile,
                 ),
-              )
-            : null,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            StatusCard(
-              status: node.status,
-              isCompact: true,
-              isSelected: _replyTarget?.id == node.status.id,
-              onTap: () => setState(() => _replyTarget = node.status),
-              onReply: () => setState(() => _replyTarget = node.status),
-              onQuote: () async {
-                final res = await showComposerDialog(context, quoteStatus: node.status);
-                if (res != null) _loadThread();
-              },
-              onToggleFavourite: () => _toggleFavourite(node.status),
-              onToggleDislike: () => _toggleDislike(node.status),
-              onToggleReblog: () => _toggleReblog(node.status),
-              onToggleBookmark: () => _toggleBookmark(node.status),
-              onEdit: _isOwnStatus(node.status) ? () => _editStatus(node.status) : null,
-              onDelete: _isOwnStatus(node.status) ? () => _deleteStatus(node.status) : null,
-              onHashtagTap: widget.onOpenHashtag,
-              onAccountTap: _openProfile,
+              ],
             ),
-            if (node.children.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 16),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                    onPressed: () => setState(() {
-                      if (isCollapsed) {
-                        _collapsedBranches.remove(node.status.id);
-                      } else {
-                        _collapsedBranches.add(node.status.id);
-                      }
-                    }),
-                    icon: Icon(isCollapsed ? Icons.unfold_more : Icons.unfold_less, size: 15),
-                    label: Text(
-                      isCollapsed
-                          ? context.tr(
-                              '${node.children.length} Antworten ausklappen',
-                              'Expand ${node.children.length} replies',
-                            )
-                          : context.tr('Zweig einklappen', 'Collapse branch'),
-                      style: const TextStyle(fontSize: 11.5),
+          ),
+          if (showCollapseControl)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => setState(() {
+                    if (item.isCollapsed) {
+                      _collapsedBranches.remove(node.status.id);
+                    } else {
+                      _collapsedBranches.add(node.status.id);
+                    }
+                  }),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: item.isCollapsed ? 9 : 6,
+                      vertical: item.isCollapsed ? 3 : 2,
+                    ),
+                    decoration: item.isCollapsed
+                        ? BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+                          )
+                        : null,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          item.isCollapsed
+                              ? Icons.unfold_more_rounded
+                              : Icons.unfold_less_rounded,
+                          size: 13,
+                          color: item.isCollapsed ? cs.primary : cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          item.isCollapsed
+                              ? (item.totalDescendants == 1
+                                  ? context.tr('1 Antwort anzeigen', 'Show 1 reply')
+                                  : context.tr(
+                                      '${item.totalDescendants} Antworten anzeigen',
+                                      'Show ${item.totalDescendants} replies',
+                                    ))
+                              : context.tr(
+                                  '${item.totalDescendants} Antworten einklappen',
+                                  'Collapse ${item.totalDescendants} replies',
+                                ),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: item.isCollapsed ? FontWeight.w700 : FontWeight.w500,
+                            color: item.isCollapsed ? cs.primary : cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            if (!isCollapsed)
-              for (final child in node.children) _buildTreeNode(context, child),
-          ],
-        ),
+            ),
+        ],
       ),
     );
+
+    if (metrics.visualDepth == 0) return content;
+
+    return CustomPaint(
+      painter: _ThreadGuidePainter(
+        visualDepth: metrics.visualDepth,
+        actualDepth: node.depth,
+        indentStep: metrics.indentStep,
+        palette: _depthPalette(cs),
+      ),
+      child: content,
+    );
   }
+}
+
+class _VisibleThreadItem {
+  const _VisibleThreadItem({
+    required this.node,
+    required this.parent,
+    required this.totalDescendants,
+    required this.isCollapsed,
+  });
+
+  final ThreadNode node;
+  final FriendicaStatus? parent;
+  final int totalDescendants;
+  final bool isCollapsed;
+}
+
+class _ThreadGuidePainter extends CustomPainter {
+  const _ThreadGuidePainter({
+    required this.visualDepth,
+    required this.actualDepth,
+    required this.indentStep,
+    required this.palette,
+  });
+
+  final int visualDepth;
+  final int actualDepth;
+  final double indentStep;
+  final List<Color> palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var level = 1; level <= visualDepth; level++) {
+      final isInnermost = level == visualDepth;
+      final colorIndex = isInnermost
+          ? (actualDepth - 1).clamp(0, 1000) % palette.length
+          : (level - 1) % palette.length;
+      final paint = Paint()
+        ..color = palette[colorIndex].withValues(alpha: isInnermost ? 0.65 : 0.24)
+        ..strokeWidth = isInnermost ? 2.0 : 1.5
+        ..strokeCap = StrokeCap.round;
+      final x = (level - 1) * indentStep + indentStep * 0.5;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ThreadGuidePainter oldDelegate) =>
+      oldDelegate.visualDepth != visualDepth ||
+      oldDelegate.actualDepth != actualDepth ||
+      oldDelegate.indentStep != indentStep ||
+      oldDelegate.palette != palette;
 }
