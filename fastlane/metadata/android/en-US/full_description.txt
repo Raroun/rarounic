@@ -1,10 +1,12 @@
 Rarounic is a free, independent, ad-free client for Friendica — built from the ground up for Friendica's rich feature set, with clean secondary support for Mastodon accounts.
 
-Features:
-• All Friendica streams: Network, Local Community, Global Fediverse, Personal, Bookmarks, Circles, Forums, Channels, and followed hashtags.
-• Per-stream search (text, #hashtags, @users, -exclude) plus global search and local mute filters.
-• Full composer with BBCode & Markdown, live preview, 4-way access control (allow/deny circles & contacts), content warnings, native post titles, drafts, scheduling, and @/!/# autocomplete.
-• Complete photo album management (upload, move, delete, and post-usage lookup).
-• Calendar & events, Private Messages (DMs) with background polling, and built-in XMPP chat (including MUC group chats and OMEMO end-to-end encryption).
-• Multi-account support with automatic server detection (Friendica & Mastodon), secure credential storage via Android KeyStore, Light/Dark/System theme, and 12 accent color schemes.
-• 100% Free & Open Source (AGPL-3.0-or-later) — no tracking, no ads, no Google Play Services.
+Key Features:
+• All Friendica Streams: Network, Local Community, Global Fediverse, Personal, Bookmarks, Circles, Forums/Groups, Channels, and followed hashtags.
+• Complete Threads & Notifications: Nested comment trees with collapsible branches, jump-to-comment from notifications, dislikes, quotes, and live updates across views.
+• Powerful Composer & Editing: Write and edit posts and comments with BBCode & Markdown, live preview, 4-way access control (allow/deny circles & contacts), separate post titles and content warnings, scheduled posts, drafts, @/!/# autocomplete, and local offline spell checking.
+• Inline Video & Fullscreen Photo Lightbox: Play HLS/MP4/WebM/GIFV videos directly inside posts and browse galleries with smooth pinch/double-tap zoom.
+• Photo Studio & EXIF Protection: Manage Friendica photo albums, see where photos are used, pick album photos when posting or messaging, and strip GPS/EXIF metadata locally before upload.
+• Calendar, Events & RSVP: Monthly calendar with ISO weeks, event RSVP (Attend / Maybe / Decline), countdowns, and .ics export.
+• Direct Messages & Built-in XMPP Chat: Fast cached Private Messages with per-conversation drafts, plus integrated XMPP 1:1 & MUC group chat with OMEMO end-to-end encryption and file uploads.
+• Privacy-First & Multi-Account: Automatic Friendica/Mastodon server detection, secure credential storage via Android KeyStore, customizable themes & font sizes, German & English UI.
+• 100% Free & Open Source (AGPL-3.0-or-later) — no ads, no tracking, no third-party telemetry.
