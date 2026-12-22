@@ -128,7 +128,8 @@ jobs:
           path: dist/windows/Rarounic-Portable.exe
           retention-days: 1
 
-  build_macos:
+  build_apple:
+    name: Build macOS & iOS
     if: ${{ inputs.only_windows != true }}
     needs: analyze_and_test
     runs-on: macos-latest
@@ -137,9 +138,10 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
       - run: flutter pub get
       - run: flutter build macos --release
-      - name: Package Rarounic.app
+      - name: Package Rarounic.app (macOS)
         run: |
           cd build/macos/Build/Products/Release
           zip -r -y "${{ github.workspace }}/Rarounic-macOS.zip" Rarounic.app
@@ -147,6 +149,16 @@ jobs:
         with:
           name: rarounic-macos
           path: Rarounic-macOS.zip
+          retention-days: 1
+      - run: flutter build ios --release --no-codesign
+      - name: Archive unsigned Runner.app (iOS)
+        run: |
+          cd build/ios/iphoneos
+          zip -r -y "${{ github.workspace }}/Rarounic-iOS-unsigned.zip" Runner.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rarounic-ios-unsigned
+          path: Rarounic-iOS-unsigned.zip
           retention-days: 1
 
   build_linux:
@@ -207,30 +219,9 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 1
 
-  build_ios:
-    if: ${{ inputs.only_windows != true }}
-    needs: analyze_and_test
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
-      - name: Archive unsigned Runner.app
-        run: |
-          cd build/ios/iphoneos
-          zip -r -y "${{ github.workspace }}/Rarounic-iOS-unsigned.zip" Runner.app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: rarounic-ios-unsigned
-          path: Rarounic-iOS-unsigned.zip
-          retention-days: 1
-
   publish_release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build_windows, build_macos, build_linux, build_android, build_ios]
+    needs: [build_windows, build_apple, build_linux, build_android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -265,7 +256,7 @@ jobs:
 
   publish_private_draft:
     if: always() && github.event_name == 'workflow_dispatch' && inputs.private_draft != false && contains(needs.*.result, 'success') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    needs: [build_windows, build_macos, build_linux, build_android, build_ios]
+    needs: [build_windows, build_apple, build_linux, build_android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
