@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,6 +55,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   static const _prefSectionKey = 'last_section_v1';
   static const _prefStreamKey = 'last_stream_v1';
   static const _prefExpandedKey = 'sidebar_expanded_v1';
+  static const _deckColumnWidth = 430.0;
+  static const _deckColumnGap = 10.0;
+  static const _deckColumnStep = _deckColumnWidth + _deckColumnGap;
 
   _Section _section = _Section.timeline;
   TimelineSpec _activeStream = const TimelineSpec(kind: 'home', title: 'Netzwerk');
@@ -64,10 +68,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   _Section? _lastSavedSection;
   String? _lastSavedStreamJson;
   Timer? _badgePollTimer;
+  final ScrollController _deckScrollCtrl = ScrollController();
+  bool _deckCanScrollLeft = false;
+  bool _deckCanScrollRight = false;
 
   @override
   void initState() {
     super.initState();
+    _deckScrollCtrl.addListener(_syncDeckScrollButtons);
     Future.microtask(_restoreWorkspace);
     _badgePollTimer = Timer.periodic(const Duration(minutes: 2), (_) {
       if (!mounted) return;
@@ -79,7 +87,55 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void dispose() {
     _badgePollTimer?.cancel();
+    _deckScrollCtrl.removeListener(_syncDeckScrollButtons);
+    _deckScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncDeckScrollButtons() {
+    if (!mounted) return;
+    final hasClients = _deckScrollCtrl.hasClients;
+    final left = hasClients && _deckScrollCtrl.position.pixels > 4.0;
+    final right = hasClients &&
+        _deckScrollCtrl.position.maxScrollExtent > 4.0 &&
+        _deckScrollCtrl.position.pixels < _deckScrollCtrl.position.maxScrollExtent - 4.0;
+    if (left != _deckCanScrollLeft || right != _deckCanScrollRight) {
+      setState(() {
+        _deckCanScrollLeft = left;
+        _deckCanScrollRight = right;
+      });
+    }
+  }
+
+  void _scrollDeckBy(double delta, {bool animate = true}) {
+    if (!_deckScrollCtrl.hasClients) return;
+    final pos = _deckScrollCtrl.position;
+    if (pos.maxScrollExtent <= 0) return;
+    final target = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+    if (animate) {
+      _deckScrollCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _deckScrollCtrl.jumpTo(target);
+    }
+  }
+
+  void _scrollDeckToEndAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_deckScrollCtrl.hasClients) return;
+      final maxExtent = _deckScrollCtrl.position.maxScrollExtent;
+      if (maxExtent > 0) {
+        _deckScrollCtrl.animateTo(
+          maxExtent,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      _syncDeckScrollButtons();
+    });
   }
 
   Future<void> _restoreWorkspace() async {
@@ -525,7 +581,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       },
     );
     if (picked != null) {
-      ref.read(deckColumnsProvider.notifier).addColumn(picked);
+      await ref.read(deckColumnsProvider.notifier).addColumn(picked);
+      _scrollDeckToEndAfterFrame();
     }
   }
 
@@ -848,74 +905,127 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Widget _buildDeckView(bool hasSplitPane, FriendicaStatus? selectedThread) {
     final cs = Theme.of(context).colorScheme;
     final columns = ref.watch(deckColumnsProvider);
+    final showDeckArrows = _deckCanScrollLeft || _deckCanScrollRight;
 
     return Column(
       children: [
-        Container(
-          height: RarounicTheme.topBarHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.view_column_rounded, color: cs.primary, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                context.tr(
-                  'Deck-Modus (${columns.length} Live-Spalten)',
-                  'Deck Mode (${columns.length} live columns)',
+        Listener(
+          onPointerSignal: (event) {
+            if (event is PointerScrollEvent) {
+              final delta = event.scrollDelta.dx != 0
+                  ? event.scrollDelta.dx
+                  : event.scrollDelta.dy;
+              if (delta != 0) _scrollDeckBy(delta, animate: false);
+            }
+          },
+          child: Container(
+            height: RarounicTheme.topBarHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6))),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.view_column_rounded, color: cs.primary, size: 20),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    context.tr(
+                      'Deck-Modus (${columns.length} Live-Spalten)',
+                      'Deck Mode (${columns.length} live columns)',
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
                 ),
-                style: Theme.of(context)
-                    .textTheme
-                    .titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const Spacer(),
-              FilledButton.tonalIcon(
-                onPressed: _addDeckColumnDialog,
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: Text(context.tr('Spalte hinzufügen', 'Add column')),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: () => ref.read(deckModeProvider.notifier).set(false),
-                icon: const Icon(Icons.fullscreen_exit_rounded, size: 17),
-                label: Text(context.tr('Fokus-Ansicht', 'Focus view')),
-              ),
-            ],
+                if (showDeckArrows) ...[
+                  const SizedBox(width: 10),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: context.tr(
+                      'Nach links scrollen (Shift + Mausrad)',
+                      'Scroll left (Shift + mouse wheel)',
+                    ),
+                    onPressed: _deckCanScrollLeft
+                        ? () => _scrollDeckBy(-_deckColumnStep)
+                        : null,
+                    icon: const Icon(Icons.chevron_left_rounded, size: 22),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: context.tr(
+                      'Nach rechts scrollen (Shift + Mausrad)',
+                      'Scroll right (Shift + mouse wheel)',
+                    ),
+                    onPressed: _deckCanScrollRight
+                        ? () => _scrollDeckBy(_deckColumnStep)
+                        : null,
+                    icon: const Icon(Icons.chevron_right_rounded, size: 22),
+                  ),
+                ],
+                const Spacer(),
+                FilledButton.tonalIcon(
+                  onPressed: _addDeckColumnDialog,
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: Text(context.tr('Spalte hinzufügen', 'Add column')),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => ref.read(deckModeProvider.notifier).set(false),
+                  icon: const Icon(Icons.fullscreen_exit_rounded, size: 17),
+                  label: Text(context.tr('Fokus-Ansicht', 'Focus view')),
+                ),
+              ],
+            ),
           ),
         ),
         Expanded(
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(10),
-            itemCount: columns.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (context, idx) {
-              final spec = columns[idx];
-              return Container(
-                key: ValueKey('deck_${spec.cacheKey}'),
-                width: 430,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).scaffoldBackgroundColor,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
-                ),
-                child: TimelineView(
-                  spec: spec,
-                  isDeckColumn: true,
-                  selectedStatusId: selectedThread?.id,
-                  onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
-                  onOpenHashtag: _openHashtag,
-                  onRemoveDeckColumn: columns.length > 1
-                      ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
-                      : null,
-                ),
-              );
-            },
+          child: Scrollbar(
+            controller: _deckScrollCtrl,
+            thumbVisibility: true,
+            trackVisibility: true,
+            interactive: true,
+            scrollbarOrientation: ScrollbarOrientation.bottom,
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                WidgetsBinding.instance.addPostFrameCallback((_) => _syncDeckScrollButtons());
+                return false;
+              },
+              child: ListView.separated(
+                controller: _deckScrollCtrl,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 18),
+                itemCount: columns.length,
+                separatorBuilder: (_, _) => const SizedBox(width: _deckColumnGap),
+                itemBuilder: (context, idx) {
+                  final spec = columns[idx];
+                  return Container(
+                    key: ValueKey('deck_${spec.cacheKey}'),
+                    width: _deckColumnWidth,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                    ),
+                    child: TimelineView(
+                      spec: spec,
+                      isDeckColumn: true,
+                      selectedStatusId: selectedThread?.id,
+                      onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+                      onOpenHashtag: _openHashtag,
+                      onRemoveDeckColumn: columns.length > 1
+                          ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
+                          : null,
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ],
