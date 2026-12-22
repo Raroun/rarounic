@@ -213,10 +213,16 @@ jobs:
           fi
       - run: flutter pub get
       - run: flutter build apk --release
+      - run: flutter build appbundle --release
       - uses: actions/upload-artifact@v7
         with:
           name: rarounic-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rarounic-android-playstore-aab
+          path: build/app/outputs/bundle/release/app-release.aab
           retention-days: 1
 
   publish_release:
@@ -241,6 +247,7 @@ jobs:
           printf 'Rarounic Portable Mode - all data stays in RarounicData next to the binary.\n' > linux-portable-stage/portable.txt
           (cd linux-portable-stage && tar -czf "${{ github.workspace }}/release-assets/Rarounic-Linux-Portable.tar.gz" .)
           cp artifacts/rarounic-android-apk/app-release.apk release-assets/Rarounic-Android.apk
+          cp artifacts/rarounic-android-playstore-aab/app-release.aab release-assets/Rarounic-Android-PlayStore.aab
           cp artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip release-assets/Rarounic-iOS-unsigned.zip
           ls -lh release-assets/
       - name: Upload assets to GitHub Release
@@ -286,6 +293,9 @@ jobs:
           fi
           if [ -f artifacts/rarounic-android-apk/app-release.apk ]; then
             cp artifacts/rarounic-android-apk/app-release.apk release-assets/Rarounic-Android.apk
+          fi
+          if [ -f artifacts/rarounic-android-playstore-aab/app-release.aab ]; then
+            cp artifacts/rarounic-android-playstore-aab/app-release.aab release-assets/Rarounic-Android-PlayStore.aab
           fi
           if [ -f artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip ]; then
             cp artifacts/rarounic-ios-unsigned/Rarounic-iOS-unsigned.zip release-assets/Rarounic-iOS-unsigned.zip
