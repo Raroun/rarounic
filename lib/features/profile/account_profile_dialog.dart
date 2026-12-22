@@ -7,8 +7,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
+import '../../core/spellcheck/rarounic_spell_check.dart';
 import '../../core/state/app_providers.dart';
+import '../../shared/album_photo_picker.dart';
+import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/photo_lightbox.dart';
+import '../../shared/responsive_dialog.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import '../timeline/widgets/status_card.dart';
 import 'profile_view.dart';
@@ -67,6 +71,35 @@ class AccountProfileView extends ConsumerStatefulWidget {
   final ValueChanged<FriendicaStatus>? onSelectStatus;
   final ValueChanged<String>? onOpenHashtag;
   final bool isDialog;
+
+  /// Determines whether the user may send a Friendica Direct Message to
+  /// [account], matching Friendica's `ACL::getValidMessageRecipientsForUser`
+  /// rules (Friendica server, non-group contact with an active follow/follower
+  /// relationship, not blocked, and not the user's own profile).
+  static bool canSendDirectMessage({
+    required ServerCapabilities capabilities,
+    required FriendicaAccount account,
+    required Map<String, dynamic> relationship,
+    String? ownAccountId,
+    String? ownAcct,
+  }) {
+    if (!capabilities.supportsDirectMessages) return false;
+    if (account.group) return false;
+    final recipientId = int.tryParse(account.id);
+    if (recipientId == null || recipientId <= 0) return false;
+    if (ownAccountId != null && ownAccountId.isNotEmpty && account.id == ownAccountId) {
+      return false;
+    }
+    if (ownAcct != null &&
+        ownAcct.isNotEmpty &&
+        account.acct.trim().toLowerCase() == ownAcct.trim().toLowerCase()) {
+      return false;
+    }
+    if (relationship['blocking'] == true || relationship['blocked_by'] == true) {
+      return false;
+    }
+    return relationship['following'] == true || relationship['followed_by'] == true;
+  }
 
   @override
   ConsumerState<AccountProfileView> createState() => _AccountProfileViewState();
@@ -353,13 +386,45 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  Future<void> _openDirectMessageDialog() async {
+    final recipientId = int.tryParse(_account.id);
+    if (recipientId == null || recipientId <= 0) return;
+
+    final createdMessage = await showDialog<FriendicaDirectMessage>(
+      context: context,
+      builder: (_) => _ProfileDirectMessageDialog(
+        account: _account,
+        recipientId: recipientId,
+      ),
+    );
+
+    if (createdMessage != null && mounted) {
+      ref.read(cachedDirectMessagesProvider.notifier).mergeMessages([createdMessage]);
+      _toast(
+        AppL10n.tr(
+          'Private Nachricht an ${_account.effectiveName} gesendet.',
+          'Private message sent to ${_account.effectiveName}.',
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final caps = ref.watch(serverCapabilitiesProvider);
+    final activeAcc = ref.watch(accountsProvider).activeAccount;
     final following = _relationship['following'] == true;
     final followedBy = _relationship['followed_by'] == true;
     final muting = _relationship['muting'] == true;
     final blocking = _relationship['blocking'] == true;
+    final canDm = AccountProfileView.canSendDirectMessage(
+      capabilities: caps,
+      account: _account,
+      relationship: _relationship,
+      ownAccountId: activeAcc?.accountId,
+      ownAcct: activeAcc?.acct,
+    );
     final listsAsync = ref.watch(listsProvider);
     final circles = (listsAsync.asData?.value ?? const <FriendicaList>[])
         .where((l) => l.kind == FriendicaListKind.circle)
@@ -496,6 +561,17 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                   ],
                 ),
               ),
+              if (canDm) ...[
+                IconButton.filledTonal(
+                  tooltip: context.tr(
+                    'Private Nachricht schreiben',
+                    'Send private message',
+                  ),
+                  onPressed: _busy ? null : _openDirectMessageDialog,
+                  icon: const Icon(Icons.mail_outline_rounded, size: 19),
+                ),
+                const SizedBox(width: 6),
+              ],
               FilledButton.icon(
                 onPressed: _busy ? null : _toggleFollow,
                 style: following
@@ -851,6 +927,224 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _ProfileDirectMessageDialog extends ConsumerStatefulWidget {
+  const _ProfileDirectMessageDialog({
+    required this.account,
+    required this.recipientId,
+  });
+
+  final FriendicaAccount account;
+  final int recipientId;
+
+  @override
+  ConsumerState<_ProfileDirectMessageDialog> createState() =>
+      _ProfileDirectMessageDialogState();
+}
+
+class _ProfileDirectMessageDialogState extends ConsumerState<_ProfileDirectMessageDialog> {
+  final _titleCtrl = TextEditingController();
+  final _bodyCtrl = TextEditingController();
+  bool _sending = false;
+  String? _inlineError;
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _bodyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final text = _bodyCtrl.text.trim();
+    if (text.isEmpty || _sending) return;
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    setState(() {
+      _sending = true;
+      _inlineError = null;
+    });
+    try {
+      final created = await client.sendDirectMessage(
+        recipientUserId: widget.recipientId,
+        title: _titleCtrl.text.trim(),
+        text: text,
+      );
+      if (!mounted) return;
+      if (created == null) {
+        setState(() {
+          _sending = false;
+          _inlineError = context.tr(
+            'Nachricht konnte nicht gesendet werden — dieses Konto akzeptiert möglicherweise keine Privaten Nachrichten.',
+            'Could not send message — this account may not accept direct messages.',
+          );
+        });
+        return;
+      }
+      Navigator.of(context).pop(created);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _inlineError = '${context.tr('Fehler', 'Error')}: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final csDialog = Theme.of(context).colorScheme;
+    final isDesktop = isDesktopDialogViewport(context);
+    final caps = ref.watch(serverCapabilitiesProvider);
+
+    return AlertDialog(
+      insetPadding: responsiveDialogInsetPadding(context),
+      title: Row(
+        children: [
+          CircleAvatar(
+            radius: 16,
+            backgroundImage: widget.account.avatar.isNotEmpty
+                ? CachedNetworkImageProvider(widget.account.avatar)
+                : null,
+            child: widget.account.avatar.isEmpty ? const Icon(Icons.person, size: 16) : null,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  context.tr(
+                    'Private Nachricht an ${widget.account.effectiveName}',
+                    'Private message to ${widget.account.effectiveName}',
+                  ),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  '@${widget.account.acct}',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: csDialog.onSurfaceVariant),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      content: ResponsiveDialogContent(
+        size: DialogSize.medium,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _titleCtrl,
+                enabled: !_sending,
+                cursorOpacityAnimates: false,
+                decoration: InputDecoration(
+                  labelText: context.tr('Betreff (optional)', 'Subject (optional)'),
+                  prefixIcon: const Icon(Icons.subject_rounded),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _bodyCtrl,
+                enabled: !_sending,
+                autofocus: true,
+                minLines: isDesktop ? 6 : 4,
+                maxLines: isDesktop ? 12 : 8,
+                cursorOpacityAnimates: false,
+                spellCheckConfiguration: RarounicSpellCheck.configuration(
+                  context,
+                  enabled: ref.watch(spellCheckEnabledProvider),
+                ),
+                contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: context.tr('Nachricht', 'Message'),
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 4,
+                children: [
+                  IconButton(
+                    tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _sending
+                        ? null
+                        : () async {
+                            final picked = await showEmojiPicker(context);
+                            if (picked != null && mounted) {
+                              insertEmojiAtCursor(_bodyCtrl, picked);
+                              setState(() {});
+                            }
+                          },
+                    icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                  ),
+                  if (caps.supportsPhotoAlbums)
+                    TextButton.icon(
+                      onPressed: _sending
+                          ? null
+                          : () async {
+                              final photos = await showAlbumPhotoPicker(context);
+                              if (photos == null || photos.isEmpty || !mounted) return;
+                              final cur = _bodyCtrl.text;
+                              final needsNl =
+                                  cur.isNotEmpty && !cur.endsWith('\n') && !cur.endsWith(' ');
+                              final snippet = photos.map((p) => p.bbcode).join('\n');
+                              insertEmojiAtCursor(
+                                _bodyCtrl,
+                                '${needsNl ? '\n' : ''}$snippet\n',
+                              );
+                              setState(() {});
+                            },
+                      icon: const Icon(Icons.photo_library_outlined, size: 17),
+                      label: Text(context.tr('Aus Fotoalben', 'From albums')),
+                    ),
+                ],
+              ),
+              if (_inlineError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _inlineError!,
+                  style: TextStyle(color: csDialog.error, fontSize: 12.5),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _sending ? null : () => Navigator.of(context).pop(),
+          child: Text(context.tr('Abbrechen', 'Cancel')),
+        ),
+        FilledButton.icon(
+          onPressed: (_sending || _bodyCtrl.text.trim().isEmpty) ? null : _submit,
+          icon: _sending
+              ? const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.send_rounded, size: 16),
+          label: Text(context.tr('Senden', 'Send')),
+        ),
       ],
     );
   }

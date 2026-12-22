@@ -28,6 +28,7 @@ import 'package:rarounic/shared/mention_autocomplete.dart';
 import 'package:rarounic/shared/native_video_player.dart';
 import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/features/modules/events_view.dart';
+import 'package:rarounic/features/profile/account_profile_dialog.dart';
 import 'package:rarounic/features/profile/profile_view.dart';
 import 'package:rarounic/features/thread/thread_view.dart';
 import 'package:rarounic/features/timeline/timeline_view.dart';
@@ -2110,6 +2111,225 @@ void main() {
       expect(find.textContaining('Tiefe Antwort Ebene 7', findRichText: true), findsOneWidget);
     });
   });
+
+  group('AccountProfileView Direct Message button', () {
+    const contact = FriendicaAccount(
+      id: '777',
+      username: 'heluecht',
+      acct: 'heluecht@pirati.ca',
+      displayName: 'Michael',
+    );
+    const groupAcc = FriendicaAccount(
+      id: '778',
+      username: 'friendica',
+      acct: 'friendica@forum.example',
+      displayName: 'Friendica Forum',
+      group: true,
+    );
+
+    test('canSendDirectMessage enforces Friendica contact, group, block, self, and server rules', () {
+      expect(
+        AccountProfileView.canSendDirectMessage(
+          capabilities: ServerCapabilities.friendica,
+          account: contact,
+          relationship: const {'following': true},
+          ownAccountId: '42',
+          ownAcct: 'raroun@example.org',
+        ),
+        isTrue,
+      );
+      expect(
+        AccountProfileView.canSendDirectMessage(
+          capabilities: ServerCapabilities.friendica,
+          account: contact,
+          relationship: const {'followed_by': true},
+          ownAccountId: '42',
+        ),
+        isTrue,
+      );
+      // Stranger (no follow/follower relationship)
+      expect(
+        AccountProfileView.canSendDirectMessage(
+          capabilities: ServerCapabilities.friendica,
+          account: contact,
+          relationship: const {'following': false, 'followed_by': false},
+          ownAccountId: '42',
+        ),
+        isFalse,
+      );
+      // Blocked contact
+      expect(
+        AccountProfileView.canSendDirectMessage(
+          capabilities: ServerCapabilities.friendica,
+          account: contact,
+          relationship: const {'following': true, 'blocking': true},
+          ownAccountId: '42',
+        ),
+        isFalse,
+      );
+      // Forum / Group
+      expect(
+        AccountProfileView.canSendDirectMessage(
+          capabilities: ServerCapabilities.friendica,
+          account: groupAcc,
+          relationship: const {'following': true},
+          ownAccountId: '42',
+        ),
+        isFalse,
+      );
+      // Own profile
+      expect(
+        AccountProfileView.canSendDirectMessage(
+          capabilities: ServerCapabilities.friendica,
+          account: contact,
+          relationship: const {'following': true},
+          ownAccountId: '777',
+        ),
+        isFalse,
+      );
+      // Mastodon account does not support Friendica DMs
+      expect(
+        AccountProfileView.canSendDirectMessage(
+          capabilities: ServerCapabilities.mastodon,
+          account: contact,
+          relationship: const {'following': true},
+          ownAccountId: '42',
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets('shows DM button for Friendica contact and sends DM via compose dialog', (tester) async {
+      final fakeClient = _FakeProfileDmApiClient(
+        account: contact,
+        relationship: const {'following': true, 'followed_by': true},
+      );
+
+      tester.view.physicalSize = const Size(900, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(fakeClient),
+            accountsProvider.overrideWith(_StaticAccountsNotifier.new),
+            spellCheckEnabledProvider.overrideWith(_StaticSpellCheckNotifier.new),
+            listsProvider.overrideWith((ref) async => const <FriendicaList>[]),
+            cachedDirectMessagesProvider.overrideWith(_StaticCachedDmNotifier.new),
+          ],
+          child: MaterialApp(
+            locale: const Locale('de'),
+            supportedLocales: AppL10n.supportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const Scaffold(
+              body: AccountProfileView(initialAccount: contact),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      final dmButton = find.byIcon(Icons.mail_outline_rounded);
+      expect(dmButton, findsOneWidget);
+
+      await tester.tap(dmButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Private Nachricht an Michael'), findsOneWidget);
+
+      // Fill Subject and Message fields inside the AlertDialog.
+      final textFields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(textFields.at(0), 'Hallo Michael');
+      await tester.enterText(textFields.at(1), 'Viele Grüße aus Rarounic!');
+      await tester.pump();
+
+      await tester.tap(find.text('Senden'));
+      await tester.pumpAndSettle();
+
+      expect(fakeClient.sentRecipientId, 777);
+      expect(fakeClient.sentTitle, 'Hallo Michael');
+      expect(fakeClient.sentText, 'Viele Grüße aus Rarounic!');
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  });
+}
+
+class _StaticCachedDmNotifier extends CachedDirectMessagesNotifier {
+  @override
+  CachedDirectMessagesState build() => const CachedDirectMessagesState();
+
+  @override
+  void mergeMessages(
+    List<FriendicaDirectMessage> incoming, {
+    bool isInboxBatch = false,
+    String? fetchedThreadUri,
+    bool? threadHasMore,
+  }) {}
+}
+
+class _FakeProfileDmApiClient extends FriendicaApiClient {
+  _FakeProfileDmApiClient({
+    required this.account,
+    required this.relationship,
+  }) : super(instanceUrl: 'https://example.org', authorizationHeader: 'Bearer test');
+
+  final FriendicaAccount account;
+  final Map<String, dynamic> relationship;
+  int? sentRecipientId;
+  String? sentTitle;
+  String? sentText;
+
+  @override
+  Future<FriendicaAccount> getAccount(String id) async => account;
+
+  @override
+  Future<Map<String, dynamic>> getRelationship(String id) async => relationship;
+
+  @override
+  Future<PageResult<FriendicaStatus>> getAccountStatuses(
+    String accountId, {
+    TimelineOrder order = TimelineOrder.created,
+    String? maxId,
+    int limit = 20,
+    bool onlyMedia = false,
+    bool excludeReplies = false,
+    bool pinned = false,
+  }) async =>
+      const PageResult<FriendicaStatus>(items: []);
+
+  @override
+  Future<List<FriendicaList>> getAccountLists(String accountId) async => const [];
+
+  @override
+  Future<FriendicaDirectMessage?> sendDirectMessage({
+    required int recipientUserId,
+    required String text,
+    String title = '',
+    int? replyToId,
+  }) async {
+    sentRecipientId = recipientUserId;
+    sentTitle = title;
+    sentText = text;
+    return FriendicaDirectMessage(
+      id: 999,
+      title: title,
+      text: text,
+      createdAt: DateTime.utc(2026, 12, 22, 10, 50),
+      senderId: 42,
+      senderName: 'Raroun',
+      senderScreenName: 'raroun',
+      recipientId: recipientUserId,
+      recipientName: account.effectiveName,
+      recipientScreenName: account.acct,
+      seen: true,
+    );
+  }
 }
 
 class _StaticAccountsNotifier extends AccountsNotifier {
