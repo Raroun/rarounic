@@ -1608,17 +1608,26 @@ class FriendicaApiClient {
         .toList();
   }
 
-  /// Counts genuinely **unseen** notifications:
-  /// - On **Friendica**: uses `/api/friendica/notification` (`seen == 0`), matching
-  ///   the bell counter in Friendica's web UI (avoiding `/api/v1/notifications?summary=true`
-  ///   which counts all historical non-dismissed entries).
-  /// - On **Mastodon**: uses `/api/v1/notifications/unread_count` (Mastodon 4.3+).
+  /// Counts genuinely **unread** notifications in sync with `NotificationsView`:
+  /// - On **Friendica**: takes the deduplicated union of undismissed
+  ///   `/api/v1/notifications?include_all=false` (which includes Likes/Reblogs
+  ///   even when Friendica's legacy web bell omits them) and unseen (`seen == 0`)
+  ///   entries from `/api/friendica/notification`.
+  /// - On **Mastodon**: uses `/api/v1/notifications/unread_count` (Mastodon 4.3+),
+  ///   falling back to `/api/v1/notifications?include_all=false`.
   Future<int> getUnreadNotificationCount({bool isFriendica = true}) async {
     if (isFriendica) {
-      try {
-        final data = await _getJson('/api/friendica/notification');
-        return countUnseenFriendicaNotifications(data);
-      } catch (_) {}
+      final results = await Future.wait<dynamic>([
+        getNotifications(includeAll: false, limit: 40)
+            .catchError((_) => const <FriendicaNotification>[]),
+        _getJson('/api/friendica/notification').catchError((_) => null),
+      ]);
+      final unseenV1 = results[0] as List<FriendicaNotification>;
+      final nativeRaw = results[1];
+      return countCombinedUnreadNotifications(
+        v1Undismissed: unseenV1,
+        nativeNotificationPayload: nativeRaw,
+      );
     }
     try {
       final data = await _getJson('/api/v1/notifications/unread_count');
@@ -1626,7 +1635,37 @@ class FriendicaApiClient {
         return (data['count'] as num?)?.toInt() ?? 0;
       }
     } catch (_) {}
+    try {
+      final unseenV1 = await getNotifications(includeAll: false, limit: 40);
+      return unseenV1.where((n) => !n.dismissed).length;
+    } catch (_) {}
     return 0;
+  }
+
+  /// Combines undismissed Mastodon-API notifications (`/api/v1/notifications?include_all=false`)
+  /// with unseen native Friendica notifications (`/api/friendica/notification`, `seen == 0`),
+  /// deduplicating overlapping notification IDs so the sidebar badge always matches
+  /// `NotificationsView`.
+  static int countCombinedUnreadNotifications({
+    required List<FriendicaNotification> v1Undismissed,
+    dynamic nativeNotificationPayload,
+  }) {
+    final ids = <String>{};
+    for (final n in v1Undismissed) {
+      if (!n.dismissed && n.id.isNotEmpty) {
+        ids.add(n.id);
+      }
+    }
+    for (final item in extractFriendicaNotificationItems(nativeNotificationPayload)) {
+      final rawSeen = item['seen'];
+      final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
+      if (isSeen) continue;
+      final id = item['id']?.toString() ?? '';
+      if (id.isNotEmpty) {
+        ids.add(id);
+      }
+    }
+    return ids.length;
   }
 
   /// Extracts notification maps from `/api/friendica/notification` regardless of
