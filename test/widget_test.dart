@@ -860,6 +860,58 @@ void main() {
       expect(FriendicaApiClient.countUnseenFriendicaNotifications(false), 0);
     });
 
+    test('countCombinedUnreadNotifications unions v1 undismissed likes & native unseen without double-counting', () {
+      const dummyAcc = FriendicaAccount(
+        id: '1',
+        username: 'jools',
+        acct: 'jools@friendica.de',
+        displayName: 'Jools',
+      );
+      final v1 = [
+        FriendicaNotification(
+          id: '100',
+          type: 'favourite',
+          createdAt: DateTime.utc(2026, 12, 22, 13, 27),
+          account: dummyAcc,
+          dismissed: false,
+        ),
+        FriendicaNotification(
+          id: '101',
+          type: 'favourite',
+          createdAt: DateTime.utc(2026, 12, 22, 13, 26),
+          account: dummyAcc,
+          dismissed: false,
+        ),
+        FriendicaNotification(
+          id: '102',
+          type: 'mention',
+          createdAt: DateTime.utc(2026, 12, 22, 12, 00),
+          account: dummyAcc,
+          dismissed: true,
+        ),
+      ];
+      // Native Friendica bell is empty (e.g. likes not in `notify` table) -> still counts 2!
+      expect(
+        FriendicaApiClient.countCombinedUnreadNotifications(
+          v1Undismissed: v1,
+          nativeNotificationPayload: {'note': false},
+        ),
+        2,
+      );
+      // Native bell has overlap (`101`) + one native-only unseen (`200`) + one seen (`201`) -> 3 total!
+      expect(
+        FriendicaApiClient.countCombinedUnreadNotifications(
+          v1Undismissed: v1,
+          nativeNotificationPayload: [
+            {'id': 101, 'seen': 0},
+            {'id': 200, 'seen': 0},
+            {'id': 201, 'seen': 1},
+          ],
+        ),
+        3,
+      );
+    });
+
     test('countUnseenDirectMessages only counts unseen incoming DMs', () {
       final raw = [
         {'id': 10, 'friendica_seen': false},
