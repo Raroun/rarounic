@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2310,6 +2311,64 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
   });
+
+  group('FriendicaApiClient stale HTTP keep-alive retry', () {
+    test('retries safe GET once on closed keep-alive socket and never retries POST', () async {
+      final getErr = DioException(
+        requestOptions: RequestOptions(path: '/api/friendica/events', method: 'GET'),
+        type: DioExceptionType.connectionError,
+        error: const HttpException('Connection closed before full header was received'),
+        message: 'The connection errored: Connection closed before full header was received',
+      );
+      expect(FriendicaApiClient.isRetryableStaleConnectionError(getErr), isTrue);
+
+      final postErr = DioException(
+        requestOptions: RequestOptions(path: '/api/v1/statuses', method: 'POST'),
+        type: DioExceptionType.connectionError,
+        error: const HttpException('Connection closed before full header was received'),
+      );
+      expect(FriendicaApiClient.isRetryableStaleConnectionError(postErr), isFalse);
+
+      var attempts = 0;
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.org'));
+      dio.httpClientAdapter = _FlakyKeepAliveAdapter(
+        onFetch: (opts) {
+          attempts++;
+          if (attempts == 1) {
+            throw const HttpException('Connection closed before full header was received');
+          }
+          return ResponseBody.fromString(
+            '{"ok":true}',
+            200,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
+          );
+        },
+      );
+      FriendicaApiClient.installStaleConnectionRetry(dio);
+
+      final resp = await dio.get<Map<String, dynamic>>('/api/friendica/events');
+      expect(attempts, 2);
+      expect(resp.data?['ok'], isTrue);
+    });
+  });
+}
+
+class _FlakyKeepAliveAdapter implements HttpClientAdapter {
+  _FlakyKeepAliveAdapter({required this.onFetch});
+  final ResponseBody Function(RequestOptions options) onFetch;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async =>
+      onFetch(options);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _StaticCachedDmNotifier extends CachedDirectMessagesNotifier {

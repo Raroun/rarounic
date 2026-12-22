@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 
 import '../models/friendica_models.dart';
 import 'link_header_parser.dart';
@@ -29,18 +30,82 @@ class FriendicaApiClient {
     Dio? dio,
   })  : instanceUrl = normalizeInstanceUrl(instanceUrl),
         _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: normalizeInstanceUrl(instanceUrl),
-                connectTimeout: const Duration(seconds: 20),
-                receiveTimeout: const Duration(seconds: 30),
-                headers: {
-                  'Accept': 'application/json',
-                  'User-Agent': 'Rarounic/1.0 (+https://friendi.ca)',
-                  'Authorization': ?authorizationHeader,
-                },
-              ),
+            _createConfiguredDio(
+              baseUrl: normalizeInstanceUrl(instanceUrl),
+              authorizationHeader: authorizationHeader,
             );
+
+  static Dio _createConfiguredDio({
+    required String baseUrl,
+    String? authorizationHeader,
+  }) {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+        headers: {
+          'Accept': 'application/json',
+          'User-Agent': 'Rarounic/1.0 (+https://friendi.ca)',
+          'Authorization': ?authorizationHeader,
+        },
+      ),
+    );
+    // Keep idle pooled sockets shorter than common nginx/Apache keep-alive
+    // timeouts (5–15 s) to avoid "Connection closed before full header was received".
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () => HttpClient()..idleTimeout = const Duration(seconds: 4),
+    );
+    installStaleConnectionRetry(dio);
+    return dio;
+  }
+
+  /// Detects transient half-closed HTTP keep-alive socket errors on safe
+  /// idempotent requests (`GET` / `HEAD`) where no HTTP response was received.
+  static bool isRetryableStaleConnectionError(DioException e) {
+    if (e.response != null) return false;
+    final method = e.requestOptions.method.toUpperCase();
+    if (method != 'GET' && method != 'HEAD') return false;
+    if (e.requestOptions.extra['_staleRetryDone'] == true) return false;
+
+    final isConnErr = e.type == DioExceptionType.connectionError ||
+        e.type == DioExceptionType.unknown;
+    if (!isConnErr) return false;
+
+    final inner = e.error;
+    final combined = '${e.message ?? ''} ${inner ?? ''}'.toLowerCase();
+    return inner is HttpException ||
+        combined.contains('connection closed before full header') ||
+        combined.contains('connection closed while receiving data') ||
+        combined.contains('connection reset by peer') ||
+        combined.contains('broken pipe');
+  }
+
+  /// Installs a transparent 1-shot retry interceptor on [dio] so stale pooled
+  /// HTTP keep-alive connections recover silently on a fresh socket.
+  static void installStaleConnectionRetry(Dio dio) {
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onError: (err, handler) async {
+          if (!isRetryableStaleConnectionError(err)) {
+            handler.next(err);
+            return;
+          }
+          try {
+            await Future<void>.delayed(const Duration(milliseconds: 120));
+            final opts = err.requestOptions;
+            opts.extra['_staleRetryDone'] = true;
+            final resp = await dio.fetch<dynamic>(opts);
+            handler.resolve(resp);
+          } on DioException catch (retryErr) {
+            handler.next(retryErr);
+          } catch (_) {
+            handler.next(err);
+          }
+        },
+      ),
+    );
+  }
 
   final String instanceUrl;
   final Dio _dio;
@@ -2052,6 +2117,17 @@ class FriendicaApiClient {
       msg = body['error_description']?.toString() ?? body['error']?.toString() ?? msg;
     } else if (body is String && body.trim().isNotEmpty && body.length < 300) {
       msg = body.trim();
+    } else if (code == null) {
+      final lower = '${e.message ?? ''} ${e.error ?? ''}'.toLowerCase();
+      if (lower.contains('connection closed before full header') ||
+          lower.contains('connection closed while receiving data') ||
+          lower.contains('connection reset by peer')) {
+        msg = 'Verbindung vom Server unterbrochen — bitte erneut versuchen.';
+      } else if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout) {
+        msg = 'Zeitüberschreitung bei der Serververbindung — bitte erneut versuchen.';
+      }
     }
     return FriendicaApiException(msg, statusCode: code);
   }
