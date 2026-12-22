@@ -777,6 +777,12 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                 MentionAutocompleteBar(
                   controller: _quickReplyController,
                   enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
+                  priorityAccounts: [
+                    if (_replyTarget != null) _replyTarget!.account,
+                    _focal.account,
+                    if (_context != null) ..._context!.ancestors.map((s) => s.account),
+                    if (_context != null) ..._context!.descendants.map((s) => s.account),
+                  ],
                 ),
                 RepaintBoundary(
                   child: ComposerInputCard(

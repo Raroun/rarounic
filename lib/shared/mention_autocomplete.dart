@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -90,11 +91,16 @@ class MentionAutocompleteBar extends ConsumerStatefulWidget {
     required this.controller,
     this.focusNode,
     this.enableBangGroups = true,
+    this.priorityAccounts = const [],
   });
 
   final TextEditingController controller;
   final FocusNode? focusNode;
   final bool enableBangGroups;
+
+  /// Optional accounts (e.g. reply target & current thread participants) that
+  /// are always prioritized first in `@` autocomplete results.
+  final List<FriendicaAccount> priorityAccounts;
 
   @override
   ConsumerState<MentionAutocompleteBar> createState() => _MentionAutocompleteBarState();
@@ -107,10 +113,15 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
   String _lastRemoteQuery = '';
   bool _loadingRemote = false;
 
+  final ScrollController _scrollCtrl = ScrollController();
+  bool _canScrollLeft = false;
+  bool _canScrollRight = false;
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onTextChanged);
+    _scrollCtrl.addListener(_syncScrollArrows);
   }
 
   @override
@@ -127,7 +138,47 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
   void dispose() {
     _debounce?.cancel();
     widget.controller.removeListener(_onTextChanged);
+    _scrollCtrl.removeListener(_syncScrollArrows);
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncScrollArrows() {
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final left = pos.pixels > 2;
+    final right = pos.maxScrollExtent - pos.pixels > 2;
+    if (left != _canScrollLeft || right != _canScrollRight) {
+      setState(() {
+        _canScrollLeft = left;
+        _canScrollRight = right;
+      });
+    }
+  }
+
+  void _scrollBy(double delta) {
+    if (!_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final target = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+    _scrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _handleWheelScroll(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_scrollCtrl.hasClients) return;
+    final delta = event.scrollDelta.dx.abs() > 0.1
+        ? event.scrollDelta.dx
+        : event.scrollDelta.dy;
+    if (delta.abs() < 0.1) return;
+    final pos = _scrollCtrl.position;
+    if (pos.maxScrollExtent <= 0) return;
+    final target = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+    if ((target - pos.pixels).abs() > 0.5) {
+      _scrollCtrl.jumpTo(target);
+    }
   }
 
   void _onTextChanged() {
@@ -151,6 +202,9 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
         _loadingRemote = false;
       }
     });
+    if (_scrollCtrl.hasClients && _scrollCtrl.offset > 0) {
+      _scrollCtrl.jumpTo(0);
+    }
 
     _debounce?.cancel();
     if (next != null && (next.sigil == '@' || next.sigil == '!') && next.query.length >= 2) {
@@ -229,13 +283,23 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
     final q = trig.query.toLowerCase();
     final isBang = trig.sigil == '!';
 
-    // Merge local followed contacts + remote search results (deduplicated by acct)
+    // Merge priority accounts (reply target & thread participants), local
+    // followed contacts, and remote search results (deduplicated by acct).
+    final priorityRank = <String, int>{};
     final byAcct = <String, FriendicaAccount>{};
+    for (final p in widget.priorityAccounts) {
+      final key = p.acct.trim().toLowerCase();
+      if (key.isEmpty) continue;
+      priorityRank.putIfAbsent(key, () => priorityRank.length);
+      byAcct.putIfAbsent(key, () => p);
+    }
     for (final c in contacts) {
-      if (c.acct.isNotEmpty) byAcct[c.acct.toLowerCase()] = c;
+      final key = c.acct.trim().toLowerCase();
+      if (key.isNotEmpty) byAcct.putIfAbsent(key, () => c);
     }
     for (final r in _remoteResults) {
-      if (r.acct.isNotEmpty) byAcct.putIfAbsent(r.acct.toLowerCase(), () => r);
+      final key = r.acct.trim().toLowerCase();
+      if (key.isNotEmpty) byAcct.putIfAbsent(key, () => r);
     }
 
     bool matchesQuery(FriendicaAccount a) {
@@ -246,8 +310,16 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
     }
 
     final filtered = byAcct.values.where(matchesQuery).toList();
-    // Sort: for '!' prioritize groups/forums first; then prefix matches on username/acct
+    // Sort: priority thread participants first (for '@'); for '!' prioritize
+    // groups/forums; then prefix matches on username/acct.
     filtered.sort((a, b) {
+      if (!isBang) {
+        final ra = priorityRank[a.acct.trim().toLowerCase()];
+        final rb = priorityRank[b.acct.trim().toLowerCase()];
+        if (ra != null && rb != null && ra != rb) return ra.compareTo(rb);
+        if (ra != null && rb == null) return -1;
+        if (ra == null && rb != null) return 1;
+      }
       if (isBang && a.group != b.group) {
         return a.group ? -1 : 1;
       }
@@ -363,12 +435,50 @@ class _MentionAutocompleteBarState extends ConsumerState<MentionAutocompleteBar>
             ),
           ],
           const SizedBox(width: 8),
+          if (_canScrollLeft)
+            IconButton(
+              tooltip: context.tr('Nach links scrollen', 'Scroll left'),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 28),
+              onPressed: () => _scrollBy(-220),
+              icon: const Icon(Icons.chevron_left_rounded, size: 19),
+            ),
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: children),
+            child: Listener(
+              onPointerSignal: _handleWheelScroll,
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: (_) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _syncScrollArrows());
+                  return false;
+                },
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: const {
+                      PointerDeviceKind.touch,
+                      PointerDeviceKind.mouse,
+                      PointerDeviceKind.trackpad,
+                      PointerDeviceKind.stylus,
+                    },
+                  ),
+                  child: SingleChildScrollView(
+                    controller: _scrollCtrl,
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: children),
+                  ),
+                ),
+              ),
             ),
           ),
+          if (_canScrollRight)
+            IconButton(
+              tooltip: context.tr('Nach rechts scrollen', 'Scroll right'),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 28),
+              onPressed: () => _scrollBy(220),
+              icon: const Icon(Icons.chevron_right_rounded, size: 19),
+            ),
         ],
       ),
     );

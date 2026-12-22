@@ -1804,6 +1804,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               controller: _bodyCtrl,
               focusNode: _bodyFocusNode,
               enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
+              priorityAccounts: [
+                if (widget.replyTo != null) widget.replyTo!.account,
+                if (widget.quoteStatus != null) widget.quoteStatus!.account,
+              ],
             ),
             if (expandToFill)
               Expanded(child: mainArea)
