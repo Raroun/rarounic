@@ -74,6 +74,25 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Make media_kit_video_plugin optional at runtime on Linux:
+# media_kit_video_plugin links libmpv.so.2 and libepoxy.so.0, so keeping it in
+# rarounic's ELF DT_NEEDED table aborts startup on Linux systems without libmpv2
+# before main() can even run. We still build & bundle libmedia_kit_video_plugin.so
+# into lib/, and load it via dlopen() in my_application.cc with a clean fallback
+# to opening videos externally when libmpv2 is absent.
+if(TARGET media_kit_video_plugin)
+  get_target_property(_rarounic_link_libs ${BINARY_NAME} LINK_LIBRARIES)
+  if(_rarounic_link_libs)
+    list(REMOVE_ITEM _rarounic_link_libs media_kit_video_plugin)
+    set_target_properties(${BINARY_NAME} PROPERTIES LINK_LIBRARIES "${_rarounic_link_libs}")
+  endif()
+  add_dependencies(${BINARY_NAME} media_kit_video_plugin)
+  target_include_directories(${BINARY_NAME} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/flutter/ephemeral/.plugin_symlinks/media_kit_video/linux/include"
+  )
+  target_link_libraries(${BINARY_NAME} PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build

@@ -37,11 +37,17 @@ void main() {
   // Wrapped in try/catch so Linux systems without libmpv2 still launch cleanly
   // and fall back to opening videos externally.
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
-    try {
-      mk.MediaKit.ensureInitialized();
-      NativeVideoPlayerCard.desktopBackendReady = true;
-    } catch (_) {
+    final linuxVideoPluginMissing = Platform.isLinux &&
+        Platform.environment['RAROUNIC_MEDIA_KIT_VIDEO_READY'] == '0';
+    if (linuxVideoPluginMissing) {
       NativeVideoPlayerCard.desktopBackendReady = false;
+    } else {
+      try {
+        mk.MediaKit.ensureInitialized();
+        NativeVideoPlayerCard.desktopBackendReady = true;
+      } catch (_) {
+        NativeVideoPlayerCard.desktopBackendReady = false;
+      }
     }
   }
   runApp(const ProviderScope(child: RarounicApp()));
