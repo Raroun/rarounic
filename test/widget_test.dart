@@ -18,6 +18,7 @@ import 'package:rarounic/core/media/exif_utils.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
 import 'package:rarounic/core/spellcheck/rarounic_spell_check.dart';
 import 'package:rarounic/core/state/app_providers.dart';
+import 'package:rarounic/core/storage/linux_renderer_pref.dart';
 import 'package:rarounic/core/xmpp/xmpp_aesgcm_media.dart';
 import 'package:rarounic/core/xmpp/xmpp_client.dart';
 import 'package:rarounic/core/xmpp/xmpp_models.dart';
@@ -1823,6 +1824,21 @@ void main() {
       expect(res.masked.contains('!friendica'), isFalse);
       expect(res.masked.contains('#Fediverse'), isFalse);
       expect(res.masked.split('\n').length, input.split('\n').length);
+    });
+  });
+
+  group('LinuxRendererPref (Nouveau/X11 software-GL guard & preference)', () {
+    test('parseMode and serializeMode round-trip cleanly with safe auto fallback', () {
+      expect(LinuxRendererPref.parseMode('software\n'), LinuxRendererMode.software);
+      expect(LinuxRendererPref.parseMode('GPU'), LinuxRendererMode.gpu);
+      expect(LinuxRendererPref.parseMode('auto'), LinuxRendererMode.auto);
+      expect(LinuxRendererPref.parseMode(''), LinuxRendererMode.auto);
+      expect(LinuxRendererPref.parseMode(null), LinuxRendererMode.auto);
+      expect(LinuxRendererPref.parseMode('unknown'), LinuxRendererMode.auto);
+
+      for (final mode in LinuxRendererMode.values) {
+        expect(LinuxRendererPref.parseMode(LinuxRendererPref.serializeMode(mode)), mode);
+      }
     });
   });
 }

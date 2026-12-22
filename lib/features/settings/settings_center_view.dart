@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +12,7 @@ import '../../core/auth/master_password_service.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
+import '../../core/storage/linux_renderer_pref.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_provider.dart';
 import '../../shared/responsive_dialog.dart';
@@ -1667,6 +1671,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                   );
                 },
               ),
+              if (!kIsWeb && Platform.isLinux) ...[
+                const SizedBox(height: 16),
+                const _LinuxRendererSettingsCard(),
+              ],
               const SizedBox(height: 16),
 
               // Default Timeline Order
@@ -2088,6 +2096,144 @@ class _PrefChip extends StatelessWidget {
           const SizedBox(height: 2),
           Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
         ],
+      ),
+    );
+  }
+}
+
+class _LinuxRendererSettingsCard extends StatefulWidget {
+  const _LinuxRendererSettingsCard();
+
+  @override
+  State<_LinuxRendererSettingsCard> createState() => _LinuxRendererSettingsCardState();
+}
+
+class _LinuxRendererSettingsCardState extends State<_LinuxRendererSettingsCard> {
+  LinuxRendererMode _mode = LinuxRendererMode.auto;
+  bool _loaded = false;
+  bool _changedSinceLaunch = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final mode = await LinuxRendererPref.load();
+    if (mounted) {
+      setState(() {
+        _mode = mode;
+        _loaded = true;
+      });
+    }
+  }
+
+  Future<void> _setMode(LinuxRendererMode next) async {
+    setState(() {
+      _mode = next;
+      _changedSinceLaunch = true;
+    });
+    try {
+      await LinuxRendererPref.save(next);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+        );
+      }
+    }
+  }
+
+  String _runtimeStatusLabel(BuildContext context) {
+    final code = LinuxRendererPref.activeRuntimeCode;
+    return switch (code) {
+      'software_auto_nouveau' => context.tr(
+          'Aktiv: Software-Rendering (automatischer Nouveau/X11-Schutz)',
+          'Active: Software rendering (automatic Nouveau/X11 protection)',
+        ),
+      'software_pref' || 'software_cli' || 'software_env' => context.tr(
+          'Aktiv: Software-Rendering (LIBGL_ALWAYS_SOFTWARE=1)',
+          'Active: Software rendering (LIBGL_ALWAYS_SOFTWARE=1)',
+        ),
+      _ => LinuxRendererPref.isSoftwareActiveNow
+          ? context.tr('Aktiv: Software-Rendering', 'Active: Software rendering')
+          : context.tr('Aktiv: Hardware-GPU', 'Active: Hardware GPU'),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.memory_rounded, color: cs.primary, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    context.tr('Grafik-Rendering (Linux)', 'Graphics rendering (Linux)'),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              context.tr(
+                'Im Modus „Auto“ nutzt Rarounic die Hardware-GPU und schaltet bei bekannten Nouveau-/X11-Treiberproblemen automatisch auf stabiles Software-Rendering um.',
+                'In "Auto" mode, Rarounic uses hardware GPU acceleration and automatically switches to software rendering when the Nouveau driver is detected under X11 to prevent Xorg crashes.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _runtimeStatusLabel(context),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<LinuxRendererMode>(
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              segments: [
+                ButtonSegment(
+                  value: LinuxRendererMode.auto,
+                  label: Text(context.tr('Auto', 'Auto')),
+                ),
+                ButtonSegment(
+                  value: LinuxRendererMode.software,
+                  label: Text(context.tr('Software', 'Software')),
+                ),
+                ButtonSegment(
+                  value: LinuxRendererMode.gpu,
+                  label: Text(context.tr('GPU', 'GPU')),
+                ),
+              ],
+              selected: {_mode},
+              onSelectionChanged: _loaded ? (s) => _setMode(s.first) : null,
+            ),
+            if (_changedSinceLaunch) ...[
+              const SizedBox(height: 8),
+              Text(
+                context.tr(
+                  'Gespeichert — Änderung wird beim nächsten Neustart von Rarounic aktiv.',
+                  'Saved — takes effect the next time you restart Rarounic.',
+                ),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: cs.tertiary),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
