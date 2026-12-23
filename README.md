@@ -95,7 +95,7 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 - **Nur deine Server:** Rarounic kommuniziert ausschließlich mit deiner Friendica-Instanz (und optional deinem XMPP-Server). Es gibt keine Telemetrie, keine Werbung und keine Drittanbieter-Dienste.
 - **EXIF- & GPS-Bereinigung auf deinem Gerät:** Standardmäßig entfernt Rarounic GPS-Standortdaten (oder auf Wunsch sämtliche EXIF-Metadaten) verlustfrei lokal, bevor ein Foto an deinen Server gesendet wird.
 - **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Portable-Modus (Windows & Linux) über dein Master-Kennwort (Argon2id + AES-256-GCM & XChaCha20-Poly1305) geschützt.
-- **Signierte Releases (Windows & macOS):** Die offiziellen Windows-Builds (inkl. Portable-EXE) sind per Authenticode (Microsoft Azure Artifact Signing) signiert; die macOS-App ist mit einer Apple Developer ID signiert und von Apple notarisiert.
+- **Signierte Releases (Windows & macOS):** Die offiziellen Windows-Builds (inkl. Portable-EXE) sind per Authenticode (Microsoft Azure Artifact Signing) signiert; die macOS-App ist mit einer Apple Developer ID signiert und von Apple beglaubigt.
 
 ---
 
