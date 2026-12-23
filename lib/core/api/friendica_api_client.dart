@@ -2054,6 +2054,169 @@ class FriendicaApiClient {
   }
 
   // ---------------------------------------------------------------------------
+  // WebPush Subscriptions (UnifiedPush — Mastodon & Friendica `/api/v1/push/subscription`)
+  // ---------------------------------------------------------------------------
+
+  /// Builds the Mastodon/Friendica-compatible JSON payload for
+  /// `POST /api/v1/push/subscription`.
+  static Map<String, dynamic> buildPushSubscriptionPayload({
+    required String endpoint,
+    required String p256dh,
+    required String auth,
+    PushAlertsConfig alerts = const PushAlertsConfig(),
+    String policy = 'all',
+  }) =>
+      {
+        'subscription': {
+          'endpoint': endpoint,
+          'keys': {
+            'p256dh': p256dh,
+            'auth': auth,
+          },
+        },
+        'data': {
+          'alerts': alerts.toApiJson(),
+          'policy': policy,
+        },
+      };
+
+  /// Parses `/api/v1/push/subscription` responses defensively, including older
+  /// Friendica versions that occasionally concatenated duplicate JSON objects
+  /// (`{...}{...}`) in a single HTTP 200 body.
+  static PushSubscriptionInfo parsePushSubscriptionResponse(
+    dynamic raw, {
+    String fallbackEndpoint = '',
+    PushAlertsConfig fallbackAlerts = const PushAlertsConfig(),
+  }) {
+    if (raw is Map) {
+      return PushSubscriptionInfo.fromJson(Map<String, dynamic>.from(raw));
+    }
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is Map) {
+            return PushSubscriptionInfo.fromJson(Map<String, dynamic>.from(decoded));
+          }
+        } catch (_) {
+          // Handle concatenated duplicate JSON bodies like `{"id":1,...}{"id":1,...}`
+          final firstClose = _findFirstJsonObjectEnd(trimmed);
+          if (firstClose > 0) {
+            try {
+              final decoded = jsonDecode(trimmed.substring(0, firstClose));
+              if (decoded is Map) {
+                return PushSubscriptionInfo.fromJson(Map<String, dynamic>.from(decoded));
+              }
+            } catch (_) {}
+          }
+        }
+      }
+    }
+    return PushSubscriptionInfo(
+      id: '',
+      endpoint: fallbackEndpoint,
+      alerts: fallbackAlerts,
+    );
+  }
+
+  static int _findFirstJsonObjectEnd(String s) {
+    if (!s.startsWith('{')) return -1;
+    int depth = 0;
+    bool inString = false;
+    bool escaped = false;
+    for (int i = 0; i < s.length; i++) {
+      final c = s.codeUnitAt(i);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == 0x5C /* \ */) {
+          escaped = true;
+        } else if (c == 0x22 /* " */) {
+          inString = false;
+        }
+        continue;
+      }
+      if (c == 0x22 /* " */) {
+        inString = true;
+      } else if (c == 0x7B /* { */) {
+        depth++;
+      } else if (c == 0x7D /* } */) {
+        depth--;
+        if (depth == 0) return i + 1;
+      }
+    }
+    return -1;
+  }
+
+  /// Returns the currently registered WebPush subscription for this OAuth token,
+  /// or `null` when none exists (HTTP 404).
+  Future<PushSubscriptionInfo?> getPushSubscription() async {
+    try {
+      final data = await _getJson('/api/v1/push/subscription');
+      return parsePushSubscriptionResponse(data);
+    } on FriendicaApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Creates or replaces the WebPush subscription on the Friendica/Mastodon server
+  /// (`POST /api/v1/push/subscription`). Requires OAuth scope `push`.
+  Future<PushSubscriptionInfo> createPushSubscription({
+    required String endpoint,
+    required String p256dh,
+    required String auth,
+    PushAlertsConfig alerts = const PushAlertsConfig(),
+    String policy = 'all',
+  }) async {
+    final data = await _postJson(
+      '/api/v1/push/subscription',
+      data: buildPushSubscriptionPayload(
+        endpoint: endpoint,
+        p256dh: p256dh,
+        auth: auth,
+        alerts: alerts,
+        policy: policy,
+      ),
+    );
+    return parsePushSubscriptionResponse(
+      data,
+      fallbackEndpoint: endpoint,
+      fallbackAlerts: alerts,
+    );
+  }
+
+  /// Updates alert categories for the active WebPush subscription
+  /// (`PUT /api/v1/push/subscription`).
+  Future<PushSubscriptionInfo> updatePushSubscription({
+    required PushAlertsConfig alerts,
+    String policy = 'all',
+  }) async {
+    final data = await _putJson(
+      '/api/v1/push/subscription',
+      data: {
+        'data': {
+          'alerts': alerts.toApiJson(),
+          'policy': policy,
+        },
+      },
+    );
+    return parsePushSubscriptionResponse(data, fallbackAlerts: alerts);
+  }
+
+  /// Deletes the active WebPush subscription (`DELETE /api/v1/push/subscription`).
+  /// Treats HTTP 404 as already removed.
+  Future<void> deletePushSubscription() async {
+    try {
+      await _deleteJson('/api/v1/push/subscription');
+    } on FriendicaApiException catch (e) {
+      if (e.statusCode == 404) return;
+      rethrow;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Search, Trends & Read Markers
   // ---------------------------------------------------------------------------
 

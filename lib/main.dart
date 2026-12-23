@@ -11,6 +11,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 
 import 'app/theme.dart';
 import 'core/l10n/app_l10n.dart';
+import 'core/push/unified_push_service.dart';
 import 'core/state/app_providers.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/master_password_gate.dart';
@@ -29,9 +30,17 @@ class _RarounicHttpOverrides extends HttpOverrides {
   }
 }
 
-void main() {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = _RarounicHttpOverrides();
+
+  // Headless background wake-up invoked by Android RarounicUnifiedPushService
+  // or Linux D-Bus activation when UnifiedPush delivers a message while the UI is closed.
+  if (args.contains('--unifiedpush-bg')) {
+    await UnifiedPushService.instance.initializeBackground();
+    return;
+  }
+
   // Initialize libmpv via media_kit on Windows & Linux only (Android/iOS/macOS
   // use Flutter's official native video_player with ExoPlayer / AVPlayer).
   // Wrapped in try/catch so Linux systems without libmpv2 still launch cleanly

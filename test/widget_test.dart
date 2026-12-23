@@ -17,6 +17,7 @@ import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/l10n/app_l10n.dart';
 import 'package:rarounic/core/media/exif_utils.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
+import 'package:rarounic/core/push/unified_push_service.dart';
 import 'package:rarounic/core/spellcheck/rarounic_spell_check.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/storage/linux_renderer_pref.dart';
@@ -2916,6 +2917,154 @@ void main() {
         ),
         'https://friendica.smartunity.space/cloud/thofied/Sch%C3%B6ne_Weihnachten.mp4',
       );
+    });
+  });
+
+  group('UnifiedPush & WebPush API (opt-in defaults, payload parsing, Friendica compat)', () {
+    test('UnifiedPushConfig defaults strictly to disabled (opt-in) and round-trips JSON', () {
+      const defaults = UnifiedPushConfig();
+      expect(defaults.enabled, isFalse);
+      expect(defaults.distributorId, isNull);
+      expect(defaults.registeredEndpoint, isNull);
+      expect(defaults.alerts.mention, isTrue);
+      expect(defaults.alerts.favourite, isTrue);
+      expect(defaults.alerts.reblog, isTrue);
+      expect(defaults.alerts.follow, isTrue);
+      expect(defaults.alerts.followRequest, isTrue);
+      expect(defaults.alerts.poll, isTrue);
+      expect(defaults.alerts.status, isFalse);
+
+      final custom = defaults.copyWith(
+        enabled: true,
+        distributorId: 'io.heckel.ntfy',
+        registeredEndpoint: 'https://ntfy.sh/up1234567890abcdef',
+        registeredAccountId: 'acc_42',
+        alerts: defaults.alerts.copyWith(favourite: false, status: true),
+      );
+      final restored = UnifiedPushConfig.fromJson(custom.toJson());
+      expect(restored.enabled, isTrue);
+      expect(restored.distributorId, 'io.heckel.ntfy');
+      expect(restored.registeredEndpoint, 'https://ntfy.sh/up1234567890abcdef');
+      expect(restored.registeredAccountId, 'acc_42');
+      expect(restored.alerts.favourite, isFalse);
+      expect(restored.alerts.status, isTrue);
+      expect(restored.alerts.mention, isTrue);
+    });
+
+    test('builds Friendica/Mastodon WebPush payload and parses normal + duplicated JSON responses', () {
+      final alerts = const PushAlertsConfig(
+        mention: true,
+        favourite: false,
+        reblog: true,
+        follow: true,
+        followRequest: true,
+        poll: false,
+        status: true,
+      );
+      final payload = FriendicaApiClient.buildPushSubscriptionPayload(
+        endpoint: 'https://ntfy.sh/up_test_token',
+        p256dh: 'BOr_test_p256dh',
+        auth: 'test_auth_secret',
+        alerts: alerts,
+      );
+      expect(payload['subscription'], {
+        'endpoint': 'https://ntfy.sh/up_test_token',
+        'keys': {
+          'p256dh': 'BOr_test_p256dh',
+          'auth': 'test_auth_secret',
+        },
+      });
+      expect(payload['data'], {
+        'alerts': {
+          'mention': true,
+          'favourite': false,
+          'reblog': true,
+          'follow': true,
+          'follow_request': true,
+          'poll': false,
+          'status': true,
+        },
+        'policy': 'all',
+      });
+
+      // Standard Map response
+      final parsedMap = FriendicaApiClient.parsePushSubscriptionResponse({
+        'id': 17,
+        'endpoint': 'https://ntfy.sh/up_test_token',
+        'server_key': 'VAPID_KEY_123',
+        'alerts': {'mention': true, 'favourite': false},
+      });
+      expect(parsedMap.id, '17');
+      expect(parsedMap.endpoint, 'https://ntfy.sh/up_test_token');
+      expect(parsedMap.serverKey, 'VAPID_KEY_123');
+      expect(parsedMap.alerts.mention, isTrue);
+      expect(parsedMap.alerts.favourite, isFalse);
+
+      // Legacy Friendica duplicated JSON body (`{...}{...}`)
+      const dupJson =
+          '{"id":42,"endpoint":"https://ntfy.sh/up_dup","server_key":"KEY1","alerts":{"reblog":false}}'
+          '{"id":42,"endpoint":"https://ntfy.sh/up_dup","server_key":"KEY1","alerts":{"reblog":false}}';
+      final parsedDup = FriendicaApiClient.parsePushSubscriptionResponse(dupJson);
+      expect(parsedDup.id, '42');
+      expect(parsedDup.endpoint, 'https://ntfy.sh/up_dup');
+      expect(parsedDup.alerts.reblog, isFalse);
+    });
+
+    test('parses decrypted aes128gcm JSON payloads and signals wake-up fetch for undecrypted aesgcm', () {
+      final rawJson = Uint8List.fromList(utf8.encode(jsonEncode({
+        'notification_id': '9981',
+        'notification_type': 'mention',
+        'title': 'Anna hat dich erwähnt',
+        'body': 'Hallo aus dem Fediverse!',
+      })));
+
+      // Decrypted Mastodon / RFC 8291 payload -> direct local notification
+      final direct = UnifiedPushService.tryParsePayload(rawJson, decrypted: true);
+      expect(direct, isNotNull);
+      expect(direct!.title, 'Anna hat dich erwähnt');
+      expect(direct.body, 'Hallo aus dem Fediverse!');
+      expect(direct.notificationId, '9981');
+      expect(direct.notificationType, 'mention');
+
+      // Undecrypted Friendica aesgcm payload -> null (triggers direct instance wake-up fetch)
+      expect(
+        UnifiedPushService.tryParsePayload(rawJson, decrypted: false),
+        isNull,
+      );
+
+      // Non-JSON / empty payload -> null (triggers direct instance wake-up fetch)
+      expect(
+        UnifiedPushService.tryParsePayload(
+          Uint8List.fromList([0xde, 0xad, 0xbe, 0xef]),
+          decrypted: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('maps friendly distributor names, masks endpoints, and round-trips account instance IDs', () {
+      expect(UnifiedPushService.friendlyDistributorName('io.heckel.ntfy'), 'ntfy');
+      expect(
+        UnifiedPushService.friendlyDistributorName('org.unifiedpush.distributor.sunup'),
+        'Sunup',
+      );
+      expect(
+        UnifiedPushService.friendlyDistributorName('org.unifiedpush.distributor.nextpush'),
+        'NextPush',
+      );
+      expect(
+        UnifiedPushService.friendlyDistributorName('com.example.custompush'),
+        'Custompush',
+      );
+
+      expect(
+        UnifiedPushService.shortenEndpoint('https://ntfy.sh/up_supersecret_token_99ab'),
+        'https://ntfy.sh/up_su••••99ab',
+      );
+
+      final inst = UnifiedPushService.instanceIdForAccount('session_123');
+      expect(UnifiedPushService.accountIdFromInstance(inst), 'session_123');
+      expect(UnifiedPushService.accountIdFromInstance('default'), isNull);
     });
   });
 }

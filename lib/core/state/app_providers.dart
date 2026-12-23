@@ -12,6 +12,7 @@ import '../auth/auth_service.dart';
 import '../db/local_database.dart';
 import '../media/exif_utils.dart';
 import '../models/friendica_models.dart';
+import '../push/unified_push_service.dart';
 
 final localDatabaseProvider = Provider<LocalDatabase>((ref) => LocalDatabase());
 final authServiceProvider = Provider<AuthService>((ref) => AuthService());
@@ -181,6 +182,12 @@ class AccountsNotifier extends Notifier<AccountsState> {
     if (active == null) return;
     final db = ref.read(localDatabaseProvider);
     final auth = ref.read(authServiceProvider);
+    // Cleanly remove any active UnifiedPush subscription owned by this account.
+    if (UnifiedPushService.isSupportedPlatform) {
+      try {
+        await ref.read(unifiedPushProvider.notifier).handleAccountLogout(active.id);
+      } catch (_) {}
+    }
     await db.removeAccount(active.id);
     await auth.deleteAuthHeader(active.id);
     await _loadInitial();
@@ -1741,3 +1748,482 @@ class TimelineSpec {
   @override
   int get hashCode => Object.hash(kind, param);
 }
+
+// -----------------------------------------------------------------------------
+// UnifiedPush Notifications State (Strict Opt-In, Default OFF)
+// -----------------------------------------------------------------------------
+
+class UnifiedPushState {
+  const UnifiedPushState({
+    this.config = const UnifiedPushConfig(),
+    this.status = UnifiedPushStatus.disabled,
+    this.availableDistributors = const [],
+    this.errorMessage,
+    this.busy = false,
+    this.permissionGranted = true,
+    this.initialized = false,
+  });
+
+  final UnifiedPushConfig config;
+  final UnifiedPushStatus status;
+  final List<String> availableDistributors;
+  final String? errorMessage;
+  final bool busy;
+  final bool permissionGranted;
+  final bool initialized;
+
+  UnifiedPushState copyWith({
+    UnifiedPushConfig? config,
+    UnifiedPushStatus? status,
+    List<String>? availableDistributors,
+    String? errorMessage,
+    bool clearError = false,
+    bool? busy,
+    bool? permissionGranted,
+    bool? initialized,
+  }) =>
+      UnifiedPushState(
+        config: config ?? this.config,
+        status: status ?? this.status,
+        availableDistributors:
+            availableDistributors ?? this.availableDistributors,
+        errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+        busy: busy ?? this.busy,
+        permissionGranted: permissionGranted ?? this.permissionGranted,
+        initialized: initialized ?? this.initialized,
+      );
+}
+
+class UnifiedPushNotifier extends Notifier<UnifiedPushState> {
+  StreamSubscription<UnifiedPushEvent>? _eventSub;
+  Timer? _registerTimeoutTimer;
+
+  @override
+  UnifiedPushState build() {
+    _eventSub?.cancel();
+    _registerTimeoutTimer?.cancel();
+    if (UnifiedPushService.isSupportedPlatform) {
+      _eventSub = UnifiedPushService.instance.events.listen(_onPushEvent);
+      ref.onDispose(() {
+        _eventSub?.cancel();
+        _eventSub = null;
+        _registerTimeoutTimer?.cancel();
+        _registerTimeoutTimer = null;
+      });
+      Future.microtask(_loadInitial);
+    }
+    return const UnifiedPushState();
+  }
+
+  void _startRegistrationTimeout() {
+    _registerTimeoutTimer?.cancel();
+    _registerTimeoutTimer = Timer(const Duration(seconds: 15), () {
+      if (state.status == UnifiedPushStatus.registering && state.busy) {
+        state = state.copyWith(
+          busy: false,
+          status: UnifiedPushStatus.error,
+          errorMessage:
+              'Keine Antwort vom Distributor erhalten. Bitte öffne kurz deine Distributor-App (z. B. ntfy/Sunup) und prüfe die Verbindung.',
+        );
+      }
+    });
+  }
+
+  void _onPushEvent(UnifiedPushEvent event) {
+    _registerTimeoutTimer?.cancel();
+    final nextConfig = state.config.copyWith(
+      registeredEndpoint: event.endpoint,
+      clearRegisteredEndpoint:
+          event.status == UnifiedPushStatus.disabled ||
+          event.status == UnifiedPushStatus.noDistributor,
+      registeredAccountId: event.accountId,
+    );
+    state = state.copyWith(
+      config: nextConfig,
+      status: event.status,
+      errorMessage: event.errorMessage,
+      clearError: event.errorMessage == null,
+      busy: false,
+    );
+  }
+
+  Future<void> _loadInitial() async {
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final service = UnifiedPushService.instance;
+    final config = await service.loadConfig(db);
+
+    // Strictly respect opt-in: do NOT initialize UnifiedPush or contact any
+    // distributor on startup while push notifications are turned off.
+    if (!config.enabled) {
+      state = state.copyWith(
+        config: config,
+        status: UnifiedPushStatus.disabled,
+        initialized: true,
+      );
+      return;
+    }
+
+    final distributors = await service.listDistributors(db: db, auth: auth);
+    final permitted = await service.areNotificationsEnabled();
+
+    final targetDistributor =
+        (config.distributorId != null && distributors.contains(config.distributorId))
+            ? config.distributorId
+            : (distributors.isNotEmpty ? distributors.first : null);
+
+    if (targetDistributor == null) {
+      state = state.copyWith(
+        config: config,
+        availableDistributors: distributors,
+        status: UnifiedPushStatus.noDistributor,
+        permissionGranted: permitted,
+        initialized: true,
+      );
+      return;
+    }
+
+    state = state.copyWith(
+      config: config,
+      availableDistributors: distributors,
+      status: config.registeredEndpoint != null
+          ? UnifiedPushStatus.active
+          : UnifiedPushStatus.registering,
+      permissionGranted: permitted,
+      initialized: true,
+    );
+
+    // Re-register with the saved distributor on startup per UnifiedPush spec
+    // for the account that owns the subscription (falling back to active).
+    final accounts = await db.getAccounts();
+    AccountSession? owner;
+    if (config.registeredAccountId != null) {
+      for (final a in accounts) {
+        if (a.id == config.registeredAccountId) {
+          owner = a;
+          break;
+        }
+      }
+    }
+    owner ??= ref.read(accountsProvider).activeAccount ??
+        await db.getActiveAccount();
+    if (owner != null && owner.authType == AuthType.oauth) {
+      try {
+        await service.registerForAccount(
+          db: db,
+          auth: auth,
+          account: owner,
+          distributorId: targetDistributor,
+        );
+      } catch (e) {
+        state = state.copyWith(
+          status: UnifiedPushStatus.error,
+          errorMessage: e.toString(),
+        );
+      }
+    }
+  }
+
+  /// Refreshes the list of installed UnifiedPush distributors on the device.
+  Future<List<String>> refreshDistributors() async {
+    if (!UnifiedPushService.isSupportedPlatform) return const [];
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final service = UnifiedPushService.instance;
+    final distributors = await service.listDistributors(db: db, auth: auth);
+    final permitted = await service.areNotificationsEnabled();
+    state = state.copyWith(
+      availableDistributors: distributors,
+      permissionGranted: permitted,
+      initialized: true,
+    );
+    return distributors;
+  }
+
+  /// Enables or disables UnifiedPush notifications (strict opt-in).
+  Future<void> setEnabled(bool enabled) async {
+    if (!UnifiedPushService.isSupportedPlatform) return;
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final service = UnifiedPushService.instance;
+    final accState = ref.read(accountsProvider);
+    final active = accState.activeAccount;
+
+    if (!enabled) {
+      state = state.copyWith(busy: true, clearError: true);
+      final targetAccountId =
+          state.config.registeredAccountId ?? active?.id;
+      final nextConfig = state.config.copyWith(
+        enabled: false,
+        clearRegisteredEndpoint: true,
+        clearRegisteredAccountId: true,
+      );
+      await service.saveConfig(db, nextConfig);
+      if (targetAccountId != null && targetAccountId.isNotEmpty) {
+        await service.unregisterForAccount(
+          db: db,
+          auth: auth,
+          accountId: targetAccountId,
+          client: ref.read(apiClientProvider),
+        );
+      }
+      state = state.copyWith(
+        config: nextConfig,
+        status: UnifiedPushStatus.disabled,
+        busy: false,
+        clearError: true,
+      );
+      return;
+    }
+
+    if (active == null || !accState.isLoggedIn) {
+      state = state.copyWith(
+        status: UnifiedPushStatus.error,
+        errorMessage: 'Bitte zuerst mit einem Konto anmelden.',
+      );
+      return;
+    }
+
+    if (active.authType != AuthType.oauth) {
+      state = state.copyWith(
+        status: UnifiedPushStatus.error,
+        errorMessage:
+            'Push-Benachrichtigungen benötigen OAuth (App-Passwort / Basic Auth unterstützt kein WebPush).',
+      );
+      return;
+    }
+
+    state = state.copyWith(busy: true, clearError: true);
+    final distributors = await service.listDistributors(db: db, auth: auth);
+    if (distributors.isEmpty) {
+      state = state.copyWith(
+        availableDistributors: const [],
+        status: UnifiedPushStatus.noDistributor,
+        busy: false,
+        errorMessage:
+            'Kein UnifiedPush-Distributor gefunden. Bitte installiere zuerst z. B. ntfy oder Sunup.',
+      );
+      return;
+    }
+
+    final chosen = (state.config.distributorId != null &&
+            distributors.contains(state.config.distributorId))
+        ? state.config.distributorId!
+        : distributors.first;
+
+    final granted = await service.requestNotificationPermission();
+    final nextConfig = state.config.copyWith(
+      enabled: true,
+      distributorId: chosen,
+      registeredAccountId: active.id,
+      clearRegisteredEndpoint: true,
+    );
+    await service.saveConfig(db, nextConfig);
+
+    state = state.copyWith(
+      config: nextConfig,
+      availableDistributors: distributors,
+      status: UnifiedPushStatus.registering,
+      permissionGranted: granted,
+      busy: true,
+      clearError: true,
+    );
+
+    try {
+      _startRegistrationTimeout();
+      await service.registerForAccount(
+        db: db,
+        auth: auth,
+        account: active,
+        distributorId: chosen,
+      );
+    } catch (e) {
+      _registerTimeoutTimer?.cancel();
+      state = state.copyWith(
+        status: UnifiedPushStatus.error,
+        errorMessage: e.toString(),
+        busy: false,
+      );
+    }
+  }
+
+  /// Selects a specific UnifiedPush distributor. If Push is already enabled,
+  /// cleanly migrates the subscription to the newly chosen distributor.
+  Future<void> selectDistributor(String distributorId) async {
+    if (!UnifiedPushService.isSupportedPlatform) return;
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final service = UnifiedPushService.instance;
+    final prevDistributor = state.config.distributorId;
+
+    final updated = state.config.copyWith(
+      distributorId: distributorId,
+      clearRegisteredEndpoint: prevDistributor != distributorId,
+    );
+    await service.saveConfig(db, updated);
+    state = state.copyWith(config: updated, clearError: true);
+
+    if (!updated.enabled) return;
+
+    final active = ref.read(accountsProvider).activeAccount;
+    if (active == null || active.authType != AuthType.oauth) return;
+
+    state = state.copyWith(
+      busy: true,
+      status: UnifiedPushStatus.registering,
+      clearError: true,
+    );
+    try {
+      if (prevDistributor != null && prevDistributor != distributorId) {
+        await service.unregisterForAccount(
+          db: db,
+          auth: auth,
+          accountId: updated.registeredAccountId ?? active.id,
+          client: ref.read(apiClientProvider),
+        );
+      }
+      _startRegistrationTimeout();
+      await service.registerForAccount(
+        db: db,
+        auth: auth,
+        account: active,
+        distributorId: distributorId,
+      );
+    } catch (e) {
+      _registerTimeoutTimer?.cancel();
+      state = state.copyWith(
+        status: UnifiedPushStatus.error,
+        errorMessage: e.toString(),
+        busy: false,
+      );
+    }
+  }
+
+  /// Moves an active UnifiedPush subscription to the currently active OAuth account.
+  Future<void> switchToActiveAccount() async {
+    if (!UnifiedPushService.isSupportedPlatform || !state.config.enabled) return;
+    final active = ref.read(accountsProvider).activeAccount;
+    if (active == null || active.authType != AuthType.oauth) return;
+    final distributorId = state.config.distributorId ??
+        (state.availableDistributors.isNotEmpty
+            ? state.availableDistributors.first
+            : null);
+    if (distributorId == null) return;
+
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final service = UnifiedPushService.instance;
+    final oldAccountId = state.config.registeredAccountId;
+
+    state = state.copyWith(
+      busy: true,
+      status: UnifiedPushStatus.registering,
+      clearError: true,
+    );
+    try {
+      if (oldAccountId != null && oldAccountId != active.id) {
+        await service.unregisterForAccount(
+          db: db,
+          auth: auth,
+          accountId: oldAccountId,
+        );
+      }
+      final nextConfig = state.config.copyWith(
+        registeredAccountId: active.id,
+        clearRegisteredEndpoint: true,
+      );
+      await service.saveConfig(db, nextConfig);
+      state = state.copyWith(config: nextConfig);
+      _startRegistrationTimeout();
+      await service.registerForAccount(
+        db: db,
+        auth: auth,
+        account: active,
+        distributorId: distributorId,
+      );
+    } catch (e) {
+      _registerTimeoutTimer?.cancel();
+      state = state.copyWith(
+        status: UnifiedPushStatus.error,
+        errorMessage: e.toString(),
+        busy: false,
+      );
+    }
+  }
+
+  /// Updates alert categories locally and pushes them to `/api/v1/push/subscription`
+  /// for the account that owns the active subscription.
+  Future<void> updateAlerts(PushAlertsConfig alerts) async {
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final service = UnifiedPushService.instance;
+    final updated = state.config.copyWith(alerts: alerts);
+    await service.saveConfig(db, updated);
+    state = state.copyWith(config: updated);
+
+    if (!updated.enabled || updated.registeredEndpoint == null) return;
+    final active = ref.read(accountsProvider).activeAccount;
+    final targetAccountId = updated.registeredAccountId ?? active?.id;
+    if (targetAccountId == null || targetAccountId.isEmpty) return;
+    try {
+      await service.updateAlertsForAccount(
+        db: db,
+        auth: auth,
+        accountId: targetAccountId,
+        alerts: alerts,
+        activeClient: ref.read(apiClientProvider),
+        activeAccountId: active?.id,
+      );
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+    }
+  }
+
+  /// Triggers an immediate local test notification to verify OS permissions & display.
+  Future<bool> sendTestNotification({required bool isGerman}) async {
+    if (!UnifiedPushService.isSupportedPlatform) return false;
+    final service = UnifiedPushService.instance;
+    final granted = await service.requestNotificationPermission();
+    state = state.copyWith(permissionGranted: granted);
+    if (!granted) return false;
+    await service.showLocalNotification(
+      id: 9001,
+      title: isGerman ? 'Rarounic Test-Benachrichtigung' : 'Rarounic Test Notification',
+      body: isGerman
+          ? 'Lokale Benachrichtigungen funktionieren einwandfrei.'
+          : 'Local notifications are working properly.',
+    );
+    return true;
+  }
+
+  Future<void> handleAccountLogout(String accountId) async {
+    if (!UnifiedPushService.isSupportedPlatform) return;
+    if (state.config.registeredAccountId != accountId && !state.config.enabled) {
+      return;
+    }
+    final db = ref.read(localDatabaseProvider);
+    final auth = ref.read(authServiceProvider);
+    final service = UnifiedPushService.instance;
+    await service.unregisterForAccount(
+      db: db,
+      auth: auth,
+      accountId: accountId,
+      client: ref.read(apiClientProvider),
+    );
+    final cleared = state.config.copyWith(
+      enabled: false,
+      clearRegisteredEndpoint: true,
+      clearRegisteredAccountId: true,
+    );
+    await service.saveConfig(db, cleared);
+    state = state.copyWith(
+      config: cleared,
+      status: UnifiedPushStatus.disabled,
+      busy: false,
+      clearError: true,
+    );
+  }
+}
+
+final unifiedPushProvider =
+    NotifierProvider<UnifiedPushNotifier, UnifiedPushState>(UnifiedPushNotifier.new);

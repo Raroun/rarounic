@@ -11,6 +11,7 @@ import '../../app/theme.dart';
 import '../../core/auth/master_password_service.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
+import '../../core/push/unified_push_service.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/storage/linux_renderer_pref.dart';
 import '../../core/xmpp/xmpp_models.dart';
@@ -372,6 +373,9 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
   // Tab 2 (Moderation) state
   bool _loadingMod = true;
   List<FriendicaAccount> _blocked = const [];
+
+  // Tab 3 (App Settings) quick-category filter (`all` | `appearance` | `streams` | `comms` | `data`)
+  String _appCategory = 'all';
   List<FriendicaAccount> _muted = const [];
   String? _modError;
 
@@ -1336,675 +1340,717 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
   }
 
   // ---------------------------------------------------------------------------
-  // Tab 3: Local App Design, Timeline Defaults, XMPP & Offline SQLite Cache
+  // Tab 3: Local App Settings (cleanly grouped into 4 scannable categories)
   // ---------------------------------------------------------------------------
+
+  Widget _buildAppSectionHeader(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: cs.primary),
+          const SizedBox(width: 7),
+          Text(
+            title.toUpperCase(),
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.7,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildAppDesignTab(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final themeMode = ref.watch(themeModeProvider);
     final accent = ref.watch(appAccentProvider);
     final order = ref.watch(timelineOrderProvider);
+    final textScale = ref.watch(textScaleProvider);
+    final textScalePct = (textScale * 100).round();
+    final spellCheckEnabled = ref.watch(spellCheckEnabledProvider);
+    final subBar = ref.watch(streamSubBarConfigProvider);
+    final subBarNotifier = ref.read(streamSubBarConfigProvider.notifier);
     final xmpp = ref.watch(xmppProvider);
     final active = ref.watch(accountsProvider).activeAccount;
     final selectedLocale = ref.watch(appLocaleProvider);
     final localeChoice = selectedLocale?.languageCode ?? 'auto';
+    final showLinuxRenderer = !kIsWeb && Platform.isLinux;
+
+    bool showCat(String id) => _appCategory == 'all' || _appCategory == id;
+
+    final categories = <({String id, IconData icon, String label})>[
+      (id: 'all', icon: Icons.apps_rounded, label: context.tr('Alle', 'All')),
+      (
+        id: 'appearance',
+        icon: Icons.palette_outlined,
+        label: context.tr('Darstellung', 'Appearance'),
+      ),
+      (
+        id: 'streams',
+        icon: Icons.view_stream_outlined,
+        label: context.tr('Streams & Editor', 'Streams & Editor'),
+      ),
+      (
+        id: 'comms',
+        icon: Icons.notifications_outlined,
+        label: UnifiedPushService.isSupportedPlatform
+            ? context.tr('Push & Chat', 'Push & Chat')
+            : context.tr('Chat', 'Chat'),
+      ),
+      (
+        id: 'data',
+        icon: Icons.shield_outlined,
+        label: context.tr('Daten & Sicherheit', 'Data & Security'),
+      ),
+    ];
+
+    String orderLabel(TimelineOrder o) => switch (o) {
+          TimelineOrder.commented => context.tr('Aktivität', 'Activity'),
+          TimelineOrder.received => context.tr('Empfangen', 'Received'),
+          TimelineOrder.created => context.tr('Erstellt', 'Created'),
+          TimelineOrder.changed => context.tr('Geändert', 'Changed'),
+          TimelineOrder.edited => context.tr('Bearbeitet', 'Edited'),
+          TimelineOrder.id => 'ID',
+        };
+
+    String orderDescription(TimelineOrder o) => switch (o) {
+          TimelineOrder.commented => context.tr(
+              'Neueste Kommentare zuerst (Thread-Aktivität)',
+              'Latest comments first (thread activity)',
+            ),
+          TimelineOrder.received => context.tr(
+              'Nach Empfangszeitpunkt auf deinem Server',
+              'By time received on your server',
+            ),
+          TimelineOrder.created => context.tr(
+              'Nach Erstellungszeitpunkt des Beitrags',
+              'By original post creation time',
+            ),
+          TimelineOrder.changed => context.tr(
+              'Nach letzter Aktivität oder Änderung',
+              'By latest activity or change',
+            ),
+          TimelineOrder.edited => context.tr(
+              'Nach letzter Bearbeitung des Beitrags',
+              'By last edit time',
+            ),
+          TimelineOrder.id => context.tr(
+              'Chronologisch nach Beitrags-ID',
+              'Chronologically by post ID',
+            ),
+        };
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 780),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Language / Sprache (Auto OS Detection + Manual Override)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.translate_rounded, color: cs.primary, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            context.tr('Sprache / Language', 'Language / Sprache'),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        context.tr(
-                          'Standardmäßig erkennt Rarounic automatisch die Sprache deines Betriebssystems (Deutsch bei deutschen Systemen, sonst Englisch).',
-                          'By default, Rarounic automatically detects your operating system language (German on German systems, English otherwise).',
+              // Quick category filter pills
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: categories.map((cat) {
+                    final selected = _appCategory == cat.id;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        showCheckmark: false,
+                        avatar: Icon(
+                          cat.icon,
+                          size: 16,
+                          color: selected ? cs.onSecondaryContainer : cs.onSurfaceVariant,
                         ),
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
+                        label: Text(cat.label),
+                        selected: selected,
+                        onSelected: (_) => setState(() => _appCategory = cat.id),
                       ),
-                      const SizedBox(height: 12),
-                      SegmentedButton<String>(
-                        segments: [
-                          ButtonSegment(
-                            value: 'auto',
-                            icon: const Icon(Icons.auto_mode_rounded, size: 16),
-                            label: Text(context.tr('Automatisch', 'Auto (System)')),
-                          ),
-                          const ButtonSegment(
-                            value: 'de',
-                            label: Text('Deutsch'),
-                          ),
-                          const ButtonSegment(
-                            value: 'en',
-                            label: Text('English'),
-                          ),
-                        ],
-                        selected: {localeChoice},
-                        onSelectionChanged: (s) {
-                          final v = s.first;
-                          ref
-                              .read(appLocaleProvider.notifier)
-                              .setLocale(v == 'auto' ? null : Locale(v));
-                        },
-                      ),
-                    ],
-                  ),
+                    );
+                  }).toList(),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
 
-              // Design & Theme
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr('Erscheinungsbild & Farbwelt', 'Appearance & Color Theme'),
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        themeMode == ThemeMode.system
-                            ? context.tr(
-                                'Folgt automatisch dem Hell-/Dunkel-Schema deines Geräts (aktuell: ${Theme.of(context).brightness == Brightness.dark ? 'Dunkel' : 'Hell'}).',
-                                'Automatically follows your device’s Light/Dark appearance (currently: ${Theme.of(context).brightness == Brightness.dark ? 'Dark' : 'Light'}).',
-                              )
-                            : context.tr(
-                                'Wähle Dunkel, Hell oder „System“, um automatisch dem Anzeige-Schema deines Geräts zu folgen.',
-                                'Choose Dark, Light, or “System” to automatically follow your device’s appearance.',
-                              ),
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 12),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        secondary: Icon(Icons.brightness_auto_rounded, color: cs.primary),
-                        title: Text(
-                          context.tr(
-                            'System-Anzeigeschema übernehmen',
-                            'Follow system appearance',
-                          ),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          context.tr(
-                            'Passt Hell und Dunkel automatisch an dein Gerät an',
-                            'Automatically switches between Light and Dark with your device',
-                          ),
-                        ),
-                        value: themeMode == ThemeMode.system,
-                        onChanged: (followSystem) {
-                          if (followSystem) {
-                            ref.read(themeModeProvider.notifier).setTheme(ThemeMode.system);
-                          } else {
-                            final currentBrightness = Theme.of(context).brightness;
-                            ref.read(themeModeProvider.notifier).setTheme(
-                                  currentBrightness == Brightness.dark
-                                      ? ThemeMode.dark
-                                      : ThemeMode.light,
-                                );
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      SegmentedButton<ThemeMode>(
-                        showSelectedIcon: false,
-                        segments: [
-                          ButtonSegment(
-                            value: ThemeMode.dark,
-                            icon: const Icon(Icons.dark_mode_rounded, size: 16),
-                            label: Text(context.tr('Dunkel', 'Dark')),
-                          ),
-                          ButtonSegment(
-                            value: ThemeMode.light,
-                            icon: const Icon(Icons.light_mode_rounded, size: 16),
-                            label: Text(context.tr('Hell', 'Light')),
-                          ),
-                          ButtonSegment(
-                            value: ThemeMode.system,
-                            icon: const Icon(Icons.brightness_auto_rounded, size: 16),
-                            label: Text(context.tr('System', 'System')),
-                          ),
-                        ],
-                        selected: {themeMode},
-                        onSelectionChanged: (s) =>
-                            ref.read(themeModeProvider.notifier).setTheme(s.first),
-                      ),
-                      const SizedBox(height: 16),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: AppAccent.values.map((a) {
-                          final selected = a == accent;
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: () => ref.read(appAccentProvider.notifier).setAccent(a),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? a.primary.withValues(alpha: 0.22)
-                                    : cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: selected
-                                      ? a.primary
-                                      : cs.outlineVariant.withValues(alpha: 0.4),
-                                  width: selected ? 2 : 1,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  CircleAvatar(radius: 9, backgroundColor: a.primary),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    a.label,
-                                    style: TextStyle(
-                                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
+              // ---------------------------------------------------------------
+              // 1. DARSTELLUNG & SPRACHE
+              // ---------------------------------------------------------------
+              if (showCat('appearance')) ...[
+                _buildAppSectionHeader(
+                  context,
+                  icon: Icons.palette_outlined,
+                  title: context.tr('Darstellung & Sprache', 'Appearance & Language'),
                 ),
-              ),
-              const SizedBox(height: 16),
-
-              // Font Size Slider (85% - 130%)
-              Builder(
-                builder: (ctx) {
-                  final textScale = ref.watch(textScaleProvider);
-                  final pct = (textScale * 100).round();
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.format_size_rounded, color: cs.primary, size: 20),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  ctx.tr('Schriftgröße', 'Font size'),
-                                  style: Theme.of(ctx)
-                                      .textTheme
-                                      .titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: cs.primary.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '$pct %',
-                                  style: TextStyle(
-                                    color: cs.primary,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                              ),
-                              if (pct != 100) ...[
-                                const SizedBox(width: 6),
-                                TextButton(
-                                  style: TextButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  onPressed: () =>
-                                      ref.read(textScaleProvider.notifier).setScale(1.0),
-                                  child: Text(ctx.tr('Standard', 'Reset')),
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            ctx.tr(
-                              'Skaliert Texte in der gesamten App (85 % – 130 %) für angenehmes Lesen auf Desktop, Tablet und Smartphone.',
-                              'Scales text across the entire app (85% – 130%) for comfortable reading on desktop, tablet, and phone.',
-                            ),
-                            style: Theme.of(ctx)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: cs.onSurfaceVariant),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              const Text('A', style: TextStyle(fontSize: 12)),
-                              Expanded(
-                                child: Slider(
-                                  value: textScale,
-                                  min: 0.85,
-                                  max: 1.30,
-                                  divisions: 9,
-                                  label: '$pct %',
-                                  onChanged: (v) =>
-                                      ref.read(textScaleProvider.notifier).setScale(v),
-                                ),
-                              ),
-                              const Text('A', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // Local OS Spell Checking Toggle
-              Builder(
-                builder: (ctx) {
-                  final spellCheckEnabled = ref.watch(spellCheckEnabledProvider);
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                      child: SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        secondary: Icon(Icons.spellcheck_rounded, color: cs.primary),
-                        title: Text(
-                          ctx.tr('Rechtschreibprüfung', 'Spell checking'),
-                          style: Theme.of(ctx)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          ctx.tr(
-                            'Prüft Tippfehler 100 % lokal über dein Betriebssystem (ohne Cloud). BBCode, Links & @Erwähnungen werden ignoriert.',
-                            'Checks typos 100% locally via your operating system (no cloud). Ignores BBCode, links & @mentions.',
-                          ),
-                        ),
-                        value: spellCheckEnabled,
-                        onChanged: (v) => ref.read(spellCheckEnabledProvider.notifier).set(v),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              if (!kIsWeb && Platform.isLinux) ...[
-                const SizedBox(height: 16),
-                const _LinuxRendererSettingsCard(),
-              ],
-              const SizedBox(height: 16),
-
-              // Default Timeline Order
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr(
-                          'Standard-Timeline-Sortierung (Friendica-nativ)',
-                          'Default Timeline Sorting (Friendica-native)',
-                        ),
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 8),
-                      ...TimelineOrder.values.map(
-                        (o) => ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            order == o
-                                ? Icons.radio_button_checked_rounded
-                                : Icons.radio_button_off_rounded,
-                            color: order == o ? cs.primary : cs.onSurfaceVariant,
-                          ),
-                          title: Text(
-                            switch (o) {
-                              TimelineOrder.commented => context.tr('Aktivität', 'Activity'),
-                              TimelineOrder.received => context.tr('Empfangen', 'Received'),
-                              TimelineOrder.created => context.tr('Erstellt', 'Created'),
-                              TimelineOrder.changed => context.tr('Geändert', 'Changed'),
-                              TimelineOrder.edited => context.tr('Bearbeitet', 'Edited'),
-                              TimelineOrder.id => 'ID',
-                            },
-                          ),
-                          subtitle: Text(
-                            switch (o) {
-                              TimelineOrder.commented => context.tr(
-                                  'Neueste Kommentare zuerst (Thread-Aktivität)',
-                                  'Latest comments first (thread activity)',
-                                ),
-                              TimelineOrder.received => context.tr(
-                                  'Nach Empfangszeitpunkt auf deinem Server',
-                                  'By time received on your server',
-                                ),
-                              TimelineOrder.created => context.tr(
-                                  'Nach Erstellungszeitpunkt des Beitrags',
-                                  'By original post creation time',
-                                ),
-                              TimelineOrder.changed => context.tr(
-                                  'Nach letzter Aktivität oder Änderung',
-                                  'By latest activity or change',
-                                ),
-                              TimelineOrder.edited => context.tr(
-                                  'Nach letzter Bearbeitung des Beitrags',
-                                  'By last edit time',
-                                ),
-                              TimelineOrder.id => context.tr(
-                                  'Chronologisch nach Beitrags-ID',
-                                  'Chronologically by post ID',
-                                ),
-                            },
-                          ),
-                          onTap: () => ref.read(timelineOrderProvider.notifier).setOrder(o),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Stream Sub-Bar visibility & customization
-              Builder(
-                builder: (ctx) {
-                  final subBar = ref.watch(streamSubBarConfigProvider);
-                  final notifier = ref.read(streamSubBarConfigProvider.notifier);
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            secondary: Icon(Icons.tune_rounded, color: cs.primary),
-                            title: Text(
-                              ctx.tr('Stream-Submenüleiste', 'Stream Sub-Bar'),
-                              style: Theme.of(ctx)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Language
+                        Row(
+                          children: [
+                            Icon(Icons.translate_rounded, color: cs.primary, size: 19),
+                            const SizedBox(width: 8),
+                            Text(
+                              context.tr('Sprache / Language', 'Language / Sprache'),
+                              style: Theme.of(context)
                                   .textTheme
-                                  .titleMedium
+                                  .titleSmall
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
-                            subtitle: Text(
-                              ctx.tr(
-                                'Zeigt Sortierung, Persönlich, Lesezeichen und Filter unter der Kopfzeile an. Ausgeblendet bleibt deine Standard-Sortierung aktiv.',
-                                'Shows sorting, Personal, Bookmarks, and filters below the header. When hidden, your default sort order stays active.',
-                              ),
-                            ),
-                            value: subBar.visible,
-                            onChanged: (v) => notifier.update(subBar.copyWith(visible: v)),
-                          ),
-                          if (subBar.visible) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              ctx.tr(
-                                'Sichtbare Elemente in der Leiste:',
-                                'Visible items in the bar:',
-                              ),
-                              style: Theme.of(ctx)
-                                  .textTheme
-                                  .labelMedium
-                                  ?.copyWith(color: cs.onSurfaceVariant),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                FilterChip(
-                                  label: Text(
-                                    ctx.tr('Sortierung', 'Sorting'),
-                                  ),
-                                  selected: subBar.showSortTabs,
-                                  onSelected: (v) =>
-                                      notifier.update(subBar.copyWith(showSortTabs: v)),
-                                ),
-                                FilterChip(
-                                  label: Text(
-                                    ctx.tr('Persönlich', 'Personal'),
-                                  ),
-                                  selected: subBar.showPersonalTab,
-                                  onSelected: (v) =>
-                                      notifier.update(subBar.copyWith(showPersonalTab: v)),
-                                ),
-                                FilterChip(
-                                  label: Text(
-                                    ctx.tr('Lesezeichen', 'Bookmarks'),
-                                  ),
-                                  selected: subBar.showBookmarksTab,
-                                  onSelected: (v) =>
-                                      notifier.update(subBar.copyWith(showBookmarksTab: v)),
-                                ),
-                                FilterChip(
-                                  label: Text(
-                                    ctx.tr('Medien', 'Media'),
-                                  ),
-                                  selected: subBar.showMediaFilter,
-                                  onSelected: (v) =>
-                                      notifier.update(subBar.copyWith(showMediaFilter: v)),
-                                ),
-                                FilterChip(
-                                  label: const Text('Threads'),
-                                  selected: subBar.showThreadsFilter,
-                                  onSelected: (v) =>
-                                      notifier.update(subBar.copyWith(showThreadsFilter: v)),
-                                ),
-                              ],
-                            ),
                           ],
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          segments: [
+                            ButtonSegment(
+                              value: 'auto',
+                              icon: const Icon(Icons.auto_mode_rounded, size: 15),
+                              label: Text(context.tr('Auto', 'Auto')),
+                            ),
+                            const ButtonSegment(value: 'de', label: Text('Deutsch')),
+                            const ButtonSegment(value: 'en', label: Text('English')),
+                          ],
+                          selected: {localeChoice},
+                          onSelectionChanged: (s) {
+                            final v = s.first;
+                            ref
+                                .read(appLocaleProvider.notifier)
+                                .setLocale(v == 'auto' ? null : Locale(v));
+                          },
+                        ),
 
-              // XMPP quick status + SQLite Offline Database
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr(
-                          'XMPP-Chat & Lokale Offline-Datenbank (SQLite + FTS5)',
-                          'XMPP Chat & Local Offline Database (SQLite + FTS5)',
-                        ),
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 12),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.forum_rounded, color: cs.primary),
-                        title: Text(context.tr('Integrierter XMPP-Chat', 'Built-in XMPP Chat')),
-                        subtitle: Text(
-                          xmpp.status == XmppConnectionStatus.connected
-                              ? context.tr(
-                                  'Verbunden als ${xmpp.config?.jid ?? ''}',
-                                  'Connected as ${xmpp.config?.jid ?? ''}',
-                                )
-                              : context.tr(
-                                  'Nicht verbunden – über das Chat-Symbol einblendbar',
-                                  'Not connected — open via the chat icon',
-                                ),
-                        ),
-                        trailing: FilledButton.tonal(
-                          onPressed: () => ref.read(xmppProvider.notifier).setPanelOpen(true),
-                          child: Text(context.tr('Chat öffnen', 'Open chat')),
-                        ),
-                      ),
-                      const Divider(),
-                      if (_cacheStats != null)
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 10,
+                        const Divider(height: 28),
+
+                        // Light / Dark / System theme (single clean control, no duplicate switch)
+                        Row(
                           children: [
-                            _PrefChip(
-                              label: context.tr('Offline-Beiträge (FTS5)', 'Offline posts (FTS5)'),
-                              value: '${_cacheStats!.cachedPosts}',
+                            Icon(Icons.brightness_6_rounded, color: cs.primary, size: 19),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr('Farbschema & Farbwelt', 'Theme & Accent Color'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
                             ),
-                            _PrefChip(
-                              label: context.tr('Entwürfe', 'Drafts'),
-                              value: '${_cacheStats!.drafts}',
-                            ),
-                            _PrefChip(
-                              label: context.tr('Lokale Filter', 'Local filters'),
-                              value: '${_cacheStats!.filters}',
-                            ),
-                            _PrefChip(
-                              label: context.tr('Privatsphäre-Vorlagen', 'Privacy presets'),
-                              value: '${_cacheStats!.presets}',
-                            ),
+                            if (themeMode == ThemeMode.system)
+                              Text(
+                                Theme.of(context).brightness == Brightness.dark
+                                    ? context.tr('System: Dunkel', 'System: Dark')
+                                    : context.tr('System: Hell', 'System: Light'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(color: cs.onSurfaceVariant),
+                              ),
                           ],
                         ),
-                      const SizedBox(height: 14),
-                      OutlinedButton.icon(
-                        onPressed: active == null
-                            ? null
-                            : () async {
-                                await ref
-                                    .read(localDatabaseProvider)
-                                    .clearCachedStatuses(active.id);
-                                await _loadCacheStats();
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        context.tr(
-                                          'Offline-Timeline-Cache geleert (Entwürfe & Filter bleiben erhalten).',
-                                          'Offline timeline cache cleared (drafts & filters kept).',
-                                        ),
+                        const SizedBox(height: 10),
+                        SegmentedButton<ThemeMode>(
+                          showSelectedIcon: false,
+                          segments: [
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              icon: const Icon(Icons.dark_mode_rounded, size: 15),
+                              label: Text(context.tr('Dunkel', 'Dark')),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              icon: const Icon(Icons.light_mode_rounded, size: 15),
+                              label: Text(context.tr('Hell', 'Light')),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.system,
+                              icon: const Icon(Icons.brightness_auto_rounded, size: 15),
+                              label: Text(context.tr('System', 'System')),
+                            ),
+                          ],
+                          selected: {themeMode},
+                          onSelectionChanged: (s) =>
+                              ref.read(themeModeProvider.notifier).setTheme(s.first),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: AppAccent.values.map((a) {
+                            final selected = a == accent;
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => ref.read(appAccentProvider.notifier).setAccent(a),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? a.primary.withValues(alpha: 0.22)
+                                      : cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: selected
+                                        ? a.primary
+                                        : cs.outlineVariant.withValues(alpha: 0.4),
+                                    width: selected ? 2 : 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CircleAvatar(radius: 8, backgroundColor: a.primary),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      a.label,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                                       ),
                                     ),
-                                  );
-                                }
-                              },
-                        icon: const Icon(Icons.cleaning_services_rounded, size: 18),
-                        label: Text(
-                          context.tr('Offline-Timeline-Cache leeren', 'Clear offline timeline cache'),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
                         ),
-                      ),
-                    ],
+
+                        const Divider(height: 28),
+
+                        // Font size slider
+                        Row(
+                          children: [
+                            Icon(Icons.format_size_rounded, color: cs.primary, size: 19),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr('Schriftgröße', 'Font size'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: cs.primary.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '$textScalePct %',
+                                style: TextStyle(
+                                  color: cs.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            if (textScalePct != 100) ...[
+                              const SizedBox(width: 4),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () =>
+                                    ref.read(textScaleProvider.notifier).setScale(1.0),
+                                child: Text(context.tr('Standard', 'Reset')),
+                              ),
+                            ],
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            const Text('A', style: TextStyle(fontSize: 12)),
+                            Expanded(
+                              child: Slider(
+                                value: textScale,
+                                min: 0.85,
+                                max: 1.30,
+                                divisions: 9,
+                                label: '$textScalePct %',
+                                onChanged: (v) =>
+                                    ref.read(textScaleProvider.notifier).setScale(v),
+                              ),
+                            ),
+                            const Text(
+                              'A',
+                              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 22),
+              ],
 
-              // Master Password & Vault Encryption
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            MasterPasswordService.isActive
-                                ? Icons.enhanced_encryption_rounded
-                                : Icons.shield_outlined,
-                            color: MasterPasswordService.isActive
-                                ? const Color(0xFF22C55E)
-                                : cs.primary,
-                            size: 20,
+              // ---------------------------------------------------------------
+              // 2. STREAMS & EDITOR
+              // ---------------------------------------------------------------
+              if (showCat('streams')) ...[
+                _buildAppSectionHeader(
+                  context,
+                  icon: Icons.view_stream_outlined,
+                  title: context.tr('Streams & Editor', 'Streams & Editor'),
+                ),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Compact 1-tap Timeline Order chips + live description
+                        Row(
+                          children: [
+                            Icon(Icons.sort_rounded, color: cs.primary, size: 19),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr(
+                                  'Standard-Timeline-Sortierung',
+                                  'Default Timeline Sorting',
+                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: TimelineOrder.values.map((o) {
+                            final selected = order == o;
+                            return ChoiceChip(
+                              label: Text(orderLabel(o)),
+                              selected: selected,
+                              onSelected: (_) =>
+                                  ref.read(timelineOrderProvider.notifier).setOrder(o),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          orderDescription(order),
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+
+                        const Divider(height: 26),
+
+                        // Stream Sub-Bar visibility & chips
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          secondary: Icon(Icons.tune_rounded, color: cs.primary),
+                          title: Text(
+                            context.tr('Stream-Submenüleiste', 'Stream Sub-Bar'),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            context.tr('Tresor & Master-Kennwort', 'Vault & Master Password'),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
+                          subtitle: Text(
+                            context.tr(
+                              'Sortierung, Persönlich, Lesezeichen & Filter unter der Kopfzeile',
+                              'Sorting, Personal, Bookmarks & filters below the header',
+                            ),
+                          ),
+                          value: subBar.visible,
+                          onChanged: (v) =>
+                              subBarNotifier.update(subBar.copyWith(visible: v)),
+                        ),
+                        if (subBar.visible) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilterChip(
+                                label: Text(context.tr('Sortierung', 'Sorting')),
+                                selected: subBar.showSortTabs,
+                                onSelected: (v) => subBarNotifier
+                                    .update(subBar.copyWith(showSortTabs: v)),
+                              ),
+                              FilterChip(
+                                label: Text(context.tr('Persönlich', 'Personal')),
+                                selected: subBar.showPersonalTab,
+                                onSelected: (v) => subBarNotifier
+                                    .update(subBar.copyWith(showPersonalTab: v)),
+                              ),
+                              FilterChip(
+                                label: Text(context.tr('Lesezeichen', 'Bookmarks')),
+                                selected: subBar.showBookmarksTab,
+                                onSelected: (v) => subBarNotifier
+                                    .update(subBar.copyWith(showBookmarksTab: v)),
+                              ),
+                              FilterChip(
+                                label: Text(context.tr('Medien', 'Media')),
+                                selected: subBar.showMediaFilter,
+                                onSelected: (v) => subBarNotifier
+                                    .update(subBar.copyWith(showMediaFilter: v)),
+                              ),
+                              FilterChip(
+                                label: const Text('Threads'),
+                                selected: subBar.showThreadsFilter,
+                                onSelected: (v) => subBarNotifier
+                                    .update(subBar.copyWith(showThreadsFilter: v)),
+                              ),
+                            ],
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        MasterPasswordService.isActive
-                            ? context.tr(
-                                'Aktiv: Zugangsdaten & OMEMO-Schlüssel sind mit deinem Master-Kennwort (Argon2id + AES-256-GCM + XChaCha20-Poly1305) geschützt und auf jedem PC portabel nutzbar.',
-                                'Active: Credentials & OMEMO keys are protected with your master password (Argon2id + AES-256-GCM + XChaCha20-Poly1305) and portable across PCs.',
-                              )
-                            : context.tr(
-                                'Aktuell über den Betriebssystem-Schlüsselspeicher (DPAPI / Keystore / Keychain) geschützt. Für USB-Sticks oder gemeinsamen PC-Zugriff kannst du zusätzlich ein Master-Kennwort aktivieren.',
-                                'Currently protected via your OS credential store (DPAPI / Keystore / Keychain). For USB drives or shared PCs, you can optionally enable a master password.',
-                              ),
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.tonalIcon(
-                        onPressed: () => _showMasterPasswordDialog(context),
-                        icon: Icon(
-                          MasterPasswordService.isActive
-                              ? Icons.password_rounded
-                              : Icons.lock_outline_rounded,
-                          size: 18,
+
+                        const Divider(height: 26),
+
+                        // Local OS Spell Checking
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          secondary: Icon(Icons.spellcheck_rounded, color: cs.primary),
+                          title: Text(
+                            context.tr('Rechtschreibprüfung', 'Spell checking'),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            context.tr(
+                              '100 % lokal über dein Betriebssystem (ignoriert BBCode, Links & @Erwähnungen)',
+                              '100% local via your OS (ignores BBCode, links & @mentions)',
+                            ),
+                          ),
+                          value: spellCheckEnabled,
+                          onChanged: (v) =>
+                              ref.read(spellCheckEnabledProvider.notifier).set(v),
                         ),
-                        label: Text(
-                          MasterPasswordService.isActive
-                              ? context.tr('Master-Kennwort ändern', 'Change master password')
-                              : context.tr('Master-Kennwort aktivieren', 'Enable master password'),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 22),
+              ],
+
+              // ---------------------------------------------------------------
+              // 3. BENACHRICHTIGUNGEN & CHAT
+              // ---------------------------------------------------------------
+              if (showCat('comms')) ...[
+                _buildAppSectionHeader(
+                  context,
+                  icon: Icons.notifications_outlined,
+                  title: UnifiedPushService.isSupportedPlatform
+                      ? context.tr('Benachrichtigungen & Chat', 'Notifications & Chat')
+                      : context.tr('Kommunikation & Chat', 'Communication & Chat'),
+                ),
+                if (UnifiedPushService.isSupportedPlatform) ...[
+                  const _UnifiedPushSettingsCard(),
+                  const SizedBox(height: 12),
+                ],
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.forum_rounded,
+                        color: xmpp.status == XmppConnectionStatus.connected
+                            ? const Color(0xFF22C55E)
+                            : cs.primary,
+                      ),
+                      title: Text(
+                        context.tr('Integrierter XMPP-Chat', 'Built-in XMPP Chat'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        xmpp.status == XmppConnectionStatus.connected
+                            ? context.tr(
+                                'Verbunden als ${xmpp.config?.jid ?? ''}',
+                                'Connected as ${xmpp.config?.jid ?? ''}',
+                              )
+                            : context.tr(
+                                'Nicht verbunden – über das Chat-Symbol einblendbar',
+                                'Not connected — open via the chat icon',
+                              ),
+                      ),
+                      trailing: FilledButton.tonal(
+                        onPressed: () =>
+                            ref.read(xmppProvider.notifier).setPanelOpen(true),
+                        child: Text(context.tr('Öffnen', 'Open')),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 22),
+              ],
+
+              // ---------------------------------------------------------------
+              // 4. DATEN, SYSTEM & SICHERHEIT
+              // ---------------------------------------------------------------
+              if (showCat('data')) ...[
+                _buildAppSectionHeader(
+                  context,
+                  icon: Icons.shield_outlined,
+                  title: context.tr('Daten, System & Sicherheit', 'Data, System & Security'),
+                ),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Vault & Master Password
+                        Row(
+                          children: [
+                            Icon(
+                              MasterPasswordService.isActive
+                                  ? Icons.enhanced_encryption_rounded
+                                  : Icons.shield_outlined,
+                              color: MasterPasswordService.isActive
+                                  ? const Color(0xFF22C55E)
+                                  : cs.primary,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr('Tresor & Master-Kennwort', 'Vault & Master Password'),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () => _showMasterPasswordDialog(context),
+                              icon: Icon(
+                                MasterPasswordService.isActive
+                                    ? Icons.password_rounded
+                                    : Icons.lock_outline_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                MasterPasswordService.isActive
+                                    ? context.tr('Ändern', 'Change')
+                                    : context.tr('Aktivieren', 'Enable'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          MasterPasswordService.isActive
+                              ? context.tr(
+                                  'Aktiv: Zugangsdaten & OMEMO-Schlüssel sind portabel per Master-Kennwort (Argon2id + AES-256-GCM + XChaCha20-Poly1305) geschützt.',
+                                  'Active: Credentials & OMEMO keys are portably protected with your master password (Argon2id + AES-256-GCM + XChaCha20-Poly1305).',
+                                )
+                              : context.tr(
+                                  'Geschützt über den Betriebssystem-Schlüsselspeicher (DPAPI / Keystore / Keychain). Optionales Master-Kennwort für USB-Sticks oder geteilte PCs.',
+                                  'Protected via your OS credential store (DPAPI / Keystore / Keychain). Optional master password for USB drives or shared PCs.',
+                                ),
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+
+                        const Divider(height: 28),
+
+                        // Local Offline SQLite Cache
+                        Row(
+                          children: [
+                            Icon(Icons.storage_rounded, color: cs.primary, size: 19),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.tr(
+                                  'Lokale Offline-Datenbank (SQLite + FTS5)',
+                                  'Local Offline Database (SQLite + FTS5)',
+                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_cacheStats != null) ...[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              _PrefChip(
+                                label: context.tr('Offline-Beiträge', 'Offline posts'),
+                                value: '${_cacheStats!.cachedPosts}',
+                              ),
+                              _PrefChip(
+                                label: context.tr('Entwürfe', 'Drafts'),
+                                value: '${_cacheStats!.drafts}',
+                              ),
+                              _PrefChip(
+                                label: context.tr('Filter', 'Filters'),
+                                value: '${_cacheStats!.filters}',
+                              ),
+                              _PrefChip(
+                                label: context.tr('Vorlagen', 'Presets'),
+                                value: '${_cacheStats!.presets}',
+                              ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: active == null
+                              ? null
+                              : () async {
+                                  await ref
+                                      .read(localDatabaseProvider)
+                                      .clearCachedStatuses(active.id);
+                                  await _loadCacheStats();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          context.tr(
+                                            'Offline-Timeline-Cache geleert (Entwürfe & Filter bleiben erhalten).',
+                                            'Offline timeline cache cleared (drafts & filters kept).',
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: const Icon(Icons.cleaning_services_rounded, size: 17),
+                          label: Text(
+                            context.tr(
+                              'Offline-Timeline-Cache leeren',
+                              'Clear offline timeline cache',
+                            ),
+                          ),
+                        ),
+
+                        if (showLinuxRenderer) ...[
+                          const Divider(height: 28),
+                          const _LinuxRendererSettingsCard(embedded: true),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -2197,8 +2243,502 @@ class _PrefChip extends StatelessWidget {
   }
 }
 
+class _UnifiedPushSettingsCard extends ConsumerStatefulWidget {
+  const _UnifiedPushSettingsCard();
+
+  @override
+  ConsumerState<_UnifiedPushSettingsCard> createState() =>
+      _UnifiedPushSettingsCardState();
+}
+
+class _UnifiedPushSettingsCardState
+    extends ConsumerState<_UnifiedPushSettingsCard> {
+  bool _refreshingDistributors = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_refreshDistributors);
+  }
+
+  Future<void> _refreshDistributors() async {
+    if (_refreshingDistributors) return;
+    setState(() => _refreshingDistributors = true);
+    try {
+      await ref.read(unifiedPushProvider.notifier).refreshDistributors();
+    } finally {
+      if (mounted) {
+        setState(() => _refreshingDistributors = false);
+      }
+    }
+  }
+
+  (String label, Color color) _statusBadge(
+    BuildContext context,
+    UnifiedPushState pushState,
+    ColorScheme cs,
+  ) {
+    return switch (pushState.status) {
+      UnifiedPushStatus.active => (
+          context.tr('Aktiv', 'Active'),
+          const Color(0xFF22C55E),
+        ),
+      UnifiedPushStatus.registering => (
+          context.tr('Wird verbunden…', 'Connecting…'),
+          cs.primary,
+        ),
+      UnifiedPushStatus.tempUnavailable => (
+          context.tr('Vorübergehend nicht erreichbar', 'Temporarily unavailable'),
+          const Color(0xFFF59E0B),
+        ),
+      UnifiedPushStatus.noDistributor => (
+          context.tr('Kein Distributor', 'No distributor'),
+          const Color(0xFFF59E0B),
+        ),
+      UnifiedPushStatus.error => (
+          context.tr('Fehler', 'Error'),
+          cs.error,
+        ),
+      UnifiedPushStatus.disabled => (
+          context.tr('Aus', 'Off'),
+          cs.onSurfaceVariant,
+        ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final pushState = ref.watch(unifiedPushProvider);
+    final notifier = ref.read(unifiedPushProvider.notifier);
+    final accState = ref.watch(accountsProvider);
+    final activeAccount = accState.activeAccount;
+    final isOAuth = activeAccount?.authType == AuthType.oauth;
+    final registeredAccountId = pushState.config.registeredAccountId;
+    final isDifferentAccount = pushState.config.enabled &&
+        activeAccount != null &&
+        registeredAccountId != null &&
+        registeredAccountId != activeAccount.id;
+    AccountSession? registeredAccount;
+    if (isDifferentAccount) {
+      for (final a in accState.accounts) {
+        if (a.id == registeredAccountId) {
+          registeredAccount = a;
+          break;
+        }
+      }
+    }
+    final (badgeText, badgeColor) = _statusBadge(context, pushState, cs);
+    final alerts = pushState.config.alerts;
+    final distributors = pushState.availableDistributors;
+    final selectedDistributor = pushState.config.distributorId ??
+        (distributors.isNotEmpty ? distributors.first : null);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  pushState.config.enabled
+                      ? Icons.notifications_active_rounded
+                      : Icons.notifications_off_outlined,
+                  color: pushState.status == UnifiedPushStatus.active
+                      ? const Color(0xFF22C55E)
+                      : cs.primary,
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    context.tr(
+                      'Push-Benachrichtigungen (UnifiedPush)',
+                      'Push Notifications (UnifiedPush)',
+                    ),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: badgeColor.withValues(alpha: 0.35)),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: TextStyle(
+                      color: badgeColor,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              context.tr(
+                'Standardmäßig ausgeschaltet. Funktioniert ohne eigene Rarounic-Server direkt zwischen deiner Instanz und deinem selbst gewählten UnifiedPush-Distributor (z. B. ntfy, Sunup oder NextPush).',
+                'Off by default. Works with zero Rarounic relay servers, directly between your instance and your chosen UnifiedPush distributor (e.g. ntfy, Sunup, or NextPush).',
+              ),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 10),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                context.tr(
+                  'Push-Benachrichtigungen aktivieren',
+                  'Enable push notifications',
+                ),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: !isOAuth
+                  ? Text(
+                      context.tr(
+                        'Erfordert OAuth-Anmeldung (mit App-Passwort / Basic Auth nicht verfügbar).',
+                        'Requires OAuth sign-in (unavailable with App Password / Basic Auth).',
+                      ),
+                      style: TextStyle(color: cs.error, fontSize: 12),
+                    )
+                  : Text(
+                      pushState.config.enabled
+                          ? context.tr(
+                              'Echtzeit-Benachrichtigungen über deinen gewählten Distributor',
+                              'Real-time notifications via your chosen distributor',
+                            )
+                          : context.tr(
+                              'Deaktiviert – kein Hintergrund-Push aktiv',
+                              'Disabled — no background push active',
+                            ),
+                    ),
+              secondary: pushState.busy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+              value: pushState.config.enabled,
+              onChanged: (!isOAuth && !pushState.config.enabled) || pushState.busy
+                  ? null
+                  : (v) => notifier.setEnabled(v),
+            ),
+
+            if (isDifferentAccount) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.switch_account_rounded, size: 18, color: cs.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          'Push ist aktuell für ${registeredAccount?.acct ?? 'ein anderes Konto'} registriert.',
+                          'Push is currently registered for ${registeredAccount?.acct ?? 'another account'}.',
+                        ),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    if (isOAuth)
+                      TextButton(
+                        onPressed: pushState.busy
+                            ? null
+                            : () => notifier.switchToActiveAccount(),
+                        child: Text(context.tr('Übernehmen', 'Use this account')),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+
+            if (pushState.errorMessage != null &&
+                pushState.errorMessage!.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: cs.errorContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: cs.error.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  pushState.errorMessage!,
+                  style: TextStyle(color: cs.onErrorContainer, fontSize: 12),
+                ),
+              ),
+            ],
+
+            if (pushState.config.enabled && !pushState.permissionGranted) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: Color(0xFFF59E0B),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          'System-Benachrichtigungsberechtigung wurde noch nicht erteilt.',
+                          'OS notification permission has not been granted yet.',
+                        ),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await UnifiedPushService.instance
+                            .requestNotificationPermission();
+                        await _refreshDistributors();
+                      },
+                      child: Text(context.tr('Erlauben', 'Allow')),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const Divider(height: 22),
+
+            // Distributor Picker
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    context.tr('UnifiedPush-Distributor', 'UnifiedPush Distributor'),
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.tr('Distributoren aktualisieren', 'Refresh distributors'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _refreshingDistributors ? null : _refreshDistributors,
+                  icon: _refreshingDistributors
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 19),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (distributors.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  context.tr(
+                    'Kein UnifiedPush-Distributor installiert. Installiere z. B. ntfy, Sunup oder NextPush (über F-Droid oder den Play Store) und tippe dann oben auf Aktualisieren.',
+                    'No UnifiedPush distributor installed. Install e.g. ntfy, Sunup, or NextPush (via F-Droid or Play Store) and tap Refresh above.',
+                  ),
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              )
+            else
+              ...distributors.map((id) {
+                final selected = selectedDistributor == id;
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    selected
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    color: selected ? cs.primary : cs.onSurfaceVariant,
+                  ),
+                  title: Text(
+                    UnifiedPushService.friendlyDistributorName(id),
+                    style: TextStyle(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                  subtitle: Text(
+                    id,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                  onTap: pushState.busy ? null : () => notifier.selectDistributor(id),
+                );
+              }),
+
+            if (pushState.config.registeredEndpoint != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.link_rounded, size: 15, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        UnifiedPushService.shortenEndpoint(
+                          pushState.config.registeredEndpoint!,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: cs.onSurfaceVariant,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            if (pushState.config.enabled) ...[
+              const Divider(height: 24),
+              Text(
+                context.tr(
+                  'Benachrichtigen bei:',
+                  'Notify me on:',
+                ),
+                style: Theme.of(context)
+                    .textTheme
+                    .labelMedium
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilterChip(
+                    label: Text(
+                      context.tr('Antworten & Erwähnungen', 'Replies & Mentions'),
+                    ),
+                    selected: alerts.mention,
+                    onSelected: (v) =>
+                        notifier.updateAlerts(alerts.copyWith(mention: v)),
+                  ),
+                  FilterChip(
+                    label: Text(context.tr('Likes', 'Favourites')),
+                    selected: alerts.favourite,
+                    onSelected: (v) =>
+                        notifier.updateAlerts(alerts.copyWith(favourite: v)),
+                  ),
+                  FilterChip(
+                    label: Text(context.tr('Teilen / Boosts', 'Reshares / Boosts')),
+                    selected: alerts.reblog,
+                    onSelected: (v) =>
+                        notifier.updateAlerts(alerts.copyWith(reblog: v)),
+                  ),
+                  FilterChip(
+                    label: Text(context.tr('Neue Follower', 'New Followers')),
+                    selected: alerts.follow,
+                    onSelected: (v) =>
+                        notifier.updateAlerts(alerts.copyWith(follow: v)),
+                  ),
+                  FilterChip(
+                    label: Text(context.tr('Folgeanfragen', 'Follow Requests')),
+                    selected: alerts.followRequest,
+                    onSelected: (v) =>
+                        notifier.updateAlerts(alerts.copyWith(followRequest: v)),
+                  ),
+                  FilterChip(
+                    label: Text(context.tr('Umfragen', 'Polls')),
+                    selected: alerts.poll,
+                    onSelected: (v) =>
+                        notifier.updateAlerts(alerts.copyWith(poll: v)),
+                  ),
+                  FilterChip(
+                    label: Text(context.tr('Neue Beiträge', 'New Posts')),
+                    selected: alerts.status,
+                    onSelected: (v) =>
+                        notifier.updateAlerts(alerts.copyWith(status: v)),
+                  ),
+                ],
+              ),
+            ],
+
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final ok = await notifier.sendTestNotification(isGerman: AppL10n.isDe);
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      ok
+                          ? context.tr(
+                              'Test-Benachrichtigung gesendet.',
+                              'Test notification sent.',
+                            )
+                          : context.tr(
+                              'Benachrichtigungsberechtigung wurde vom System verweigert.',
+                              'Notification permission was denied by the OS.',
+                            ),
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.notifications_outlined, size: 18),
+              label: Text(
+                context.tr('Test-Benachrichtigung senden', 'Send test notification'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _LinuxRendererSettingsCard extends StatefulWidget {
-  const _LinuxRendererSettingsCard();
+  const _LinuxRendererSettingsCard({this.embedded = false});
+  final bool embedded;
 
   @override
   State<_LinuxRendererSettingsCard> createState() => _LinuxRendererSettingsCardState();
@@ -2261,75 +2801,77 @@ class _LinuxRendererSettingsCardState extends State<_LinuxRendererSettingsCard> 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.memory_rounded, color: cs.primary, size: 19),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                context.tr('Grafik-Rendering (Linux)', 'Graphics rendering (Linux)'),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          context.tr(
+            'Im Modus „Auto“ nutzt Rarounic die Hardware-GPU und schaltet bei bekannten Nouveau-/X11-Treiberproblemen automatisch auf stabiles Software-Rendering um.',
+            'In "Auto" mode, Rarounic uses hardware GPU acceleration and automatically switches to software rendering when the Nouveau driver is detected under X11 to prevent Xorg crashes.',
+          ),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _runtimeStatusLabel(context),
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: cs.primary,
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<LinuxRendererMode>(
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: [
+            ButtonSegment(
+              value: LinuxRendererMode.auto,
+              label: Text(context.tr('Auto', 'Auto')),
+            ),
+            ButtonSegment(
+              value: LinuxRendererMode.software,
+              label: Text(context.tr('Software', 'Software')),
+            ),
+            ButtonSegment(
+              value: LinuxRendererMode.gpu,
+              label: Text(context.tr('GPU', 'GPU')),
+            ),
+          ],
+          selected: {_mode},
+          onSelectionChanged: _loaded ? (s) => _setMode(s.first) : null,
+        ),
+        if (_changedSinceLaunch) ...[
+          const SizedBox(height: 8),
+          Text(
+            context.tr(
+              'Gespeichert — Änderung wird beim nächsten Neustart von Rarounic aktiv.',
+              'Saved — takes effect the next time you restart Rarounic.',
+            ),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: cs.tertiary),
+          ),
+        ],
+      ],
+    );
+    if (widget.embedded) return content;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.memory_rounded, color: cs.primary, size: 22),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    context.tr('Grafik-Rendering (Linux)', 'Graphics rendering (Linux)'),
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              context.tr(
-                'Im Modus „Auto“ nutzt Rarounic die Hardware-GPU und schaltet bei bekannten Nouveau-/X11-Treiberproblemen automatisch auf stabiles Software-Rendering um.',
-                'In "Auto" mode, Rarounic uses hardware GPU acceleration and automatically switches to software rendering when the Nouveau driver is detected under X11 to prevent Xorg crashes.',
-              ),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _runtimeStatusLabel(context),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: cs.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<LinuxRendererMode>(
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: [
-                ButtonSegment(
-                  value: LinuxRendererMode.auto,
-                  label: Text(context.tr('Auto', 'Auto')),
-                ),
-                ButtonSegment(
-                  value: LinuxRendererMode.software,
-                  label: Text(context.tr('Software', 'Software')),
-                ),
-                ButtonSegment(
-                  value: LinuxRendererMode.gpu,
-                  label: Text(context.tr('GPU', 'GPU')),
-                ),
-              ],
-              selected: {_mode},
-              onSelectionChanged: _loaded ? (s) => _setMode(s.first) : null,
-            ),
-            if (_changedSinceLaunch) ...[
-              const SizedBox(height: 8),
-              Text(
-                context.tr(
-                  'Gespeichert — Änderung wird beim nächsten Neustart von Rarounic aktiv.',
-                  'Saved — takes effect the next time you restart Rarounic.',
-                ),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: cs.tertiary),
-              ),
-            ],
-          ],
-        ),
+        child: content,
       ),
     );
   }

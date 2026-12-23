@@ -2084,6 +2084,124 @@ class FriendicaNotification {
   }
 }
 
+/// Alert category preferences sent to `/api/v1/push/subscription` (`data[alerts]`).
+class PushAlertsConfig {
+  const PushAlertsConfig({
+    this.mention = true,
+    this.favourite = true,
+    this.reblog = true,
+    this.follow = true,
+    this.followRequest = true,
+    this.poll = true,
+    this.status = false,
+  });
+
+  final bool mention;
+  final bool favourite;
+  final bool reblog;
+  final bool follow;
+  final bool followRequest;
+  final bool poll;
+  final bool status;
+
+  Map<String, bool> toApiJson() => {
+        'mention': mention,
+        'favourite': favourite,
+        'reblog': reblog,
+        'follow': follow,
+        'follow_request': followRequest,
+        'poll': poll,
+        'status': status,
+      };
+
+  factory PushAlertsConfig.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const PushAlertsConfig();
+    return PushAlertsConfig(
+      mention: _asBool(json['mention'], fallback: true),
+      favourite: _asBool(json['favourite'], fallback: true),
+      reblog: _asBool(json['reblog'], fallback: true),
+      follow: _asBool(json['follow'], fallback: true),
+      followRequest: _asBool(json['follow_request'], fallback: true),
+      poll: _asBool(json['poll'], fallback: true),
+      status: _asBool(json['status'], fallback: false),
+    );
+  }
+
+  PushAlertsConfig copyWith({
+    bool? mention,
+    bool? favourite,
+    bool? reblog,
+    bool? follow,
+    bool? followRequest,
+    bool? poll,
+    bool? status,
+  }) =>
+      PushAlertsConfig(
+        mention: mention ?? this.mention,
+        favourite: favourite ?? this.favourite,
+        reblog: reblog ?? this.reblog,
+        follow: follow ?? this.follow,
+        followRequest: followRequest ?? this.followRequest,
+        poll: poll ?? this.poll,
+        status: status ?? this.status,
+      );
+
+  bool matchesNotificationType(String type) {
+    return switch (type.toLowerCase()) {
+      'mention' || 'comment' || 'reply' => mention,
+      'favourite' || 'like' => favourite,
+      'reblog' || 'boost' || 'reshare' => reblog,
+      'follow' => follow,
+      'follow_request' => followRequest,
+      'poll' => poll,
+      'status' => status,
+      _ => true,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PushAlertsConfig &&
+      other.mention == mention &&
+      other.favourite == favourite &&
+      other.reblog == reblog &&
+      other.follow == follow &&
+      other.followRequest == followRequest &&
+      other.poll == poll &&
+      other.status == status;
+
+  @override
+  int get hashCode =>
+      Object.hash(mention, favourite, reblog, follow, followRequest, poll, status);
+}
+
+/// Active WebPush subscription returned by `/api/v1/push/subscription`.
+class PushSubscriptionInfo {
+  const PushSubscriptionInfo({
+    required this.id,
+    required this.endpoint,
+    this.serverKey = '',
+    this.alerts = const PushAlertsConfig(),
+  });
+
+  final String id;
+  final String endpoint;
+  final String serverKey;
+  final PushAlertsConfig alerts;
+
+  factory PushSubscriptionInfo.fromJson(Map<String, dynamic> json) {
+    final alertsRaw = json['alerts'];
+    return PushSubscriptionInfo(
+      id: (json['id'] ?? '').toString(),
+      endpoint: json['endpoint']?.toString() ?? '',
+      serverKey: json['server_key']?.toString() ?? '',
+      alerts: alertsRaw is Map
+          ? PushAlertsConfig.fromJson(Map<String, dynamic>.from(alertsRaw))
+          : const PushAlertsConfig(),
+    );
+  }
+}
+
 class PrivacyPreset {
   const PrivacyPreset({
     required this.id,

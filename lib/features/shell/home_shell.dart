@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
+import '../../core/push/unified_push_service.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_provider.dart';
@@ -68,6 +69,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   _Section? _lastSavedSection;
   String? _lastSavedStreamJson;
   Timer? _badgePollTimer;
+  StreamSubscription<String>? _pushTapSub;
+  StreamSubscription<void>? _pushMsgSub;
   final ScrollController _deckScrollCtrl = ScrollController();
   bool _deckCanScrollLeft = false;
   bool _deckCanScrollRight = false;
@@ -77,6 +80,23 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     super.initState();
     _deckScrollCtrl.addListener(_syncDeckScrollButtons);
     Future.microtask(_restoreWorkspace);
+    if (UnifiedPushService.isSupportedPlatform) {
+      // Triggers UnifiedPushNotifier only to check persisted opt-in preference
+      // (remains completely idle when push is disabled — the default).
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(unifiedPushProvider);
+      });
+      _pushTapSub = UnifiedPushService.instance.notificationTaps.listen((_) {
+        if (!mounted) return;
+        setState(() => _section = _Section.notifications);
+        ref.invalidate(unreadNotificationCountProvider);
+      });
+      _pushMsgSub = UnifiedPushService.instance.incomingMessages.listen((_) {
+        if (!mounted) return;
+        ref.invalidate(unreadNotificationCountProvider);
+      });
+    }
     _badgePollTimer = Timer.periodic(const Duration(minutes: 2), (_) {
       if (!mounted) return;
       ref.invalidate(unreadNotificationCountProvider);
@@ -86,6 +106,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   void dispose() {
+    _pushTapSub?.cancel();
+    _pushMsgSub?.cancel();
     _badgePollTimer?.cancel();
     _deckScrollCtrl.removeListener(_syncDeckScrollButtons);
     _deckScrollCtrl.dispose();
@@ -150,6 +172,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         (s) => s.name == savedSec,
         orElse: () => _Section.timeline,
       );
+    }
+
+    // If the app was cold-launched by tapping a local UnifiedPush notification,
+    // open Notifications directly instead of restoring the previous section.
+    if (UnifiedPushService.isSupportedPlatform) {
+      final pushCfg = await UnifiedPushService.instance.loadConfig(db);
+      if (pushCfg.enabled &&
+          await UnifiedPushService.instance.launchedFromNotification()) {
+        nextSec = _Section.notifications;
+      }
     }
 
     TimelineSpec nextStream = _activeStream;
