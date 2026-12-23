@@ -2353,6 +2353,49 @@ void main() {
       expect(resp.data?['ok'], isTrue);
     });
   });
+
+  group('FriendicaStatus.plainText & previewPlainText HTML line breaks', () {
+    test('preserves <br> and </p><p> line breaks instead of gluing adjacent words', () {
+      final mentionReply = FriendicaStatus(
+        id: '1',
+        uri: 'https://example.org/p/1',
+        createdAt: DateTime.utc(2026, 12, 23, 7, 19),
+        content: '<p><a href="https://ex/@weserfeuer">@weserfeuer</a> '
+            '<a href="https://ex/@raroun">@Raroun</a><br />Supi 👍</p>',
+        account: const FriendicaAccount(
+          id: '2',
+          username: 'marcus',
+          acct: 'marcus@friendica.de',
+          displayName: 'Marcus',
+        ),
+      );
+      expect(mentionReply.plainText, '@weserfeuer @Raroun\nSupi 👍');
+      expect(mentionReply.previewPlainText, '@weserfeuer @Raroun\nSupi 👍');
+
+      final multiParagraph = FriendicaStatus(
+        id: '2',
+        uri: 'https://example.org/p/2',
+        createdAt: DateTime.utc(2026, 12, 23, 5, 28),
+        content: '<p><a href="https://ex/@dieter">@Dieter Fröhling</a><br>'
+            'Im Playstore noch nicht verfügbar.</p>'
+            '<p>F-Droid verlangt 6 Monate.</p>',
+        account: const FriendicaAccount(
+          id: '3',
+          username: 'raroun',
+          acct: 'raroun@example.org',
+          displayName: 'Raroun',
+        ),
+      );
+      expect(
+        multiParagraph.plainText,
+        '@Dieter Fröhling\nIm Playstore noch nicht verfügbar.\n\nF-Droid verlangt 6 Monate.',
+      );
+      expect(
+        multiParagraph.previewPlainText,
+        '@Dieter Fröhling\nIm Playstore noch nicht verfügbar.\nF-Droid verlangt 6 Monate.',
+      );
+    });
+  });
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {

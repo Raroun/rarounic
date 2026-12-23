@@ -769,15 +769,56 @@ class FriendicaStatus {
         h.contains('[event-summary]');
   }
 
-  /// Plaintext extract used for FTS5 search indexing and local filtering.
+  /// Converts Friendica/Mastodon HTML into clean plain text while preserving
+  /// line breaks (`<br>`) and paragraph/block boundaries (`</p>`, `</div>`,
+  /// `</li>`, `</blockquote>`, `</h1..6>`, `</tr>`, `<hr>`).
+  ///
+  /// Plain `html_parser.parse(html).body?.text` concatenates adjacent block
+  /// elements and `<br>` tags with no separator at all (turning
+  /// `@Raroun<br>Supi` into `@RarounSupi`).
+  static String htmlToPlainText(String html) {
+    if (html.isEmpty) return '';
+    final prepared = html
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        // Explicit line breaks (<br>, <br/>, <br />) — consume optional
+        // pretty-print newline immediately following the tag so we don't double it.
+        .replaceAll(RegExp(r'<br\s*/?>[ \t]*\n?', caseSensitive: false), '\n')
+        // Paragraph / major block closings become a blank-line paragraph break.
+        .replaceAll(
+          RegExp(
+            r'</(?:p|div|blockquote|pre|h[1-6])>[ \t]*\n?',
+            caseSensitive: false,
+          ),
+          '\n\n',
+        )
+        // List items, table rows, and horizontal rules become a single line break.
+        .replaceAll(
+          RegExp(r'(?:</(?:li|tr)>|<hr\s*/?>)[ \t]*\n?', caseSensitive: false),
+          '\n',
+        );
+    final doc = html_parser.parse(prepared);
+    final raw = (doc.body?.text ?? '').replaceAll('\u00A0', ' ');
+    return raw
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .replaceAll(RegExp(r'[ \t]*\n[ \t]*'), '\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  }
+
+  /// Plaintext extract used for FTS5 search indexing, copy-text, and filtering.
   String get plainText {
-    final doc = html_parser.parse(richHtml);
-    final body = doc.body?.text ?? '';
+    final body = htmlToPlainText(richHtml);
     return [effectiveTitle, effectiveContentWarning, body]
         .where((s) => s.trim().isNotEmpty)
         .join('\n')
         .trim();
   }
+
+  /// Compact multi-line preview (e.g. for Notifications): keeps single line
+  /// breaks from `<br>` / paragraphs intact without wasting lines on blank gaps.
+  String get previewPlainText =>
+      plainText.replaceAll(RegExp(r'\n{2,}'), '\n').trim();
 
   DateTime get lastActivityAt => friendica?.commentedAt ?? createdAt;
 

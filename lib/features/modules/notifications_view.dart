@@ -670,7 +670,7 @@ class _NotificationTile extends StatelessWidget {
                       ],
                     ),
                     if (notification.status != null &&
-                        notification.status!.plainText.isNotEmpty) ...[
+                        notification.status!.previewPlainText.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Container(
                         width: double.infinity,
@@ -680,8 +680,8 @@ class _NotificationTile extends StatelessWidget {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
-                          notification.status!.plainText,
-                          maxLines: 2,
+                          notification.status!.previewPlainText,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context)
                               .textTheme
