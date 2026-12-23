@@ -787,6 +787,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     required TimelineOrder order,
     String? maxId,
   }) async {
+    final isFriendica = ref.read(serverCapabilitiesProvider).isFriendica;
     switch (spec.kind) {
       case 'home':
         return client.getHomeTimeline(
@@ -794,6 +795,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           maxId: maxId,
           excludeReplies: _excludeReplies,
           onlyMedia: _onlyMedia,
+          backfillSparse: isFriendica,
         );
       case 'personal':
         return client.getPersonalTimeline(maxId: maxId);
@@ -804,6 +806,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           maxId: maxId,
           excludeReplies: _excludeReplies,
           onlyMedia: _onlyMedia,
+          backfillSparse: isFriendica,
         );
       case 'federated':
         return client.getPublicTimeline(
@@ -812,6 +815,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           maxId: maxId,
           excludeReplies: _excludeReplies,
           onlyMedia: _onlyMedia,
+          backfillSparse: isFriendica,
         );
       case 'list':
         return client.getListTimeline(
@@ -820,13 +824,18 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           maxId: maxId,
           excludeReplies: _excludeReplies,
           onlyMedia: _onlyMedia,
+          backfillSparse: isFriendica,
         );
       case 'tag':
         return client.getTagTimeline(spec.param ?? '', maxId: maxId);
       case 'bookmarks':
         return client.getBookmarks(maxId: maxId);
       default:
-        return client.getHomeTimeline(order: order, maxId: maxId);
+        return client.getHomeTimeline(
+          order: order,
+          maxId: maxId,
+          backfillSparse: isFriendica,
+        );
     }
   }
 

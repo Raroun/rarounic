@@ -2621,6 +2621,185 @@ void main() {
       expect((apiJson['expires_in'] as int) >= 300, isTrue);
     });
   });
+
+  group('Timeline sparse-page backfill & non-List response hardening', () {
+    Map<String, dynamic> statusJson(
+      String id, {
+      required String createdAt,
+      String? commentedAt,
+      String? receivedAt,
+    }) =>
+        {
+          'id': id,
+          'uri': 'https://example.org/p/$id',
+          'created_at': createdAt,
+          'content': '<p>Post $id</p>',
+          'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+          'friendica': {
+            'commented_at': ?commentedAt,
+            'received_at': ?receivedAt,
+          },
+        };
+
+    FriendicaApiClient makeClient(
+      ResponseBody Function(RequestOptions options) onFetch,
+    ) {
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.org'));
+      dio.httpClientAdapter = _FlakyKeepAliveAdapter(onFetch: onFetch);
+      return FriendicaApiClient(
+        instanceUrl: 'https://example.org',
+        authorizationHeader: 'Bearer test',
+        dio: dio,
+      );
+    }
+
+    ResponseBody jsonResp(
+      Object body, {
+      String contentType = Headers.jsonContentType,
+      String? linkHeader,
+    }) {
+      return ResponseBody.fromString(
+        body is String ? body : jsonEncode(body),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [contentType],
+          if (linkHeader != null) 'link': [linkHeader],
+        },
+      );
+    }
+
+    test('healthy page (>= 5 items) performs exactly 1 request with zero overhead', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        return jsonResp([
+          for (var i = 1; i <= 6; i++)
+            statusJson('$i', createdAt: '2026-12-23T15:0$i:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(page.items.length, 6);
+      expect(calls.length, 1);
+      expect(calls.first['limit'], 20);
+    });
+
+    test('sparse Friendica commented page widens to limit=60 and skips unfetchable gap', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        final lim = opts.queryParameters['limit'] as int;
+        if (lim <= 20) {
+          return jsonResp([
+            statusJson('101', createdAt: '2026-12-23T10:00:00.000Z', commentedAt: '2026-12-23T15:40:00.000Z'),
+            statusJson('102', createdAt: '2026-12-23T14:00:00.000Z', commentedAt: '2026-12-23T15:39:00.000Z'),
+          ]);
+        }
+        return jsonResp(
+          [
+            for (var i = 101; i <= 112; i++)
+              statusJson('$i', createdAt: '2026-12-23T10:00:00.000Z', commentedAt: '2026-12-23T15:${50 - (i - 101)}:00.000Z'),
+          ],
+          linkHeader:
+              '<https://example.org/api/v1/timelines/home?friendica_order=commented&max_id=2026-12-23T15%3A39%3A00.000Z>; rel="next"',
+        );
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(calls.map((c) => c['limit']).toList(), [20, 60]);
+      expect(page.items.length, 12);
+      expect(page.nextCursor, '2026-12-23T15:39:00.000Z');
+    });
+
+    test('empty limit=20 and limit=60 commented pages widen to limit=120 to recover stream', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        final lim = opts.queryParameters['limit'] as int;
+        if (lim < 120) return jsonResp(const []);
+        return jsonResp([
+          for (var i = 1; i <= 8; i++)
+            statusJson('$i', createdAt: '2026-12-23T12:0$i:00.000Z', commentedAt: '2026-12-23T14:0$i:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(calls.map((c) => c['limit']).toList(), [20, 60, 120]);
+      expect(page.items.length, 8);
+    });
+
+    test('when even limit=120 commented is blocked, falls back to received sorted by latest activity', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        final order = opts.queryParameters['friendica_order'];
+        if (order == 'commented') {
+          return jsonResp([
+            statusJson('201', createdAt: '2026-12-23T08:00:00.000Z', commentedAt: '2026-12-23T15:40:00.000Z'),
+          ]);
+        }
+        // `received` returns posts in received order, NOT commented order.
+        return jsonResp([
+          statusJson('301', createdAt: '2026-12-23T15:30:00.000Z', commentedAt: '2026-12-23T15:30:00.000Z'),
+          statusJson('302', createdAt: '2026-12-23T09:00:00.000Z', commentedAt: '2026-12-23T15:39:00.000Z'),
+          statusJson('303', createdAt: '2026-12-23T14:00:00.000Z', commentedAt: '2026-12-23T15:35:00.000Z'),
+          statusJson('304', createdAt: '2026-12-23T13:00:00.000Z', commentedAt: '2026-12-23T15:10:00.000Z'),
+          statusJson('305', createdAt: '2026-12-23T12:00:00.000Z', commentedAt: '2026-12-23T15:38:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(calls.length, 4);
+      expect(calls.last['friendica_order'], 'received');
+      expect(calls.last['limit'], 40);
+      // Merged and sorted descending by commentedAt (newest activity on top!)
+      expect(page.items.map((s) => s.id).toList(), ['201', '302', '305', '303', '301', '304']);
+      expect(page.nextCursor, '2026-12-23T15:10:00.000Z');
+    });
+
+    test('backfillSparse=false (Mastodon) performs only 1 call even when sparse', () async {
+      var callCount = 0;
+      final client = makeClient((_) {
+        callCount++;
+        return jsonResp([
+          statusJson('1', createdAt: '2026-12-23T15:00:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(
+        order: TimelineOrder.commented,
+        backfillSparse: false,
+      );
+      expect(callCount, 1);
+      expect(page.items.length, 1);
+    });
+
+    test('_fetchStatusTimeline parses text/plain JSON arrays and throws on non-List responses', () async {
+      final plainJsonClient = makeClient((_) => jsonResp(
+            jsonEncode([statusJson('7', createdAt: '2026-12-23T15:00:00.000Z')]),
+            contentType: 'text/plain',
+          ));
+      final okPage = await plainJsonClient.getHomeTimeline(backfillSparse: false);
+      expect(okPage.items.map((s) => s.id).toList(), ['7']);
+
+      final htmlClient = makeClient((_) => jsonResp(
+            '<html><body>PHP Warning: broken</body></html>',
+            contentType: 'text/html',
+          ));
+      await expectLater(
+        () => htmlClient.getHomeTimeline(backfillSparse: false),
+        throwsA(isA<FriendicaApiException>()),
+      );
+
+      final errorObjClient = makeClient((_) => jsonResp({'error': 'Token expired'}));
+      await expectLater(
+        () => errorObjClient.getHomeTimeline(backfillSparse: false),
+        throwsA(
+          isA<FriendicaApiException>().having((e) => e.message, 'message', 'Token expired'),
+        ),
+      );
+    });
+  });
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {
