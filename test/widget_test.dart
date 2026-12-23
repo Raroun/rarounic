@@ -2398,17 +2398,28 @@ void main() {
     });
   });
 
-  group('StreamSubBarConfig (visibility & customization)', () {
-    test('defaults, copyWith, hasAnyItems, and JSON round-trip work cleanly', () {
+  group('StreamSubBarConfig (visibility, order & customization)', () {
+    test('defaults, copyWith, reorderItem, hasAnyItems, and JSON round-trip work cleanly', () {
       const defaults = StreamSubBarConfig();
       expect(defaults.visible, isTrue);
       expect(defaults.hasAnyItems, isTrue);
+      expect(defaults.isDefaultOrder, isTrue);
+      expect(defaults.itemOrder, StreamSubBarConfig.defaultOrder);
 
-      final custom = defaults.copyWith(
-        visible: false,
-        showPersonalTab: false,
-        showThreadsFilter: false,
-      );
+      final reordered = defaults.reorderItem(4, 0); // move `threads` to front
+      expect(reordered.isDefaultOrder, isFalse);
+      expect(reordered.itemOrder, const [
+        StreamSubBarItem.threads,
+        StreamSubBarItem.sort,
+        StreamSubBarItem.personal,
+        StreamSubBarItem.bookmarks,
+        StreamSubBarItem.media,
+      ]);
+
+      final custom = reordered
+          .copyWith(visible: false)
+          .withItemVisible(StreamSubBarItem.personal, false)
+          .withItemVisible(StreamSubBarItem.threads, false);
       final restored = StreamSubBarConfig.fromJson(custom.toJson());
       expect(restored.visible, isFalse);
       expect(restored.showSortTabs, isTrue);
@@ -2416,7 +2427,21 @@ void main() {
       expect(restored.showBookmarksTab, isTrue);
       expect(restored.showMediaFilter, isTrue);
       expect(restored.showThreadsFilter, isFalse);
+      expect(restored.itemOrder, reordered.itemOrder);
       expect(restored.hasAnyItems, isTrue);
+
+      // Legacy JSON without `itemOrder` or with partial/unknown entries merges missing defaults
+      final partial = StreamSubBarConfig.fromJson({
+        'visible': true,
+        'itemOrder': ['media', 'unknown_key', 'media'],
+      });
+      expect(partial.itemOrder, const [
+        StreamSubBarItem.media,
+        StreamSubBarItem.sort,
+        StreamSubBarItem.personal,
+        StreamSubBarItem.bookmarks,
+        StreamSubBarItem.threads,
+      ]);
 
       final empty = const StreamSubBarConfig(
         showSortTabs: false,

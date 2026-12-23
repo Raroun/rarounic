@@ -850,10 +850,27 @@ class TextScaleNotifier extends Notifier<double> {
 final textScaleProvider =
     NotifierProvider<TextScaleNotifier, double>(TextScaleNotifier.new);
 
-/// Persisted visibility & item toggles for the secondary stream sub-bar
-/// directly beneath the timeline header (`Aktivität / Empfangen / Erstellt /
-/// Persönlich / Lesezeichen / Medien / Threads`).
+/// Individual reorderable items in the secondary stream sub-bar.
+enum StreamSubBarItem {
+  sort,
+  personal,
+  bookmarks,
+  media,
+  threads,
+}
+
+/// Persisted visibility, item toggles & display order for the secondary stream
+/// sub-bar directly beneath the timeline header (`Aktivität / Empfangen /
+/// Erstellt / Persönlich / Lesezeichen / Medien / Threads`).
 class StreamSubBarConfig {
+  static const List<StreamSubBarItem> defaultOrder = [
+    StreamSubBarItem.sort,
+    StreamSubBarItem.personal,
+    StreamSubBarItem.bookmarks,
+    StreamSubBarItem.media,
+    StreamSubBarItem.threads,
+  ];
+
   const StreamSubBarConfig({
     this.visible = true,
     this.showSortTabs = true,
@@ -861,6 +878,7 @@ class StreamSubBarConfig {
     this.showBookmarksTab = true,
     this.showMediaFilter = true,
     this.showThreadsFilter = true,
+    this.itemOrder = defaultOrder,
   });
 
   final bool visible;
@@ -869,6 +887,7 @@ class StreamSubBarConfig {
   final bool showBookmarksTab;
   final bool showMediaFilter;
   final bool showThreadsFilter;
+  final List<StreamSubBarItem> itemOrder;
 
   bool get hasAnyItems =>
       showSortTabs ||
@@ -877,6 +896,59 @@ class StreamSubBarConfig {
       showMediaFilter ||
       showThreadsFilter;
 
+  bool get isDefaultOrder {
+    if (itemOrder.length != defaultOrder.length) return false;
+    for (int i = 0; i < defaultOrder.length; i++) {
+      if (itemOrder[i] != defaultOrder[i]) return false;
+    }
+    return true;
+  }
+
+  bool isItemVisible(StreamSubBarItem item) => switch (item) {
+        StreamSubBarItem.sort => showSortTabs,
+        StreamSubBarItem.personal => showPersonalTab,
+        StreamSubBarItem.bookmarks => showBookmarksTab,
+        StreamSubBarItem.media => showMediaFilter,
+        StreamSubBarItem.threads => showThreadsFilter,
+      };
+
+  StreamSubBarConfig withItemVisible(StreamSubBarItem item, bool value) =>
+      switch (item) {
+        StreamSubBarItem.sort => copyWith(showSortTabs: value),
+        StreamSubBarItem.personal => copyWith(showPersonalTab: value),
+        StreamSubBarItem.bookmarks => copyWith(showBookmarksTab: value),
+        StreamSubBarItem.media => copyWith(showMediaFilter: value),
+        StreamSubBarItem.threads => copyWith(showThreadsFilter: value),
+      };
+
+  /// Reorders an item from [oldIndex] to [newIndex] (0..length-1 semantics,
+  /// matching Flutter's `ReorderableListView.onReorderItem`).
+  StreamSubBarConfig reorderItem(int oldIndex, int newIndex) {
+    final normalized = normalizeOrder(itemOrder);
+    if (oldIndex < 0 ||
+        oldIndex >= normalized.length ||
+        newIndex < 0 ||
+        newIndex >= normalized.length ||
+        oldIndex == newIndex) {
+      return this;
+    }
+    final next = List<StreamSubBarItem>.from(normalized);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    return copyWith(itemOrder: next);
+  }
+
+  static List<StreamSubBarItem> normalizeOrder(Iterable<StreamSubBarItem> raw) {
+    final out = <StreamSubBarItem>[];
+    for (final item in raw) {
+      if (!out.contains(item)) out.add(item);
+    }
+    for (final item in defaultOrder) {
+      if (!out.contains(item)) out.add(item);
+    }
+    return List.unmodifiable(out);
+  }
+
   StreamSubBarConfig copyWith({
     bool? visible,
     bool? showSortTabs,
@@ -884,6 +956,7 @@ class StreamSubBarConfig {
     bool? showBookmarksTab,
     bool? showMediaFilter,
     bool? showThreadsFilter,
+    List<StreamSubBarItem>? itemOrder,
   }) =>
       StreamSubBarConfig(
         visible: visible ?? this.visible,
@@ -892,6 +965,8 @@ class StreamSubBarConfig {
         showBookmarksTab: showBookmarksTab ?? this.showBookmarksTab,
         showMediaFilter: showMediaFilter ?? this.showMediaFilter,
         showThreadsFilter: showThreadsFilter ?? this.showThreadsFilter,
+        itemOrder:
+            itemOrder != null ? normalizeOrder(itemOrder) : this.itemOrder,
       );
 
   Map<String, dynamic> toJson() => {
@@ -901,16 +976,33 @@ class StreamSubBarConfig {
         'showBookmarksTab': showBookmarksTab,
         'showMediaFilter': showMediaFilter,
         'showThreadsFilter': showThreadsFilter,
+        'itemOrder': itemOrder.map((e) => e.name).toList(),
       };
 
-  factory StreamSubBarConfig.fromJson(Map<String, dynamic> json) => StreamSubBarConfig(
-        visible: json['visible'] as bool? ?? true,
-        showSortTabs: json['showSortTabs'] as bool? ?? true,
-        showPersonalTab: json['showPersonalTab'] as bool? ?? true,
-        showBookmarksTab: json['showBookmarksTab'] as bool? ?? true,
-        showMediaFilter: json['showMediaFilter'] as bool? ?? true,
-        showThreadsFilter: json['showThreadsFilter'] as bool? ?? true,
-      );
+  factory StreamSubBarConfig.fromJson(Map<String, dynamic> json) {
+    final rawOrder = json['itemOrder'];
+    final parsedOrder = <StreamSubBarItem>[];
+    if (rawOrder is List) {
+      for (final entry in rawOrder) {
+        final name = entry?.toString();
+        for (final candidate in StreamSubBarItem.values) {
+          if (candidate.name == name) {
+            parsedOrder.add(candidate);
+            break;
+          }
+        }
+      }
+    }
+    return StreamSubBarConfig(
+      visible: json['visible'] as bool? ?? true,
+      showSortTabs: json['showSortTabs'] as bool? ?? true,
+      showPersonalTab: json['showPersonalTab'] as bool? ?? true,
+      showBookmarksTab: json['showBookmarksTab'] as bool? ?? true,
+      showMediaFilter: json['showMediaFilter'] as bool? ?? true,
+      showThreadsFilter: json['showThreadsFilter'] as bool? ?? true,
+      itemOrder: normalizeOrder(parsedOrder),
+    );
+  }
 }
 
 class StreamSubBarConfigNotifier extends Notifier<StreamSubBarConfig> {

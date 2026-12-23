@@ -1777,40 +1777,122 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                         ),
                         if (subBar.visible) ...[
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                          SizedBox(
+                            height: 44,
+                            child: ReorderableListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              buildDefaultDragHandles: false,
+                              itemCount: subBar.itemOrder.length,
+                              proxyDecorator: (child, index, animation) => Material(
+                                color: Colors.transparent,
+                                elevation: 4,
+                                borderRadius: BorderRadius.circular(10),
+                                child: child,
+                              ),
+                              onReorderItem: (oldIdx, newIdx) => subBarNotifier.update(
+                                subBar.reorderItem(oldIdx, newIdx),
+                              ),
+                              itemBuilder: (ctx, index) {
+                                final item = subBar.itemOrder[index];
+                                final selected = subBar.isItemVisible(item);
+                                final label = switch (item) {
+                                  StreamSubBarItem.sort =>
+                                    ctx.tr('Sortierung', 'Sorting'),
+                                  StreamSubBarItem.personal =>
+                                    ctx.tr('Persönlich', 'Personal'),
+                                  StreamSubBarItem.bookmarks =>
+                                    ctx.tr('Lesezeichen', 'Bookmarks'),
+                                  StreamSubBarItem.media =>
+                                    ctx.tr('Medien', 'Media'),
+                                  StreamSubBarItem.threads => 'Threads',
+                                };
+                                final isDesktop = !kIsWeb &&
+                                    (Platform.isWindows ||
+                                        Platform.isLinux ||
+                                        Platform.isMacOS);
+                                final chip = Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: Center(
+                                    child: FilterChip(
+                                      showCheckmark: false,
+                                      avatar: ReorderableDragStartListener(
+                                        index: index,
+                                        child: MouseRegion(
+                                          cursor: SystemMouseCursors.grab,
+                                          child: Icon(
+                                            Icons.drag_indicator_rounded,
+                                            size: 16,
+                                            color: selected
+                                                ? cs.onSecondaryContainer
+                                                : cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      label: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (selected) ...[
+                                            Icon(
+                                              Icons.check_rounded,
+                                              size: 15,
+                                              color: cs.onSecondaryContainer,
+                                            ),
+                                            const SizedBox(width: 4),
+                                          ],
+                                          Text(label),
+                                        ],
+                                      ),
+                                      selected: selected,
+                                      onSelected: (v) => subBarNotifier.update(
+                                        subBar.withItemVisible(item, v),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                                return KeyedSubtree(
+                                  key: ValueKey('subbar_item_${item.name}'),
+                                  child: isDesktop
+                                      ? ReorderableDragStartListener(
+                                          index: index,
+                                          child: chip,
+                                        )
+                                      : ReorderableDelayedDragStartListener(
+                                          index: index,
+                                          child: chip,
+                                        ),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
                             children: [
-                              FilterChip(
-                                label: Text(context.tr('Sortierung', 'Sorting')),
-                                selected: subBar.showSortTabs,
-                                onSelected: (v) => subBarNotifier
-                                    .update(subBar.copyWith(showSortTabs: v)),
+                              Expanded(
+                                child: Text(
+                                  context.tr(
+                                    'Tippen zum Ein-/Ausblenden • Ziehen zum Sortieren',
+                                    'Tap to toggle • Drag to reorder',
+                                  ),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(color: cs.onSurfaceVariant),
+                                ),
                               ),
-                              FilterChip(
-                                label: Text(context.tr('Persönlich', 'Personal')),
-                                selected: subBar.showPersonalTab,
-                                onSelected: (v) => subBarNotifier
-                                    .update(subBar.copyWith(showPersonalTab: v)),
-                              ),
-                              FilterChip(
-                                label: Text(context.tr('Lesezeichen', 'Bookmarks')),
-                                selected: subBar.showBookmarksTab,
-                                onSelected: (v) => subBarNotifier
-                                    .update(subBar.copyWith(showBookmarksTab: v)),
-                              ),
-                              FilterChip(
-                                label: Text(context.tr('Medien', 'Media')),
-                                selected: subBar.showMediaFilter,
-                                onSelected: (v) => subBarNotifier
-                                    .update(subBar.copyWith(showMediaFilter: v)),
-                              ),
-                              FilterChip(
-                                label: const Text('Threads'),
-                                selected: subBar.showThreadsFilter,
-                                onSelected: (v) => subBarNotifier
-                                    .update(subBar.copyWith(showThreadsFilter: v)),
-                              ),
+                              if (!subBar.isDefaultOrder)
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () => subBarNotifier.update(
+                                    subBar.copyWith(
+                                      itemOrder: StreamSubBarConfig.defaultOrder,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    context.tr('Reihenfolge zurücksetzen', 'Reset order'),
+                                  ),
+                                ),
                             ],
                           ),
                         ],

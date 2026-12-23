@@ -1529,74 +1529,99 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                  if (isHomeFamily && widget.onSwitchStream != null) ...[
-                    if (subBarConfig.showSortTabs) ...[
-                      if (caps.supportsNativeTimelineOrder) ...[
-                        _StreamTabPill(
-                          label: context.tr('Aktivität', 'Activity'),
-                          icon: Icons.forum_outlined,
-                          selected:
-                              widget.spec.kind == 'home' && order == TimelineOrder.commented,
-                          onTap: () async {
-                            await ref
-                                .read(timelineOrderProvider.notifier)
-                                .setOrder(TimelineOrder.commented);
-                            if (widget.spec.kind != 'home') {
-                              widget.onSwitchStream!(
-                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                              );
-                            } else {
-                              _refreshFromServer(hardReset: true);
-                            }
-                          },
-                        ),
-                        _StreamTabPill(
-                          label: context.tr('Empfangen', 'Received'),
-                          icon: Icons.move_to_inbox_outlined,
-                          selected:
-                              widget.spec.kind == 'home' && order == TimelineOrder.received,
-                          onTap: () async {
-                            await ref
-                                .read(timelineOrderProvider.notifier)
-                                .setOrder(TimelineOrder.received);
-                            if (widget.spec.kind != 'home') {
-                              widget.onSwitchStream!(
-                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                              );
-                            } else {
-                              _refreshFromServer(hardReset: true);
-                            }
-                          },
-                        ),
-                        _StreamTabPill(
-                          label: context.tr('Erstellt', 'Created'),
-                          icon: Icons.schedule_rounded,
-                          selected:
-                              widget.spec.kind == 'home' && order == TimelineOrder.created,
-                          onTap: () async {
-                            await ref
-                                .read(timelineOrderProvider.notifier)
-                                .setOrder(TimelineOrder.created);
-                            if (widget.spec.kind != 'home') {
-                              widget.onSwitchStream!(
-                                const TimelineSpec(kind: 'home', title: 'Netzwerk'),
-                              );
-                            } else {
-                              _refreshFromServer(hardReset: true);
-                            }
-                          },
-                        ),
-                      ] else
-                        _StreamTabPill(
-                          label: context.tr('Netzwerk', 'Home'),
-                          icon: Icons.dynamic_feed_rounded,
-                          selected: widget.spec.kind == 'home',
-                          onTap: () => widget.onSwitchStream!(
-                            const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                  for (final item in subBarConfig.itemOrder) ...[
+                    if (item == StreamSubBarItem.sort && subBarConfig.showSortTabs) ...[
+                      if (isHomeFamily && widget.onSwitchStream != null) ...[
+                        if (caps.supportsNativeTimelineOrder) ...[
+                          _StreamTabPill(
+                            label: context.tr('Aktivität', 'Activity'),
+                            icon: Icons.forum_outlined,
+                            selected:
+                                widget.spec.kind == 'home' && order == TimelineOrder.commented,
+                            onTap: () async {
+                              await ref
+                                  .read(timelineOrderProvider.notifier)
+                                  .setOrder(TimelineOrder.commented);
+                              if (widget.spec.kind != 'home') {
+                                widget.onSwitchStream!(
+                                  const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                                );
+                              } else {
+                                _refreshFromServer(hardReset: true);
+                              }
+                            },
                           ),
-                        ),
-                    ],
-                    if (subBarConfig.showPersonalTab)
+                          _StreamTabPill(
+                            label: context.tr('Empfangen', 'Received'),
+                            icon: Icons.move_to_inbox_outlined,
+                            selected:
+                                widget.spec.kind == 'home' && order == TimelineOrder.received,
+                            onTap: () async {
+                              await ref
+                                  .read(timelineOrderProvider.notifier)
+                                  .setOrder(TimelineOrder.received);
+                              if (widget.spec.kind != 'home') {
+                                widget.onSwitchStream!(
+                                  const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                                );
+                              } else {
+                                _refreshFromServer(hardReset: true);
+                              }
+                            },
+                          ),
+                          _StreamTabPill(
+                            label: context.tr('Erstellt', 'Created'),
+                            icon: Icons.schedule_rounded,
+                            selected:
+                                widget.spec.kind == 'home' && order == TimelineOrder.created,
+                            onTap: () async {
+                              await ref
+                                  .read(timelineOrderProvider.notifier)
+                                  .setOrder(TimelineOrder.created);
+                              if (widget.spec.kind != 'home') {
+                                widget.onSwitchStream!(
+                                  const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                                );
+                              } else {
+                                _refreshFromServer(hardReset: true);
+                              }
+                            },
+                          ),
+                        ] else
+                          _StreamTabPill(
+                            label: context.tr('Netzwerk', 'Home'),
+                            icon: Icons.dynamic_feed_rounded,
+                            selected: widget.spec.kind == 'home',
+                            onTap: () => widget.onSwitchStream!(
+                              const TimelineSpec(kind: 'home', title: 'Netzwerk'),
+                            ),
+                          ),
+                      ] else if (supportsSort) ...[
+                        for (final o in const [
+                          TimelineOrder.commented,
+                          TimelineOrder.received,
+                          TimelineOrder.created,
+                        ])
+                          _StreamTabPill(
+                            label: switch (o) {
+                              TimelineOrder.commented => context.tr('Aktivität', 'Activity'),
+                              TimelineOrder.received => context.tr('Empfangen', 'Received'),
+                              TimelineOrder.created => context.tr('Erstellt', 'Created'),
+                              TimelineOrder.changed => context.tr('Geändert', 'Changed'),
+                              TimelineOrder.edited => context.tr('Bearbeitet', 'Edited'),
+                              TimelineOrder.id => 'ID',
+                            },
+                            selected: order == o,
+                            onTap: () async {
+                              await ref.read(timelineOrderProvider.notifier).setOrder(o);
+                              _refreshFromServer(hardReset: true);
+                            },
+                          ),
+                      ],
+                    ] else if (item == StreamSubBarItem.personal &&
+                        isHomeFamily &&
+                        widget.onSwitchStream != null &&
+                        subBarConfig.showPersonalTab) ...[
                       _StreamTabPill(
                         label: context.tr('Persönlich', 'Personal'),
                         icon: Icons.alternate_email_rounded,
@@ -1605,7 +1630,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                           const TimelineSpec(kind: 'personal', title: 'Persönlich'),
                         ),
                       ),
-                    if (subBarConfig.showBookmarksTab)
+                    ] else if (item == StreamSubBarItem.bookmarks &&
+                        isHomeFamily &&
+                        widget.onSwitchStream != null &&
+                        subBarConfig.showBookmarksTab) ...[
                       _StreamTabPill(
                         label: context.tr('Lesezeichen', 'Bookmarks'),
                         icon: Icons.bookmark_border_rounded,
@@ -1614,54 +1642,40 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                           const TimelineSpec(kind: 'bookmarks', title: 'Lesezeichen'),
                         ),
                       ),
-                  ] else if (supportsSort && subBarConfig.showSortTabs) ...[
-                    for (final o in const [
-                      TimelineOrder.commented,
-                      TimelineOrder.received,
-                      TimelineOrder.created,
-                    ])
-                      _StreamTabPill(
-                        label: switch (o) {
-                          TimelineOrder.commented => context.tr('Aktivität', 'Activity'),
-                          TimelineOrder.received => context.tr('Empfangen', 'Received'),
-                          TimelineOrder.created => context.tr('Erstellt', 'Created'),
-                          TimelineOrder.changed => context.tr('Geändert', 'Changed'),
-                          TimelineOrder.edited => context.tr('Bearbeitet', 'Edited'),
-                          TimelineOrder.id => 'ID',
-                        },
-                        selected: order == o,
-                        onTap: () async {
-                          await ref.read(timelineOrderProvider.notifier).setOrder(o);
-                          _refreshFromServer(hardReset: true);
-                        },
+                    ] else if (item == StreamSubBarItem.media &&
+                        supportsSort &&
+                        subBarConfig.showMediaFilter) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: FilterChip(
+                          label: Text(
+                            context.tr('Medien', 'Media'),
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          selected: _onlyMedia,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) {
+                            setState(() => _onlyMedia = v);
+                            _refreshFromServer(hardReset: true);
+                          },
+                        ),
                       ),
-                  ],
-                  if (supportsSort && subBarConfig.showMediaFilter) ...[
-                    const SizedBox(width: 6),
-                    FilterChip(
-                      label: Text(
-                        context.tr('Medien', 'Media'),
-                        style: const TextStyle(fontSize: 11.5),
+                    ] else if (item == StreamSubBarItem.threads &&
+                        supportsSort &&
+                        subBarConfig.showThreadsFilter) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: FilterChip(
+                          label: const Text('Threads', style: TextStyle(fontSize: 11.5)),
+                          selected: _excludeReplies,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (v) {
+                            setState(() => _excludeReplies = v);
+                            _refreshFromServer(hardReset: true);
+                          },
+                        ),
                       ),
-                      selected: _onlyMedia,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (v) {
-                        setState(() => _onlyMedia = v);
-                        _refreshFromServer(hardReset: true);
-                      },
-                    ),
-                  ],
-                  if (supportsSort && subBarConfig.showThreadsFilter) ...[
-                    const SizedBox(width: 6),
-                    FilterChip(
-                      label: const Text('Threads', style: TextStyle(fontSize: 11.5)),
-                      selected: _excludeReplies,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (v) {
-                        setState(() => _excludeReplies = v);
-                        _refreshFromServer(hardReset: true);
-                      },
-                    ),
+                    ],
                   ],
                   if (protoFilter != 'all' || accTypeFilter != 'all' || hiddenCount > 0) ...[
                     const SizedBox(width: 6),
