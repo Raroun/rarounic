@@ -792,6 +792,104 @@ class TextScaleNotifier extends Notifier<double> {
 final textScaleProvider =
     NotifierProvider<TextScaleNotifier, double>(TextScaleNotifier.new);
 
+/// Persisted visibility & item toggles for the secondary stream sub-bar
+/// directly beneath the timeline header (`Aktivität / Empfangen / Erstellt /
+/// Persönlich / Lesezeichen / Medien / Threads`).
+class StreamSubBarConfig {
+  const StreamSubBarConfig({
+    this.visible = true,
+    this.showSortTabs = true,
+    this.showPersonalTab = true,
+    this.showBookmarksTab = true,
+    this.showMediaFilter = true,
+    this.showThreadsFilter = true,
+  });
+
+  final bool visible;
+  final bool showSortTabs;
+  final bool showPersonalTab;
+  final bool showBookmarksTab;
+  final bool showMediaFilter;
+  final bool showThreadsFilter;
+
+  bool get hasAnyItems =>
+      showSortTabs ||
+      showPersonalTab ||
+      showBookmarksTab ||
+      showMediaFilter ||
+      showThreadsFilter;
+
+  StreamSubBarConfig copyWith({
+    bool? visible,
+    bool? showSortTabs,
+    bool? showPersonalTab,
+    bool? showBookmarksTab,
+    bool? showMediaFilter,
+    bool? showThreadsFilter,
+  }) =>
+      StreamSubBarConfig(
+        visible: visible ?? this.visible,
+        showSortTabs: showSortTabs ?? this.showSortTabs,
+        showPersonalTab: showPersonalTab ?? this.showPersonalTab,
+        showBookmarksTab: showBookmarksTab ?? this.showBookmarksTab,
+        showMediaFilter: showMediaFilter ?? this.showMediaFilter,
+        showThreadsFilter: showThreadsFilter ?? this.showThreadsFilter,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'visible': visible,
+        'showSortTabs': showSortTabs,
+        'showPersonalTab': showPersonalTab,
+        'showBookmarksTab': showBookmarksTab,
+        'showMediaFilter': showMediaFilter,
+        'showThreadsFilter': showThreadsFilter,
+      };
+
+  factory StreamSubBarConfig.fromJson(Map<String, dynamic> json) => StreamSubBarConfig(
+        visible: json['visible'] as bool? ?? true,
+        showSortTabs: json['showSortTabs'] as bool? ?? true,
+        showPersonalTab: json['showPersonalTab'] as bool? ?? true,
+        showBookmarksTab: json['showBookmarksTab'] as bool? ?? true,
+        showMediaFilter: json['showMediaFilter'] as bool? ?? true,
+        showThreadsFilter: json['showThreadsFilter'] as bool? ?? true,
+      );
+}
+
+class StreamSubBarConfigNotifier extends Notifier<StreamSubBarConfig> {
+  static const _prefKey = 'stream_sub_bar_config_v1';
+  bool _dirty = false;
+
+  @override
+  StreamSubBarConfig build() {
+    Future.microtask(_load);
+    return const StreamSubBarConfig();
+  }
+
+  Future<void> _load() async {
+    final raw = await ref.read(localDatabaseProvider).getPref(_prefKey);
+    if (_dirty || raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        state = StreamSubBarConfig.fromJson(decoded);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> update(StreamSubBarConfig next) async {
+    _dirty = true;
+    state = next;
+    await ref.read(localDatabaseProvider).setPref(_prefKey, jsonEncode(next.toJson()));
+  }
+
+  Future<void> toggleVisible() => update(state.copyWith(visible: !state.visible));
+}
+
+final streamSubBarConfigProvider =
+    NotifierProvider<StreamSubBarConfigNotifier, StreamSubBarConfig>(
+  StreamSubBarConfigNotifier.new,
+);
+
 /// Custom server emojis for the active Friendica/Mastodon instance.
 final customEmojisProvider =
     FutureProvider<List<({String shortcode, String url, String category})>>((ref) async {

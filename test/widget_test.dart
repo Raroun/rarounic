@@ -2396,6 +2396,158 @@ void main() {
       );
     });
   });
+
+  group('StreamSubBarConfig (visibility & customization)', () {
+    test('defaults, copyWith, hasAnyItems, and JSON round-trip work cleanly', () {
+      const defaults = StreamSubBarConfig();
+      expect(defaults.visible, isTrue);
+      expect(defaults.hasAnyItems, isTrue);
+
+      final custom = defaults.copyWith(
+        visible: false,
+        showPersonalTab: false,
+        showThreadsFilter: false,
+      );
+      final restored = StreamSubBarConfig.fromJson(custom.toJson());
+      expect(restored.visible, isFalse);
+      expect(restored.showSortTabs, isTrue);
+      expect(restored.showPersonalTab, isFalse);
+      expect(restored.showBookmarksTab, isTrue);
+      expect(restored.showMediaFilter, isTrue);
+      expect(restored.showThreadsFilter, isFalse);
+      expect(restored.hasAnyItems, isTrue);
+
+      final empty = const StreamSubBarConfig(
+        showSortTabs: false,
+        showPersonalTab: false,
+        showBookmarksTab: false,
+        showMediaFilter: false,
+        showThreadsFilter: false,
+      );
+      expect(empty.hasAnyItems, isFalse);
+    });
+  });
+
+  group('ThreadContext.deduplicateDescendants (Issue #4 duplicate forum boosts)', () {
+    FriendicaAccount acc(String id, String name) => FriendicaAccount(
+          id: id,
+          username: name.toLowerCase().replaceAll(' ', ''),
+          acct: '${name.toLowerCase().replaceAll(' ', '')}@example.org',
+          displayName: name,
+        );
+
+    test('drops reblog wrapper of an existing comment and reparents child replies cleanly', () {
+      final root = FriendicaStatus(
+        id: '100',
+        uri: 'https://example.org/p/100',
+        createdAt: DateTime.utc(2026, 12, 23, 10, 0),
+        content: 'Root post',
+        account: acc('1', 'Raroun'),
+      );
+      final originalComment = FriendicaStatus(
+        id: '200',
+        uri: 'https://example.org/p/200',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 0),
+        content: 'Wie halte ich die aktuell?',
+        account: acc('2', 'Lasse Gismo'),
+      );
+      final forumBoostOfComment = FriendicaStatus(
+        id: '201',
+        uri: 'https://example.org/p/201',
+        inReplyToId: '200',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 1),
+        content: '',
+        account: acc('9', 'Friendica Admins'),
+        reblog: originalComment,
+      );
+      final boostOfRoot = FriendicaStatus(
+        id: '101',
+        uri: 'https://example.org/p/101',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 10, 5),
+        content: '',
+        account: acc('9', 'Friendica Admins'),
+        reblog: root,
+      );
+      final replyToBoost = FriendicaStatus(
+        id: '300',
+        uri: 'https://example.org/p/300',
+        inReplyToId: '201',
+        createdAt: DateTime.utc(2026, 12, 23, 12, 0),
+        content: 'Antwort von Tealk',
+        account: acc('3', 'Tealk'),
+      );
+
+      final ctx = ThreadContext(
+        ancestors: const [],
+        descendants: [forumBoostOfComment, boostOfRoot, originalComment, replyToBoost],
+      );
+      final tree = ctx.buildDescendantTree('100');
+
+      expect(tree.length, 1);
+      expect(tree.first.status.id, '200');
+      expect(tree.first.status.reblog, isNull);
+      expect(tree.first.children.length, 1);
+      expect(tree.first.children.first.status.id, '300');
+      expect(tree.first.children.first.status.inReplyToId, '200');
+      expect(ctx.ancestorChainIds('300', rootStatusId: '100'), {'200'});
+    });
+
+    test('collapses multiple boosts without original and attaches replies referencing content ID', () {
+      final missingOriginal = FriendicaStatus(
+        id: '500',
+        uri: 'https://example.org/p/500',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 0),
+        content: 'Original comment',
+        account: acc('2', 'Lasse'),
+      );
+      final boost1 = FriendicaStatus(
+        id: '501',
+        uri: 'https://example.org/p/501',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 1),
+        content: '',
+        account: acc('9', 'Forum A'),
+        reblog: missingOriginal,
+      );
+      final boost2 = FriendicaStatus(
+        id: '502',
+        uri: 'https://example.org/p/502',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 2),
+        content: '',
+        account: acc('10', 'Forum B'),
+        reblog: missingOriginal,
+      );
+      final replyToSecondBoost = FriendicaStatus(
+        id: '600',
+        uri: 'https://example.org/p/600',
+        inReplyToId: '502',
+        createdAt: DateTime.utc(2026, 12, 23, 12, 0),
+        content: 'Reply to boost 2',
+        account: acc('3', 'Tealk'),
+      );
+      final replyToContentId = FriendicaStatus(
+        id: '601',
+        uri: 'https://example.org/p/601',
+        inReplyToId: '500',
+        createdAt: DateTime.utc(2026, 12, 23, 12, 5),
+        content: 'Reply to original id',
+        account: acc('4', 'Alice'),
+      );
+
+      final tree = ThreadContext(
+        ancestors: const [],
+        descendants: [boost1, boost2, replyToSecondBoost, replyToContentId],
+      ).buildDescendantTree('100');
+
+      expect(tree.length, 1);
+      expect(tree.first.status.id, '501');
+      expect(tree.first.children.map((c) => c.status.id).toSet(), {'600', '601'});
+    });
+  });
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {

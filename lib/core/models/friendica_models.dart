@@ -846,6 +846,7 @@ class FriendicaStatus {
   }
 
   FriendicaStatus copyWith({
+    String? inReplyToId,
     int? favouritesCount,
     bool? favourited,
     int? reblogsCount,
@@ -861,7 +862,7 @@ class FriendicaStatus {
         id: id,
         createdAt: createdAt,
         editedAt: editedAt,
-        inReplyToId: inReplyToId,
+        inReplyToId: inReplyToId ?? this.inReplyToId,
         inReplyToAccountId: inReplyToAccountId,
         inReplyToStatus: inReplyToStatus,
         sensitive: sensitive,
@@ -1018,16 +1019,118 @@ class ThreadContext {
   final List<FriendicaStatus> descendants;
   final String? nextCursor;
 
+  /// Deduplicates thread comments by canonical content ID (`s.reblog?.id ?? s.id`)
+  /// so Friendica forum/user reblog wrappers (`ANNOUNCE` of a comment or root post)
+  /// never render twice inside a conversation tree.
+  ///
+  /// Always prefers the unwrapped original comment over a reblog wrapper, drops
+  /// reblogs of [rootStatusId], and returns an [aliases] map from dropped IDs
+  /// (plus any unwrapped content ID when only a wrapper survived) to the
+  /// surviving canonical ID so child replies stay attached to the right parent.
+  static ({List<FriendicaStatus> items, Map<String, String> aliases})
+      deduplicateDescendants({
+    required String rootStatusId,
+    required Iterable<FriendicaStatus> descendants,
+  }) {
+    final canonicalByContentId = <String, FriendicaStatus>{};
+    final rawAliases = <String, String>{};
+    final order = <String>[];
+
+    for (final s in descendants) {
+      if (s.id.isEmpty || s.id == rootStatusId) continue;
+      final isReblog = s.reblog != null && s.reblog!.id.isNotEmpty;
+      final contentId = isReblog ? s.reblog!.id : s.id;
+
+      if (contentId == rootStatusId) {
+        rawAliases[s.id] = rootStatusId;
+        continue;
+      }
+
+      final existing = canonicalByContentId[contentId];
+      if (existing == null) {
+        canonicalByContentId[contentId] = s;
+        order.add(contentId);
+        if (isReblog && s.id != contentId) {
+          rawAliases[s.id] = contentId;
+        }
+      } else {
+        final existingIsReblog =
+            existing.reblog != null && existing.reblog!.id.isNotEmpty;
+        if (existingIsReblog && !isReblog) {
+          // Always prefer the unwrapped original over a boost/announce wrapper.
+          rawAliases[existing.id] = s.id;
+          canonicalByContentId[contentId] = s;
+        } else if (s.id != existing.id) {
+          rawAliases[s.id] = existing.id;
+        }
+      }
+    }
+
+    // Build final alias map resolving every dropped/wrapped ID to its survivor.
+    final directAliases = <String, String>{};
+    for (final entry in rawAliases.entries) {
+      final droppedId = entry.key;
+      final target = entry.value;
+      final survivor = canonicalByContentId[target]?.id ?? target;
+      if (droppedId != survivor) {
+        directAliases[droppedId] = survivor;
+      }
+    }
+    for (final entry in canonicalByContentId.entries) {
+      final contentId = entry.key;
+      final survivor = entry.value;
+      if (survivor.id != contentId) {
+        // Only a reblog wrapper survived -> let replies referencing the original
+        // content ID attach to that surviving wrapper instead of floating.
+        directAliases[contentId] = survivor.id;
+      }
+    }
+
+    String resolveId(String id) {
+      var cur = id;
+      final seen = <String>{};
+      while (directAliases.containsKey(cur) && seen.add(cur)) {
+        cur = directAliases[cur]!;
+      }
+      return cur;
+    }
+
+    final aliases = <String, String>{
+      for (final k in directAliases.keys) k: resolveId(k),
+    };
+
+    final items = <FriendicaStatus>[];
+    for (final contentId in order) {
+      final s = canonicalByContentId[contentId]!;
+      final parentId = s.inReplyToId;
+      if (parentId != null && parentId.isNotEmpty) {
+        final resolvedParent = resolveId(parentId);
+        if (resolvedParent != parentId) {
+          items.add(s.copyWith(inReplyToId: resolvedParent));
+          continue;
+        }
+      }
+      items.add(s);
+    }
+
+    return (items: items, aliases: aliases);
+  }
+
   /// Returns all ancestor comment IDs inside [descendants] leading up to
   /// [targetStatusId] (excluding [rootStatusId] and [targetStatusId] itself).
   Set<String> ancestorChainIds(String targetStatusId, {String? rootStatusId}) {
-    final byId = <String, FriendicaStatus>{for (final s in descendants) s.id: s};
+    final dedup = deduplicateDescendants(
+      rootStatusId: rootStatusId ?? '',
+      descendants: descendants,
+    );
+    final byId = <String, FriendicaStatus>{for (final s in dedup.items) s.id: s};
+    final resolvedTarget = dedup.aliases[targetStatusId] ?? targetStatusId;
     final chain = <String>{};
-    var cur = byId[targetStatusId]?.inReplyToId;
+    var cur = byId[resolvedTarget]?.inReplyToId;
     while (cur != null &&
         cur.isNotEmpty &&
         cur != rootStatusId &&
-        cur != targetStatusId &&
+        cur != resolvedTarget &&
         !chain.contains(cur)) {
       if (!byId.containsKey(cur)) break;
       chain.add(cur);
@@ -1038,13 +1141,12 @@ class ThreadContext {
 
   /// Builds a nested comment tree anchored on [rootStatusId].
   List<ThreadNode> buildDescendantTree(String rootStatusId) {
-    final byId = <String, FriendicaStatus>{};
-    final unique = <FriendicaStatus>[];
-    for (final s in descendants) {
-      if (s.id == rootStatusId || byId.containsKey(s.id)) continue;
-      byId[s.id] = s;
-      unique.add(s);
-    }
+    final dedup = deduplicateDescendants(
+      rootStatusId: rootStatusId,
+      descendants: descendants,
+    );
+    final unique = dedup.items;
+    final byId = <String, FriendicaStatus>{for (final s in unique) s.id: s};
 
     final childrenMap = <String, List<FriendicaStatus>>{};
     final topLevel = <FriendicaStatus>[];

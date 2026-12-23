@@ -661,7 +661,7 @@ class FriendicaApiClient {
 
     final hasReplyParent = target.inReplyToId != null && target.inReplyToId!.isNotEmpty;
     if (targetCtx.ancestors.isEmpty && !hasReplyParent) {
-      final sortedDescendants = _mergeAndSortDescendants(
+      final merged = _mergeAndSortDescendants(
         rootId: target.id,
         sources: [targetCtx.descendants],
       );
@@ -670,7 +670,7 @@ class FriendicaApiClient {
         target: target,
         context: ThreadContext(
           ancestors: const [],
-          descendants: sortedDescendants,
+          descendants: merged.items,
           nextCursor: targetCtx.nextCursor,
         ),
       );
@@ -734,7 +734,7 @@ class FriendicaApiClient {
 
     // If we couldn't climb above `target`, keep `target` as focal root.
     if (top.id == target.id) {
-      final sortedDescendants = _mergeAndSortDescendants(
+      final merged = _mergeAndSortDescendants(
         rootId: target.id,
         sources: [targetCtx.descendants],
       );
@@ -742,8 +742,11 @@ class FriendicaApiClient {
         root: target,
         target: target,
         context: ThreadContext(
-          ancestors: targetCtx.ancestors,
-          descendants: sortedDescendants,
+          ancestors: ThreadContext.deduplicateDescendants(
+            rootStatusId: target.id,
+            descendants: targetCtx.ancestors,
+          ).items,
+          descendants: merged.items,
           nextCursor: targetCtx.nextCursor,
         ),
       );
@@ -763,8 +766,9 @@ class FriendicaApiClient {
     final rootCtx = results[1] as ThreadContext;
 
     // Merge root's full descendants with target + intermediate chain so the
-    // triggering comment is guaranteed to exist even if filtered out of rootCtx.
-    final mergedDescendants = _mergeAndSortDescendants(
+    // triggering comment is guaranteed to exist even if filtered out of rootCtx,
+    // while deduplicating forum/user reblog wrappers (`ANNOUNCE`).
+    final merged = _mergeAndSortDescendants(
       rootId: freshRoot.id,
       sources: [
         rootCtx.descendants,
@@ -773,8 +777,9 @@ class FriendicaApiClient {
       ],
     );
 
-    final resolvedTarget = mergedDescendants.firstWhere(
-      (s) => s.id == target.id,
+    final canonicalTargetId = merged.aliases[target.id] ?? target.id;
+    final resolvedTarget = merged.items.firstWhere(
+      (s) => s.id == canonicalTargetId,
       orElse: () => target,
     );
 
@@ -782,8 +787,11 @@ class FriendicaApiClient {
       root: freshRoot,
       target: resolvedTarget,
       context: ThreadContext(
-        ancestors: rootCtx.ancestors.where((s) => s.id != freshRoot.id).toList(),
-        descendants: mergedDescendants,
+        ancestors: ThreadContext.deduplicateDescendants(
+          rootStatusId: freshRoot.id,
+          descendants: rootCtx.ancestors,
+        ).items,
+        descendants: merged.items,
         nextCursor: rootCtx.nextCursor,
       ),
     );
@@ -800,7 +808,8 @@ class FriendicaApiClient {
     return ancestors.first;
   }
 
-  static List<FriendicaStatus> _mergeAndSortDescendants({
+  static ({List<FriendicaStatus> items, Map<String, String> aliases})
+      _mergeAndSortDescendants({
     required String rootId,
     required List<List<FriendicaStatus>> sources,
   }) {
@@ -811,7 +820,11 @@ class FriendicaApiClient {
         byId[s.id] = s;
       }
     }
-    final merged = byId.values.toList()
+    final dedup = ThreadContext.deduplicateDescendants(
+      rootStatusId: rootId,
+      descendants: byId.values,
+    );
+    final merged = dedup.items.toList()
       ..sort((a, b) {
         final cmp = a.createdAt.compareTo(b.createdAt);
         if (cmp != 0) return cmp;
@@ -820,7 +833,7 @@ class FriendicaApiClient {
         if (aNum != null && bNum != null) return aNum.compareTo(bNum);
         return a.id.compareTo(b.id);
       });
-    return merged;
+    return (items: merged, aliases: dedup.aliases);
   }
 
   Future<FriendicaStatus> toggleFavourite(String statusId, {required bool favourite}) async {
