@@ -430,72 +430,54 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
         .where((l) => l.kind == FriendicaListKind.circle)
         .toList();
 
-    return Column(
+    return Stack(
       children: [
-        // Top Header + Banner
-        Stack(
-          clipBehavior: Clip.none,
+        ListView(
+          padding: EdgeInsets.zero,
           children: [
-            SizedBox(
-              height: 135,
-              width: double.infinity,
-              child: _account.header.isNotEmpty
-                  ? CachedNetworkImage(
-                      imageUrl: _account.header,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, _, _) => Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(colors: [cs.primary, cs.secondary]),
+            // Top Header + Banner (scrolls smoothly out of the way!)
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                SizedBox(
+                  height: 135,
+                  width: double.infinity,
+                  child: _account.header.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: _account.header,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, _, _) => Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(colors: [cs.primary, cs.secondary]),
+                            ),
+                          ),
+                        )
+                      : Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(colors: [cs.primary, cs.secondary]),
+                          ),
                         ),
-                      ),
-                    )
-                  : Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [cs.primary, cs.secondary]),
-                      ),
+                ),
+                Positioned(
+                  left: 20,
+                  bottom: -36,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Theme.of(context).cardTheme.color,
                     ),
-            ),
-            Positioned(
-              right: 10,
-              top: 10,
-              child: Row(
-                children: [
-                  if (_account.url.isNotEmpty)
-                    IconButton.filledTonal(
-                      tooltip: context.tr('Im Browser öffnen', 'Open in browser'),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                      onPressed: () =>
-                          launchUrl(Uri.parse(_account.url), mode: LaunchMode.externalApplication),
+                    child: CircleAvatar(
+                      radius: 38,
+                      backgroundImage: _account.avatar.isNotEmpty
+                          ? CachedNetworkImageProvider(_account.avatar)
+                          : null,
+                      child: _account.avatar.isEmpty ? const Icon(Icons.person, size: 34) : null,
                     ),
-                  const SizedBox(width: 6),
-                  IconButton.filledTonal(
-                    tooltip: context.tr('Schließen', 'Close'),
-                    icon: const Icon(Icons.close_rounded, size: 19),
-                    onPressed: () => Navigator.of(context).pop(),
                   ),
-                ],
-              ),
-            ),
-            Positioned(
-              left: 20,
-              bottom: -36,
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Theme.of(context).cardTheme.color,
                 ),
-                child: CircleAvatar(
-                  radius: 38,
-                  backgroundImage: _account.avatar.isNotEmpty
-                      ? CachedNetworkImageProvider(_account.avatar)
-                      : null,
-                  child: _account.avatar.isEmpty ? const Icon(Icons.person, size: 34) : null,
-                ),
-              ),
+              ],
             ),
-          ],
-        ),
 
         // Identity + Actions (responsive: stacked full-width identity on phones
         // so long handles & stats never wrap character-by-character beside buttons)
@@ -658,13 +640,18 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
         ),
         const Divider(height: 1),
 
-        // Scrollable Body: Bio + Circles Assignment + Private Note + Posts
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(
-                  padding: const EdgeInsets.all(14),
-                  children: [
+        // Body: Bio + Circles Assignment + Private Note + Posts
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 48),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                     if (_account.note.trim().isNotEmpty) ...[
                       Card(
                         child: Padding(
@@ -848,6 +835,30 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                     ),
                   ],
                 ),
+              ),
+          ],
+        ),
+        // Floating top-right Close & Open-in-Browser actions remain reachable while scrolling
+        Positioned(
+          right: 10,
+          top: 10,
+          child: Row(
+            children: [
+              if (_account.url.isNotEmpty)
+                IconButton.filledTonal(
+                  tooltip: context.tr('Im Browser öffnen', 'Open in browser'),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                  onPressed: () =>
+                      launchUrl(Uri.parse(_account.url), mode: LaunchMode.externalApplication),
+                ),
+              const SizedBox(width: 6),
+              IconButton.filledTonal(
+                tooltip: context.tr('Schließen', 'Close'),
+                icon: const Icon(Icons.close_rounded, size: 19),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
         ),
       ],
     );

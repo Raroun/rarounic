@@ -2800,6 +2800,64 @@ void main() {
       );
     });
   });
+
+  group('ProfileView collapsible header scrolling (phone viewport)', () {
+    testWidgets('scrolls hero header away while pinning TabBar so posts use full viewport', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const me = FriendicaAccount(
+        id: '42',
+        username: 'raroun',
+        acct: 'raroun',
+        displayName: 'Raroun',
+        statusesCount: 20,
+        followersCount: 178,
+        followingCount: 198,
+      );
+      final posts = [
+        for (var i = 1; i <= 10; i++)
+          FriendicaStatus(
+            id: '$i',
+            uri: 'https://example.org/p/$i',
+            createdAt: DateTime.utc(2026, 12, 23, 15, 30 - i),
+            content: '<p>Profil-Beitrag Nummer $i mit genug Text für eine normale Karte.</p>',
+            account: me,
+          ),
+      ];
+      final fakeClient = _FakeOwnProfileApiClient(account: me, statuses: posts);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(fakeClient),
+            accountsProvider.overrideWith(_StaticAccountsNotifier.new),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ProfileView(onSelectStatus: (_) {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially the hero header button & first post are visible.
+      expect(find.byType(NestedScrollView), findsOneWidget);
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+      final initialTabTop = tester.getTopLeft(find.byType(TabBar)).dy;
+      expect(initialTabTop, greaterThan(180));
+
+      // Scrolling down collapses the hero header and pins TabBar near the top!
+      await tester.drag(find.byType(NestedScrollView), const Offset(0, -420));
+      await tester.pumpAndSettle();
+
+      final scrolledTabTop = tester.getTopLeft(find.byType(TabBar)).dy;
+      expect(scrolledTabTop, lessThan(40));
+    });
+  });
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {
@@ -2945,4 +3003,32 @@ class _FakeThreadApiClient extends FriendicaApiClient {
     }
     return const ThreadContext(ancestors: [], descendants: []);
   }
+}
+
+class _FakeOwnProfileApiClient extends FriendicaApiClient {
+  _FakeOwnProfileApiClient({
+    required this.account,
+    required this.statuses,
+  }) : super(instanceUrl: 'https://example.org', authorizationHeader: 'Bearer test');
+
+  final FriendicaAccount account;
+  final List<FriendicaStatus> statuses;
+
+  @override
+  Future<FriendicaAccount> verifyCredentials() async => account;
+
+  @override
+  Future<PageResult<FriendicaStatus>> getAccountStatuses(
+    String accountId, {
+    TimelineOrder order = TimelineOrder.commented,
+    String? maxId,
+    int limit = 20,
+    bool onlyMedia = false,
+    bool pinned = false,
+    bool excludeReplies = true,
+  }) async =>
+      PageResult(items: statuses);
+
+  @override
+  Future<Map<String, dynamic>> getFriendicaProfileRaw() async => const {};
 }
