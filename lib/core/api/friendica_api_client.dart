@@ -891,6 +891,7 @@ class FriendicaApiClient {
     bool sensitive = false,
     List<String> mediaIds = const [],
     List<Map<String, String>> mediaAttributes = const [],
+    PollDraft? poll,
   }) async {
     final data = await _putJson(
       '/api/v1/statuses/$statusId',
@@ -900,10 +901,29 @@ class FriendicaApiClient {
         'sensitive': sensitive,
         'media_ids': mediaIds,
         if (mediaAttributes.isNotEmpty) 'media_attributes': mediaAttributes,
+        // Friendica `develop` & Mastodon remove an existing poll if `poll` is
+        // omitted on PUT — preserve/send it explicitly whenever present.
+        if (poll != null) 'poll': poll.toApiJson(),
         'friendica': {'title': title},
       },
     );
     return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Fetches the current state of a poll (`GET /api/v1/polls/:id`).
+  Future<PollData> getPoll(String pollId) async {
+    final data = await _getJson('/api/v1/polls/$pollId');
+    return PollData.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Submits one or more option indices (`0`-based) for a poll
+  /// (`POST /api/v1/polls/:id/votes`). Supported on Friendica `develop` and Mastodon.
+  Future<PollData> votePoll(String pollId, List<int> choices) async {
+    final data = await _postJson(
+      '/api/v1/polls/$pollId/votes',
+      data: {'choices': choices},
+    );
+    return PollData.fromJson(data as Map<String, dynamic>);
   }
 
   Future<List<FriendicaAccount>> getFavouritedBy(String statusId) async {
@@ -1004,11 +1024,15 @@ class FriendicaApiClient {
     List<int> allowCids = const [],
     List<int> denyGids = const [],
     List<int> denyCids = const [],
+    PollDraft? poll,
   }) async {
     final needsFourWayAcl =
         allowCids.isNotEmpty || denyCids.isNotEmpty || denyGids.isNotEmpty || allowGids.length > 1;
 
-    if (needsFourWayAcl && quoteId == null && (scheduledAtIso == null || scheduledAtIso.isEmpty)) {
+    if (needsFourWayAcl &&
+        poll == null &&
+        quoteId == null &&
+        (scheduledAtIso == null || scheduledAtIso.isEmpty)) {
       final payload = <String, dynamic>{
         'status': body,
         'title': title,
@@ -1046,7 +1070,8 @@ class FriendicaApiClient {
       if (inReplyToId != null && inReplyToId.isNotEmpty) 'in_reply_to_id': inReplyToId,
       if (quoteId != null && quoteId.isNotEmpty) 'quote_id': quoteId,
       if (scheduledAtIso != null && scheduledAtIso.isNotEmpty) 'scheduled_at': scheduledAtIso,
-      if (mediaIds.isNotEmpty) 'media_ids': mediaIds,
+      if (mediaIds.isNotEmpty && poll == null) 'media_ids': mediaIds,
+      if (poll != null) 'poll': poll.toApiJson(),
     };
 
     // Also pass `source=Rarounic` as a query parameter because Friendica's

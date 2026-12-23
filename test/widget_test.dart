@@ -2548,6 +2548,79 @@ void main() {
       expect(tree.first.children.map((c) => c.status.id).toSet(), {'600', '601'});
     });
   });
+
+  group('Polls (Friendica develop / Mastodon API & capability detection)', () {
+    test('PollServerConfig detects 2026.08-rc zeros as unsupported and develop/Mastodon as supported', () {
+      final rc = FriendicaInstance.fromJson({
+        'domain': 'friendica.opensocial.space',
+        'version': '2.8.0 (compatible; Friendica 2026.08-rc)',
+        'configuration': {
+          'polls': {
+            'max_options': 0,
+            'max_characters_per_option': 0,
+            'min_expiration': 0,
+            'max_expiration': 0,
+          },
+        },
+      });
+      expect(rc.pollConfig.isSupported, isFalse);
+
+      final dev = FriendicaInstance.fromJson({
+        'domain': 'dev.friendica.example',
+        'version': '2.8.0 (compatible; Friendica 2026.12-dev)',
+        'configuration': {
+          'polls': {
+            'max_options': 4,
+            'max_characters_per_option': 50,
+            'min_expiration': 300,
+            'max_expiration': 2629746,
+          },
+        },
+      });
+      expect(dev.pollConfig.isSupported, isTrue);
+      expect(dev.pollConfig.effectiveMaxOptions, 4);
+      expect(dev.pollConfig.effectiveMaxChars, 50);
+    });
+
+    test('PollData handles hide_totals nulls, own_votes, voters_count, and sparse option maps', () {
+      final hiddenPoll = PollData.fromJson({
+        'id': '42',
+        'expires_at': DateTime.now().toUtc().add(const Duration(hours: 2)).toIso8601String(),
+        'expired': false,
+        'multiple': true,
+        'votes_count': 5,
+        'voters_count': 3,
+        'voted': true,
+        'own_votes': [0, 2],
+        'options': {
+          '0': {'title': '82', 'votes_count': null},
+          '2': {'title': 'Ufff!', 'votes_count': null},
+        },
+      });
+      expect(hiddenPoll.isTotalsHidden, isTrue);
+      expect(hiddenPoll.isEffectivelyExpired(), isFalse);
+      expect(hiddenPoll.voted, isTrue);
+      expect(hiddenPoll.ownVotes, [0, 2]);
+      expect(hiddenPoll.votersCount, 3);
+      expect(hiddenPoll.percentageBase, 3);
+      expect(hiddenPoll.options.map((o) => o.title).toList(), ['82', 'Ufff!']);
+
+      final draft = PollDraft.fromPollData(
+        hiddenPoll,
+        const PollServerConfig(
+          maxOptions: 4,
+          maxCharactersPerOption: 50,
+          minExpiration: 300,
+          maxExpiration: 2629746,
+        ),
+      );
+      final apiJson = draft.toApiJson();
+      expect(apiJson['options'], ['82', 'Ufff!']);
+      expect(apiJson['multiple'], isTrue);
+      expect(apiJson['hide_totals'], isTrue);
+      expect((apiJson['expires_in'] as int) >= 300, isTrue);
+    });
+  });
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {

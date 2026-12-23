@@ -763,10 +763,14 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                   _LinkPreviewCard(card: s.card!),
                 ],
 
-                // Read-Only Poll Display
+                // Interactive / Read-Only Poll Display (auto-detects server support via /api/v2/instance)
                 if (s.poll != null) ...[
                   const SizedBox(height: 10),
-                  _PollDisplay(poll: s.poll!, statusUrl: s.url),
+                  _PollDisplay(
+                    key: ValueKey('poll_${s.id}_${s.poll!.id}'),
+                    status: s,
+                    poll: s.poll!,
+                  ),
                 ],
 
                 // Native Friendica Event RSVP Bar (Attend / Maybe / Decline)
@@ -1672,68 +1676,344 @@ class _LinkPreviewCard extends StatelessWidget {
   }
 }
 
-class _PollDisplay extends StatelessWidget {
-  const _PollDisplay({required this.poll, this.statusUrl});
+class _PollDisplay extends ConsumerStatefulWidget {
+  const _PollDisplay({
+    super.key,
+    required this.status,
+    required this.poll,
+  });
+
+  final FriendicaStatus status;
   final PollData poll;
-  final String? statusUrl;
+
+  @override
+  ConsumerState<_PollDisplay> createState() => _PollDisplayState();
+}
+
+class _PollDisplayState extends ConsumerState<_PollDisplay> {
+  final Set<int> _selected = {};
+  PollData? _overridePoll;
+  bool _submitting = false;
+  bool _refreshing = false;
+  bool _voteApiUnsupported = false;
+
+  PollData get _poll => _overridePoll ?? widget.poll;
+
+  @override
+  void didUpdateWidget(covariant _PollDisplay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.poll != widget.poll) {
+      _overridePoll = null;
+      if (widget.poll.voted || widget.poll.isEffectivelyExpired()) {
+        _selected.clear();
+      }
+    }
+  }
+
+  String _formatExpiry(BuildContext context, PollData poll) {
+    if (poll.isEffectivelyExpired()) {
+      return context.tr('Beendet', 'Ended');
+    }
+    final exp = poll.expiresAt?.toLocal();
+    if (exp == null) {
+      return context.tr('Aktiv', 'Active');
+    }
+    final diff = exp.difference(DateTime.now());
+    if (diff.inMinutes < 1) {
+      return context.tr('Endet gleich', 'Ends soon');
+    }
+    if (diff.inHours < 1) {
+      return context.tr(
+        'Endet in ${diff.inMinutes} Min.',
+        'Ends in ${diff.inMinutes} min',
+      );
+    }
+    if (diff.inHours < 24) {
+      return context.tr(
+        'Endet in ${diff.inHours} Std.',
+        'Ends in ${diff.inHours}h',
+      );
+    }
+    return context.tr(
+      'Endet in ${diff.inDays} Tg.',
+      'Ends in ${diff.inDays}d',
+    );
+  }
+
+  Future<void> _submitVote() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || _selected.isEmpty || _submitting) return;
+    final choices = _selected.toList()..sort();
+    setState(() => _submitting = true);
+    try {
+      final updated = await client.votePoll(_poll.id, choices);
+      if (!mounted) return;
+      setState(() {
+        _overridePoll = updated;
+        _selected.clear();
+      });
+      ref.read(statusSyncProvider.notifier).notifyUpdated(
+            widget.status.copyWith(poll: updated),
+          );
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString();
+      if (msg.contains('404') || msg.contains('405')) {
+        setState(() => _voteApiUnsupported = true);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Abstimmung fehlgeschlagen: $msg',
+              'Vote failed: $msg',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _refreshPoll() async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || _refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      final updated = await client.getPoll(_poll.id);
+      if (!mounted) return;
+      setState(() => _overridePoll = updated);
+      ref.read(statusSyncProvider.notifier).notifyUpdated(
+            widget.status.copyWith(poll: updated),
+          );
+    } catch (_) {
+      // Silently ignore background refresh failures on older servers.
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final poll = _poll;
+    final serverPollConfig = ref.watch(pollConfigProvider);
+    final supportsVoting = serverPollConfig.isSupported && !_voteApiUnsupported;
+    final expired = poll.isEffectivelyExpired();
+    final canVoteNow = supportsVoting && !expired && !poll.voted;
+    final hideTotals = poll.isTotalsHidden && !expired;
+    final pctBase = poll.percentageBase;
+    final statusUrl = widget.status.url;
+
+    final votesLabel = poll.multiple && poll.votersCount != null && poll.votersCount! > 0
+        ? context.tr(
+            '${poll.votersCount} Teilnehmende (${poll.votesCount} Stimmen)',
+            '${poll.votersCount} voters (${poll.votesCount} votes)',
+          )
+        : context.tr(
+            '${poll.votesCount} ${poll.votesCount == 1 ? "Stimme" : "Stimmen"}',
+            '${poll.votesCount} ${poll.votesCount == 1 ? "vote" : "votes"}',
+          );
+
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: cs.outlineVariant),
+        color: cs.surfaceContainerLowest.withValues(alpha: 0.45),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final opt in poll.options) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(child: Text(opt.title, style: const TextStyle(fontSize: 13))),
-                      Text(
-                        poll.votesCount > 0
-                            ? '${((opt.votesCount / poll.votesCount) * 100).round()}%'
-                            : '0%',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          for (var i = 0; i < poll.options.length; i++) ...[
+            if (canVoteNow)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: _submitting
+                      ? null
+                      : () => setState(() {
+                            if (poll.multiple) {
+                              if (!_selected.remove(i)) _selected.add(i);
+                            } else {
+                              _selected
+                                ..clear()
+                                ..add(i);
+                            }
+                          }),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(9),
+                      color: _selected.contains(i)
+                          ? cs.primary.withValues(alpha: 0.14)
+                          : cs.surfaceContainerHighest.withValues(alpha: 0.28),
+                      border: Border.all(
+                        color: _selected.contains(i)
+                            ? cs.primary
+                            : cs.outlineVariant.withValues(alpha: 0.7),
+                        width: _selected.contains(i) ? 1.5 : 1,
                       ),
-                    ],
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          poll.multiple
+                              ? (_selected.contains(i)
+                                  ? Icons.check_box_rounded
+                                  : Icons.check_box_outline_blank_rounded)
+                              : (_selected.contains(i)
+                                  ? Icons.radio_button_checked_rounded
+                                  : Icons.radio_button_unchecked_rounded),
+                          size: 19,
+                          color: _selected.contains(i) ? cs.primary : cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            poll.options[i].title,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight:
+                                  _selected.contains(i) ? FontWeight.w600 : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 2),
-                  LinearProgressIndicator(
-                    value: poll.votesCount > 0 ? opt.votesCount / poll.votesCount : 0,
-                    minHeight: 6,
-                    borderRadius: BorderRadius.circular(4),
+                ),
+              )
+            else ...[
+              Builder(
+                builder: (_) {
+                  final opt = poll.options[i];
+                  final optVotes = opt.votesCount ?? 0;
+                  final isMine = poll.ownVotes.contains(i);
+                  final ratio = (!hideTotals && pctBase > 0) ? (optVotes / pctBase).clamp(0.0, 1.0) : 0.0;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (isMine) ...[
+                              Icon(Icons.check_circle_rounded, size: 15, color: cs.primary),
+                              const SizedBox(width: 5),
+                            ],
+                            Expanded(
+                              child: Text(
+                                opt.title,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: isMine ? FontWeight.w700 : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                            if (!hideTotals)
+                              Text(
+                                '${(ratio * 100).round()}% ($optVotes)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isMine ? cs.primary : cs.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (!hideTotals) ...[
+                          const SizedBox(height: 3),
+                          LinearProgressIndicator(
+                            value: ratio,
+                            minHeight: 6,
+                            borderRadius: BorderRadius.circular(4),
+                            color: isMine ? cs.primary : cs.primary.withValues(alpha: 0.6),
+                            backgroundColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (canVoteNow)
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      ),
+                      onPressed: (_selected.isEmpty || _submitting) ? null : _submitVote,
+                      child: _submitting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(context.tr('Abstimmen', 'Vote')),
+                    ),
+                  if (canVoteNow) const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      [
+                        if (hideTotals)
+                          context.tr('Ergebnisse nach Ende', 'Results after close')
+                        else
+                          votesLabel,
+                        _formatExpiry(context, poll),
+                      ].join(' • '),
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Text(
-                context.tr(
-                  '${poll.votesCount} Stimmen • ${poll.expired ? "Beendet" : "Aktiv"}',
-                  '${poll.votesCount} votes • ${poll.expired ? "Ended" : "Active"}',
-                ),
-                style: Theme.of(context).textTheme.labelSmall,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (serverPollConfig.isSupported && !expired)
+                    IconButton(
+                      tooltip: context.tr('Umfrage aktualisieren', 'Refresh poll'),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      padding: EdgeInsets.zero,
+                      onPressed: _refreshing ? null : _refreshPoll,
+                      icon: _refreshing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 1.8),
+                            )
+                          : Icon(Icons.refresh_rounded, size: 17, color: cs.onSurfaceVariant),
+                    ),
+                  if (!expired && !poll.voted && !supportsVoting && statusUrl != null)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      ),
+                      onPressed: () =>
+                          launchUrl(Uri.parse(statusUrl), mode: LaunchMode.externalApplication),
+                      child: Text(context.tr('Im Browser abstimmen', 'Vote in browser')),
+                    ),
+                ],
               ),
-              const Spacer(),
-              if (!poll.expired && statusUrl != null)
-                TextButton(
-                  onPressed: () =>
-                      launchUrl(Uri.parse(statusUrl!), mode: LaunchMode.externalApplication),
-                  child: Text(context.tr('Im Browser abstimmen', 'Vote in browser')),
-                ),
             ],
           ),
         ],

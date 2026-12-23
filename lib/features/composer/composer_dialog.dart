@@ -134,6 +134,126 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   final Set<int> _denyGids = {};
   final Set<int> _denyCids = {};
 
+  // Poll builder state (enabled automatically on servers with max_options >= 2,
+  // and pre-populated when editing an existing poll post so votes are preserved).
+  bool _pollEnabled = false;
+  bool _pollMultiple = false;
+  bool _pollHideTotals = false;
+  int _pollExpiresInSeconds = 86400; // 1 day
+  final List<TextEditingController> _pollOptionCtrls = [];
+
+  void _initPollFromExisting(PollData poll) {
+    _pollEnabled = true;
+    _pollMultiple = poll.multiple;
+    _pollHideTotals = poll.isTotalsHidden;
+    final cfg = ref.read(pollConfigProvider);
+    final remaining = poll.expiresAt != null
+        ? poll.expiresAt!.toUtc().difference(DateTime.now().toUtc()).inSeconds
+        : 86400;
+    _pollExpiresInSeconds =
+        remaining.clamp(cfg.effectiveMinExpiration, cfg.effectiveMaxExpiration);
+    for (final opt in poll.options) {
+      _pollOptionCtrls.add(TextEditingController(text: opt.title));
+    }
+    while (_pollOptionCtrls.length < 2) {
+      _pollOptionCtrls.add(TextEditingController());
+    }
+  }
+
+  void _togglePollBuilder(PollServerConfig pollConfig) {
+    if (!_pollEnabled && _uploadedMedia.isNotEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Umfragen können nicht zusammen mit Medienanhängen gepostet werden.',
+                'Polls cannot be combined with media attachments.',
+              ),
+            ),
+          ),
+        );
+      return;
+    }
+    setState(() {
+      _pollEnabled = !_pollEnabled;
+      if (_pollEnabled) {
+        if (_pollOptionCtrls.isEmpty) {
+          _pollOptionCtrls.addAll([TextEditingController(), TextEditingController()]);
+        }
+        _pollExpiresInSeconds = _pollExpiresInSeconds.clamp(
+          pollConfig.effectiveMinExpiration,
+          pollConfig.effectiveMaxExpiration,
+        );
+      }
+    });
+  }
+
+  PollDraft? _buildValidatedPollDraft(PollServerConfig pollConfig, {required bool showErrors}) {
+    if (!_pollEnabled) return null;
+    final trimmed = _pollOptionCtrls
+        .map((c) => c.text.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (trimmed.length < 2) {
+      if (showErrors && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Bitte mindestens 2 Umfrage-Optionen eingeben.',
+                'Please enter at least 2 poll options.',
+              ),
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+    final uniqueLower = trimmed.map((e) => e.toLowerCase()).toSet();
+    if (uniqueLower.length != trimmed.length) {
+      if (showErrors && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Umfrage-Optionen müssen unterschiedlich sein.',
+                'Poll options must be unique.',
+              ),
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+    final maxChars = pollConfig.effectiveMaxChars;
+    if (trimmed.any((o) => o.length > maxChars)) {
+      if (showErrors && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Jede Option darf höchstens $maxChars Zeichen lang sein.',
+                'Each poll option may be at most $maxChars characters long.',
+              ),
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+    return PollDraft(
+      options: trimmed,
+      expiresInSeconds: _pollExpiresInSeconds.clamp(
+        pollConfig.effectiveMinExpiration,
+        pollConfig.effectiveMaxExpiration,
+      ),
+      multiple: _pollMultiple,
+      hideTotals: _pollHideTotals,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -156,6 +276,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       // Preserve existing media attachments so Friendica's `PUT /api/v1/statuses/:id`
       // does not delete them when saving the edited text.
       _uploadedMedia.addAll(widget.editStatus!.mediaAttachments);
+      if (widget.editStatus!.poll != null) {
+        _initPollFromExisting(widget.editStatus!.poll!);
+      }
       Future.microtask(_loadEditSource);
     } else if (widget.draft != null) {
       _visibility = widget.draft!.visibility;
@@ -245,6 +368,9 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     _cwCtrl.dispose();
     _bodyCtrl.dispose();
     _bodyFocusNode.dispose();
+    for (final c in _pollOptionCtrls) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -574,6 +700,19 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   }
 
   Future<void> _pickAndUploadMedia() async {
+    if (_pollEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Entferne zuerst die Umfrage, um Medien anzuhängen.',
+              'Remove the poll first to attach media.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     final picked = await FilePicker.pickFiles(
@@ -750,7 +889,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   bool get _hasUnsavedChanges {
     final bodyChanged = _bodyCtrl.text.trim() != _initialBody.trim() && _bodyCtrl.text.trim().isNotEmpty;
     final titleChanged = _titleCtrl.text.trim() != _initialTitle.trim() && _titleCtrl.text.trim().isNotEmpty;
-    return bodyChanged || titleChanged || _uploadedMedia.isNotEmpty;
+    final pollChanged = widget.editStatus == null &&
+        _pollEnabled &&
+        _pollOptionCtrls.any((c) => c.text.trim().isNotEmpty);
+    return bodyChanged || titleChanged || _uploadedMedia.isNotEmpty || pollChanged;
   }
 
   Future<void> _requestClose() async {
@@ -887,7 +1029,8 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
   Future<void> _publish() async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
-    if (_bodyCtrl.text.trim().isEmpty && _uploadedMedia.isEmpty) {
+    final pollConfig = ref.read(pollConfigProvider);
+    if (_bodyCtrl.text.trim().isEmpty && _uploadedMedia.isEmpty && !_pollEnabled) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -899,6 +1042,12 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
         ),
       );
       return;
+    }
+
+    PollDraft? pollDraft;
+    if (_pollEnabled) {
+      pollDraft = _buildValidatedPollDraft(pollConfig, showErrors: true);
+      if (pollDraft == null) return;
     }
 
     setState(() => _posting = true);
@@ -921,6 +1070,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           sensitive: _sensitive,
           mediaIds: keepMediaIds,
           mediaAttributes: mediaAttrs,
+          poll: pollDraft,
         );
       } else {
         result = await client.publishStatus(
@@ -937,6 +1087,7 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
           allowCids: _showAcl ? _allowCids.toList() : const [],
           denyGids: _showAcl ? _denyGids.toList() : const [],
           denyCids: _showAcl ? _denyCids.toList() : const [],
+          poll: pollDraft,
         );
       }
       if (widget.draft != null) {
@@ -1308,6 +1459,17 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
                       active: _showCw,
                       onTap: () => setState(() => _showCw = !_showCw),
                     ),
+                    if (ref.watch(pollConfigProvider).isSupported ||
+                        widget.editStatus?.poll != null)
+                      _FmtBtn(
+                        icon: Icons.poll_outlined,
+                        tip: context.tr(
+                          'Umfrage hinzufügen / entfernen',
+                          'Add / remove poll',
+                        ),
+                        active: _pollEnabled,
+                        onTap: () => _togglePollBuilder(ref.read(pollConfigProvider)),
+                      ),
                     _FmtBtn(
                       icon: Icons.schedule_rounded,
                       tip: context.tr('Veröffentlichung planen', 'Schedule post'),
@@ -1322,6 +1484,10 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
               ];
 
               final attachmentsAndStatus = <Widget>[
+                if (_pollEnabled) ...[
+                  const SizedBox(height: 10),
+                  _buildPollBuilderCard(context, ref.watch(pollConfigProvider)),
+                ],
                 if (_scheduledAt != null) ...[
                   const SizedBox(height: 8),
                   Align(
@@ -1704,6 +1870,180 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
       _cachedImageHeaders = Map.unmodifiable({'Authorization': hdr});
     }
     return _cachedImageHeaders;
+  }
+
+  Widget _buildPollBuilderCard(BuildContext context, PollServerConfig pollConfig) {
+    final cs = Theme.of(context).colorScheme;
+    final maxOpts = pollConfig.effectiveMaxOptions;
+    final maxChars = pollConfig.effectiveMaxChars;
+    final isEditingExistingPoll = widget.editStatus?.poll != null;
+
+    final rawPresets = <({int seconds, String de, String en})>[
+      (seconds: 300, de: '5 Min.', en: '5 min'),
+      (seconds: 1800, de: '30 Min.', en: '30 min'),
+      (seconds: 3600, de: '1 Std.', en: '1 hour'),
+      (seconds: 21600, de: '6 Std.', en: '6 hours'),
+      (seconds: 86400, de: '1 Tag', en: '1 day'),
+      (seconds: 259200, de: '3 Tage', en: '3 days'),
+      (seconds: 604800, de: '7 Tage', en: '7 days'),
+      (seconds: 2592000, de: '30 Tage', en: '30 days'),
+    ];
+    final validPresets = rawPresets
+        .where((p) =>
+            p.seconds >= pollConfig.effectiveMinExpiration &&
+            p.seconds <= pollConfig.effectiveMaxExpiration)
+        .toList();
+    final dropdownOptions = validPresets.isNotEmpty
+        ? validPresets
+        : [(seconds: _pollExpiresInSeconds, de: 'Standard', en: 'Default')];
+    final selectedDuration = dropdownOptions.any((p) => p.seconds == _pollExpiresInSeconds)
+        ? _pollExpiresInSeconds
+        : dropdownOptions.first.seconds;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.poll_outlined, size: 18, color: cs.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  context.tr('Umfrage', 'Poll'),
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: cs.error,
+                ),
+                onPressed: () => setState(() => _pollEnabled = false),
+                icon: const Icon(Icons.close_rounded, size: 16),
+                label: Text(context.tr('Entfernen', 'Remove')),
+              ),
+            ],
+          ),
+          if (isEditingExistingPoll) ...[
+            const SizedBox(height: 4),
+            Text(
+              context.tr(
+                'Hinweis: Wenn du Optionen oder Mehrfachauswahl änderst, setzt der Server die bisherigen Stimmen zurück. Textänderungen allein behalten alle Stimmen.',
+                'Note: Changing options or multiple-choice resets existing votes on the server. Editing text only preserves all votes.',
+              ),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+          const SizedBox(height: 8),
+          for (var i = 0; i < _pollOptionCtrls.length; i++) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _pollOptionCtrls[i],
+                      maxLength: maxChars,
+                      style: const TextStyle(fontSize: 13.5),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        counterText: '',
+                        labelText: context.tr('Option ${i + 1}', 'Option ${i + 1}'),
+                        border: const OutlineInputBorder(),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                      ),
+                    ),
+                  ),
+                  if (_pollOptionCtrls.length > 2) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: context.tr('Option entfernen', 'Remove option'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.remove_circle_outline_rounded, size: 19),
+                      onPressed: () => setState(() {
+                        final removed = _pollOptionCtrls.removeAt(i);
+                        removed.dispose();
+                      }),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (_pollOptionCtrls.length < maxOpts)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                  onPressed: () => setState(() => _pollOptionCtrls.add(TextEditingController())),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(context.tr('Option hinzufügen', 'Add option')),
+                ),
+              FilterChip(
+                label: Text(
+                  context.tr('Mehrfachauswahl', 'Multiple choice'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected: _pollMultiple,
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) => setState(() => _pollMultiple = v),
+              ),
+              FilterChip(
+                label: Text(
+                  context.tr('Ergebnisse verbergen', 'Hide totals'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                selected: _pollHideTotals,
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) => setState(() => _pollHideTotals = v),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.timer_outlined, size: 16, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      isDense: true,
+                      value: selectedDuration,
+                      items: [
+                        for (final p in dropdownOptions)
+                          DropdownMenuItem<int>(
+                            value: p.seconds,
+                            child: Text(
+                              context.isDe ? p.de : p.en,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _pollExpiresInSeconds = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildViewModeToggle(BuildContext context) {

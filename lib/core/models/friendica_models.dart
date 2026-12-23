@@ -151,6 +151,80 @@ class PageResult<T> {
   final String? prevCursor;
 }
 
+class PollServerConfig {
+  const PollServerConfig({
+    this.maxOptions = 0,
+    this.maxCharactersPerOption = 0,
+    this.minExpiration = 0,
+    this.maxExpiration = 0,
+  });
+
+  final int maxOptions;
+  final int maxCharactersPerOption;
+  final int minExpiration;
+  final int maxExpiration;
+
+  /// True when the connected server advertises native poll creation & voting
+  /// via `/api/v2/instance` (`configuration.polls.max_options >= 2`).
+  ///
+  /// Older Friendica releases (e.g. `2026.08-rc`) report all zeros and do not
+  /// yet expose `POST /api/v1/polls/:id/votes`.
+  bool get isSupported => maxOptions >= 2;
+
+  int get effectiveMaxOptions => maxOptions >= 2 ? maxOptions : 4;
+  int get effectiveMaxChars => maxCharactersPerOption > 0 ? maxCharactersPerOption : 50;
+  int get effectiveMinExpiration => minExpiration > 0 ? minExpiration : 300;
+  int get effectiveMaxExpiration => maxExpiration >= effectiveMinExpiration ? maxExpiration : 2629746;
+
+  static const unsupported = PollServerConfig();
+
+  factory PollServerConfig.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return unsupported;
+    return PollServerConfig(
+      maxOptions: _asInt(json['max_options']),
+      maxCharactersPerOption: _asInt(json['max_characters_per_option']),
+      minExpiration: _asInt(json['min_expiration']),
+      maxExpiration: _asInt(json['max_expiration']),
+    );
+  }
+}
+
+class PollDraft {
+  const PollDraft({
+    required this.options,
+    required this.expiresInSeconds,
+    this.multiple = false,
+    this.hideTotals = false,
+  });
+
+  final List<String> options;
+  final int expiresInSeconds;
+  final bool multiple;
+  final bool hideTotals;
+
+  Map<String, dynamic> toApiJson() => {
+        'options': options,
+        'expires_in': expiresInSeconds,
+        'multiple': multiple,
+        'hide_totals': hideTotals,
+      };
+
+  factory PollDraft.fromPollData(PollData poll, PollServerConfig config) {
+    final now = DateTime.now().toUtc();
+    final remaining = poll.expiresAt != null
+        ? poll.expiresAt!.toUtc().difference(now).inSeconds
+        : 86400;
+    final clampedDuration = remaining
+        .clamp(config.effectiveMinExpiration, config.effectiveMaxExpiration);
+    return PollDraft(
+      options: poll.options.map((o) => o.title).toList(),
+      expiresInSeconds: clampedDuration,
+      multiple: poll.multiple,
+      hideTotals: poll.isTotalsHidden,
+    );
+  }
+}
+
 class FriendicaInstance {
   const FriendicaInstance({
     required this.domain,
@@ -162,6 +236,7 @@ class FriendicaInstance {
     required this.dbVersion,
     required this.maxCharacters,
     required this.maxMediaAttachments,
+    this.pollConfig = PollServerConfig.unsupported,
     this.thumbnailUrl,
     this.activeMonthlyUsers = 0,
   });
@@ -175,6 +250,7 @@ class FriendicaInstance {
   final int dbVersion;
   final int maxCharacters;
   final int maxMediaAttachments;
+  final PollServerConfig pollConfig;
   final String? thumbnailUrl;
   final int activeMonthlyUsers;
 
@@ -199,6 +275,7 @@ class FriendicaInstance {
     final friendica = json['friendica'] as Map<String, dynamic>? ?? const {};
     final config = json['configuration'] as Map<String, dynamic>? ?? const {};
     final statuses = config['statuses'] as Map<String, dynamic>? ?? const {};
+    final polls = config['polls'] as Map<String, dynamic>?;
     final usage = json['usage'] as Map<String, dynamic>? ?? const {};
     final users = usage['users'] as Map<String, dynamic>? ?? const {};
     final thumbnail = json['thumbnail'] as Map<String, dynamic>?;
@@ -222,6 +299,7 @@ class FriendicaInstance {
         statuses['max_media_attachments'],
         fallback: detectedFriendica ? 99 : 4,
       ),
+      pollConfig: PollServerConfig.fromJson(polls),
       thumbnailUrl: thumbnail?['url']?.toString(),
       activeMonthlyUsers: _asInt(users['active_month']),
     );
@@ -613,13 +691,16 @@ class LinkCard {
 }
 
 class PollOption {
-  const PollOption({required this.title, required this.votesCount});
+  const PollOption({required this.title, this.votesCount});
   final String title;
-  final int votesCount;
+
+  /// Vote count for this option, or `null` when the poll hides totals until expiry
+  /// (`hide_totals: true` on Friendica `develop` / Mastodon).
+  final int? votesCount;
 
   factory PollOption.fromJson(Map<String, dynamic> json) => PollOption(
         title: json['title']?.toString() ?? '',
-        votesCount: _asInt(json['votes_count']),
+        votesCount: json['votes_count'] == null ? null : _asInt(json['votes_count']),
       );
 
   Map<String, dynamic> toJson() => {'title': title, 'votes_count': votesCount};
@@ -632,7 +713,9 @@ class PollData {
     this.expired = false,
     this.multiple = false,
     this.votesCount = 0,
+    this.votersCount,
     this.voted = false,
+    this.ownVotes = const [],
     this.options = const [],
   });
 
@@ -641,19 +724,59 @@ class PollData {
   final bool expired;
   final bool multiple;
   final int votesCount;
+  final int? votersCount;
   final bool voted;
+  final List<int> ownVotes;
   final List<PollOption> options;
 
+  /// True when the server withholds per-option totals until the poll ends.
+  bool get isTotalsHidden => options.any((o) => o.votesCount == null);
+
+  /// True when the poll has ended either via server flag or past [expiresAt].
+  bool isEffectivelyExpired({DateTime? now}) =>
+      expired ||
+      (expiresAt != null && !expiresAt!.toUtc().isAfter((now ?? DateTime.now()).toUtc()));
+
+  /// Denominator used to calculate percentage bar widths (uses [votersCount]
+  /// for multi-choice polls when provided by the server).
+  int get percentageBase =>
+      (multiple && votersCount != null && votersCount! > 0) ? votersCount! : votesCount;
+
   factory PollData.fromJson(Map<String, dynamic> json) {
-    final opts = json['options'] as List<dynamic>? ?? const [];
+    final rawOpts = json['options'];
+    final List<PollOption> parsedOptions = [];
+    if (rawOpts is List) {
+      for (final item in rawOpts) {
+        if (item is Map<String, dynamic>) {
+          parsedOptions.add(PollOption.fromJson(item));
+        }
+      }
+    } else if (rawOpts is Map) {
+      final entries = rawOpts.entries.toList()
+        ..sort((a, b) {
+          final ai = int.tryParse(a.key.toString());
+          final bi = int.tryParse(b.key.toString());
+          if (ai != null && bi != null) return ai.compareTo(bi);
+          return a.key.toString().compareTo(b.key.toString());
+        });
+      for (final entry in entries) {
+        if (entry.value is Map<String, dynamic>) {
+          parsedOptions.add(PollOption.fromJson(entry.value as Map<String, dynamic>));
+        }
+      }
+    }
+
+    final rawOwnVotes = json['own_votes'] as List<dynamic>? ?? const [];
     return PollData(
       id: json['id']?.toString() ?? '',
       expiresAt: _asDateTime(json['expires_at']),
       expired: _asBool(json['expired']),
       multiple: _asBool(json['multiple']),
       votesCount: _asInt(json['votes_count']),
+      votersCount: json['voters_count'] == null ? null : _asInt(json['voters_count']),
       voted: _asBool(json['voted']),
-      options: opts.whereType<Map<String, dynamic>>().map(PollOption.fromJson).toList(),
+      ownVotes: rawOwnVotes.map((v) => _asInt(v, fallback: -1)).where((i) => i >= 0).toList(),
+      options: parsedOptions,
     );
   }
 
@@ -663,7 +786,9 @@ class PollData {
         'expired': expired,
         'multiple': multiple,
         'votes_count': votesCount,
+        'voters_count': votersCount,
         'voted': voted,
+        'own_votes': ownVotes,
         'options': options.map((o) => o.toJson()).toList(),
       };
 }
@@ -857,6 +982,7 @@ class FriendicaStatus {
     int? repliesCount,
     FriendicaStatusExtension? friendica,
     FriendicaStatus? reblog,
+    PollData? poll,
   }) =>
       FriendicaStatus(
         id: id,
@@ -888,7 +1014,7 @@ class FriendicaStatus {
         mediaAttachments: mediaAttachments,
         tags: tags,
         card: card,
-        poll: poll,
+        poll: poll ?? this.poll,
         friendica: friendica ?? this.friendica,
       );
 

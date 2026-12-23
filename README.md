@@ -21,7 +21,7 @@
 **Rarounic** möchte dieses Erlebnis im Alltag noch ein Stück angenehmer machen. Die App wurde von Grund auf speziell für Friendica gebaut (nicht als angepasster Mastodon-Client) und passt sich jeweils an das Gerät an, auf dem du gerade liest und schreibst — entspannt am großen Bildschirm oder unterwegs auf dem Smartphone.
 
 > [!NOTE]
-> **Beta-Status:** Rarounic befindet sich derzeit in der **Beta-Phase**. Empfohlen und aktiv getestet sind **Windows** (insbesondere die **Portable-Version**), **Linux**, **macOS** und **Android**; für **iOS / iPadOS** steht die öffentliche [TestFlight-Beta](https://testflight.apple.com/join/a8sF4z4p) bereit.
+> **Beta-Status:** Rarounic befindet sich derzeit in der **Beta-Phase**. Empfohlen und aktiv getestet sind **Windows** (insbesondere die **Portable-Version**), **Linux**, **macOS** und **Android** (die **Google Play Store**-Testphase läuft bereits). Für **iOS / iPadOS** ist die öffentliche **Apple TestFlight-Beta** eingereicht und befindet sich aktuell in der Prüfung durch Apple.
 
 ---
 
@@ -101,7 +101,7 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 
 ## Erste Schritte
 
-1. Lade die passende Datei unter [Releases](https://github.com/Raroun/rarounic/releases) herunter (für Android einfach **`Rarounic-Android.apk`**, für iOS/iPadOS über [Apple TestFlight](https://testflight.apple.com/join/a8sF4z4p)).
+1. Lade die passende Datei unter [Releases](https://github.com/Raroun/rarounic/releases) herunter (für Android einfach **`Rarounic-Android.apk`**, die Google Play Store-Testphase läuft bereits; iOS/iPadOS über Apple TestFlight folgt nach Abschluss der Apple-Prüfung).
 2. Starte Rarounic und gib die Adresse deiner Friendica-Instanz ein (z. B. `friendica.example.org`).
 3. Melde dich über **OAuth2** an — das funktioniert auch mit E-Mail-Login und Zwei-Faktor-Authentifizierung.
 4. Deine Streams, Kreise, Foren und Fotoalben werden automatisch geladen.
@@ -141,7 +141,7 @@ Rarounic ist freie Software unter der **GNU Affero General Public License v3.0 o
 **Rarounic** aims to make that everyday experience even more pleasant. Built from the ground up specifically for Friendica (not as an adapted Mastodon client), it adapts naturally to whatever device you are reading and writing on — relaxed on a large desktop screen or on the go on your phone.
 
 > [!NOTE]
-> **Beta Status:** Rarounic is currently in **beta**. Recommended and actively tested platforms are **Windows** (especially the **Portable edition**), **Linux**, **macOS**, and **Android**; for **iOS / iPadOS**, a public [TestFlight beta](https://testflight.apple.com/join/a8sF4z4p) is available.
+> **Beta Status:** Rarounic is currently in **beta**. Recommended and actively tested platforms are **Windows** (especially the **Portable edition**), **Linux**, **macOS**, and **Android** (the **Google Play Store** testing phase is underway). For **iOS / iPadOS**, the public **Apple TestFlight beta** has been submitted and is currently awaiting Apple review.
 
 ---
 
@@ -221,7 +221,7 @@ Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported a
 
 ## Getting Started
 
-1. Download the build for your platform from [Releases](https://github.com/Raroun/rarounic/releases) (on Android, simply use **`Rarounic-Android.apk`**; on iOS/iPadOS, join via [Apple TestFlight](https://testflight.apple.com/join/a8sF4z4p)).
+1. Download the build for your platform from [Releases](https://github.com/Raroun/rarounic/releases) (on Android, simply use **`Rarounic-Android.apk`** — the Google Play Store testing phase is underway; iOS/iPadOS via Apple TestFlight will follow once Apple's review finishes).
 2. Launch Rarounic and enter your Friendica instance address (e.g. `friendica.example.org`).
 3. Sign in via **OAuth2** — this also works with email login and two-factor authentication.
 4. Your streams, circles, forums, and photo albums are loaded automatically.

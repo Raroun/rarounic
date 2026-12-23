@@ -204,6 +204,25 @@ final apiClientProvider = Provider<FriendicaApiClient?>((ref) {
   );
 });
 
+/// Cached `/api/v2/instance` metadata for the currently active account.
+final instanceInfoProvider = FutureProvider<FriendicaInstance?>((ref) async {
+  final client = ref.watch(apiClientProvider);
+  if (client == null) return null;
+  try {
+    return await client.getInstanceV2();
+  } catch (_) {
+    return null;
+  }
+});
+
+/// Server poll support and limits detected dynamically from `/api/v2/instance`
+/// (`configuration.polls`). On older Friendica releases (e.g. `2026.08-rc`),
+/// `max_options` is `0`, keeping poll UI read-only with a browser fallback.
+final pollConfigProvider = Provider<PollServerConfig>((ref) {
+  return ref.watch(instanceInfoProvider).asData?.value?.pollConfig ??
+      PollServerConfig.unsupported;
+});
+
 /// Theme mode persisted in SQLite.
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
