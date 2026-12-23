@@ -95,6 +95,7 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 - **Nur deine Server:** Rarounic kommuniziert ausschließlich mit deiner Friendica-Instanz (und optional deinem XMPP-Server). Es gibt keine Telemetrie, keine Werbung und keine Drittanbieter-Dienste.
 - **EXIF- & GPS-Bereinigung auf deinem Gerät:** Standardmäßig entfernt Rarounic GPS-Standortdaten (oder auf Wunsch sämtliche EXIF-Metadaten) verlustfrei lokal, bevor ein Foto an deinen Server gesendet wird.
 - **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Portable-Modus (Windows & Linux) über dein Master-Kennwort (Argon2id + AES-256-GCM & XChaCha20-Poly1305) geschützt.
+- **Signierte Releases (Windows & macOS):** Die offiziellen Windows-Builds (inkl. Portable-EXE) sind per Authenticode (Microsoft Azure Artifact Signing) signiert; die macOS-App ist mit einer Apple Developer ID signiert und von Apple notarisiert.
 
 ---
 
@@ -214,6 +215,7 @@ Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported a
 - **Only your servers:** Rarounic talks exclusively to your Friendica instance (and optionally your XMPP server). There is no telemetry, no ads, and no third-party services.
 - **On-device EXIF & GPS stripping:** By default, Rarounic losslessly removes GPS location data (or optionally all EXIF metadata) locally on your device before any photo is uploaded to your server.
 - **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (Argon2id + AES-256-GCM & XChaCha20-Poly1305) in Portable mode (Windows & Linux).
+- **Signed releases (Windows & macOS):** Official Windows builds (including the Portable EXE) are Authenticode-signed via Microsoft Azure Artifact Signing; the macOS app is signed with an Apple Developer ID and notarized by Apple.
 
 ---
 
