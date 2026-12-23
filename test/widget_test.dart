@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2310,6 +2311,569 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
   });
+
+  group('FriendicaApiClient stale HTTP keep-alive retry', () {
+    test('retries safe GET once on closed keep-alive socket and never retries POST', () async {
+      final getErr = DioException(
+        requestOptions: RequestOptions(path: '/api/friendica/events', method: 'GET'),
+        type: DioExceptionType.connectionError,
+        error: const HttpException('Connection closed before full header was received'),
+        message: 'The connection errored: Connection closed before full header was received',
+      );
+      expect(FriendicaApiClient.isRetryableStaleConnectionError(getErr), isTrue);
+
+      final postErr = DioException(
+        requestOptions: RequestOptions(path: '/api/v1/statuses', method: 'POST'),
+        type: DioExceptionType.connectionError,
+        error: const HttpException('Connection closed before full header was received'),
+      );
+      expect(FriendicaApiClient.isRetryableStaleConnectionError(postErr), isFalse);
+
+      var attempts = 0;
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.org'));
+      dio.httpClientAdapter = _FlakyKeepAliveAdapter(
+        onFetch: (opts) {
+          attempts++;
+          if (attempts == 1) {
+            throw const HttpException('Connection closed before full header was received');
+          }
+          return ResponseBody.fromString(
+            '{"ok":true}',
+            200,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+            },
+          );
+        },
+      );
+      FriendicaApiClient.installStaleConnectionRetry(dio);
+
+      final resp = await dio.get<Map<String, dynamic>>('/api/friendica/events');
+      expect(attempts, 2);
+      expect(resp.data?['ok'], isTrue);
+    });
+  });
+
+  group('FriendicaStatus.plainText & previewPlainText HTML line breaks', () {
+    test('preserves <br> and </p><p> line breaks instead of gluing adjacent words', () {
+      final mentionReply = FriendicaStatus(
+        id: '1',
+        uri: 'https://example.org/p/1',
+        createdAt: DateTime.utc(2026, 12, 23, 7, 19),
+        content: '<p><a href="https://ex/@weserfeuer">@weserfeuer</a> '
+            '<a href="https://ex/@raroun">@Raroun</a><br />Supi 👍</p>',
+        account: const FriendicaAccount(
+          id: '2',
+          username: 'marcus',
+          acct: 'marcus@friendica.de',
+          displayName: 'Marcus',
+        ),
+      );
+      expect(mentionReply.plainText, '@weserfeuer @Raroun\nSupi 👍');
+      expect(mentionReply.previewPlainText, '@weserfeuer @Raroun\nSupi 👍');
+
+      final multiParagraph = FriendicaStatus(
+        id: '2',
+        uri: 'https://example.org/p/2',
+        createdAt: DateTime.utc(2026, 12, 23, 5, 28),
+        content: '<p><a href="https://ex/@dieter">@Dieter Fröhling</a><br>'
+            'Im Playstore noch nicht verfügbar.</p>'
+            '<p>F-Droid verlangt 6 Monate.</p>',
+        account: const FriendicaAccount(
+          id: '3',
+          username: 'raroun',
+          acct: 'raroun@example.org',
+          displayName: 'Raroun',
+        ),
+      );
+      expect(
+        multiParagraph.plainText,
+        '@Dieter Fröhling\nIm Playstore noch nicht verfügbar.\n\nF-Droid verlangt 6 Monate.',
+      );
+      expect(
+        multiParagraph.previewPlainText,
+        '@Dieter Fröhling\nIm Playstore noch nicht verfügbar.\nF-Droid verlangt 6 Monate.',
+      );
+    });
+  });
+
+  group('StreamSubBarConfig (visibility & customization)', () {
+    test('defaults, copyWith, hasAnyItems, and JSON round-trip work cleanly', () {
+      const defaults = StreamSubBarConfig();
+      expect(defaults.visible, isTrue);
+      expect(defaults.hasAnyItems, isTrue);
+
+      final custom = defaults.copyWith(
+        visible: false,
+        showPersonalTab: false,
+        showThreadsFilter: false,
+      );
+      final restored = StreamSubBarConfig.fromJson(custom.toJson());
+      expect(restored.visible, isFalse);
+      expect(restored.showSortTabs, isTrue);
+      expect(restored.showPersonalTab, isFalse);
+      expect(restored.showBookmarksTab, isTrue);
+      expect(restored.showMediaFilter, isTrue);
+      expect(restored.showThreadsFilter, isFalse);
+      expect(restored.hasAnyItems, isTrue);
+
+      final empty = const StreamSubBarConfig(
+        showSortTabs: false,
+        showPersonalTab: false,
+        showBookmarksTab: false,
+        showMediaFilter: false,
+        showThreadsFilter: false,
+      );
+      expect(empty.hasAnyItems, isFalse);
+    });
+  });
+
+  group('ThreadContext.deduplicateDescendants (Issue #4 duplicate forum boosts)', () {
+    FriendicaAccount acc(String id, String name) => FriendicaAccount(
+          id: id,
+          username: name.toLowerCase().replaceAll(' ', ''),
+          acct: '${name.toLowerCase().replaceAll(' ', '')}@example.org',
+          displayName: name,
+        );
+
+    test('drops reblog wrapper of an existing comment and reparents child replies cleanly', () {
+      final root = FriendicaStatus(
+        id: '100',
+        uri: 'https://example.org/p/100',
+        createdAt: DateTime.utc(2026, 12, 23, 10, 0),
+        content: 'Root post',
+        account: acc('1', 'Raroun'),
+      );
+      final originalComment = FriendicaStatus(
+        id: '200',
+        uri: 'https://example.org/p/200',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 0),
+        content: 'Wie halte ich die aktuell?',
+        account: acc('2', 'Lasse Gismo'),
+      );
+      final forumBoostOfComment = FriendicaStatus(
+        id: '201',
+        uri: 'https://example.org/p/201',
+        inReplyToId: '200',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 1),
+        content: '',
+        account: acc('9', 'Friendica Admins'),
+        reblog: originalComment,
+      );
+      final boostOfRoot = FriendicaStatus(
+        id: '101',
+        uri: 'https://example.org/p/101',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 10, 5),
+        content: '',
+        account: acc('9', 'Friendica Admins'),
+        reblog: root,
+      );
+      final replyToBoost = FriendicaStatus(
+        id: '300',
+        uri: 'https://example.org/p/300',
+        inReplyToId: '201',
+        createdAt: DateTime.utc(2026, 12, 23, 12, 0),
+        content: 'Antwort von Tealk',
+        account: acc('3', 'Tealk'),
+      );
+
+      final ctx = ThreadContext(
+        ancestors: const [],
+        descendants: [forumBoostOfComment, boostOfRoot, originalComment, replyToBoost],
+      );
+      final tree = ctx.buildDescendantTree('100');
+
+      expect(tree.length, 1);
+      expect(tree.first.status.id, '200');
+      expect(tree.first.status.reblog, isNull);
+      expect(tree.first.children.length, 1);
+      expect(tree.first.children.first.status.id, '300');
+      expect(tree.first.children.first.status.inReplyToId, '200');
+      expect(ctx.ancestorChainIds('300', rootStatusId: '100'), {'200'});
+    });
+
+    test('collapses multiple boosts without original and attaches replies referencing content ID', () {
+      final missingOriginal = FriendicaStatus(
+        id: '500',
+        uri: 'https://example.org/p/500',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 0),
+        content: 'Original comment',
+        account: acc('2', 'Lasse'),
+      );
+      final boost1 = FriendicaStatus(
+        id: '501',
+        uri: 'https://example.org/p/501',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 1),
+        content: '',
+        account: acc('9', 'Forum A'),
+        reblog: missingOriginal,
+      );
+      final boost2 = FriendicaStatus(
+        id: '502',
+        uri: 'https://example.org/p/502',
+        inReplyToId: '100',
+        createdAt: DateTime.utc(2026, 12, 23, 11, 2),
+        content: '',
+        account: acc('10', 'Forum B'),
+        reblog: missingOriginal,
+      );
+      final replyToSecondBoost = FriendicaStatus(
+        id: '600',
+        uri: 'https://example.org/p/600',
+        inReplyToId: '502',
+        createdAt: DateTime.utc(2026, 12, 23, 12, 0),
+        content: 'Reply to boost 2',
+        account: acc('3', 'Tealk'),
+      );
+      final replyToContentId = FriendicaStatus(
+        id: '601',
+        uri: 'https://example.org/p/601',
+        inReplyToId: '500',
+        createdAt: DateTime.utc(2026, 12, 23, 12, 5),
+        content: 'Reply to original id',
+        account: acc('4', 'Alice'),
+      );
+
+      final tree = ThreadContext(
+        ancestors: const [],
+        descendants: [boost1, boost2, replyToSecondBoost, replyToContentId],
+      ).buildDescendantTree('100');
+
+      expect(tree.length, 1);
+      expect(tree.first.status.id, '501');
+      expect(tree.first.children.map((c) => c.status.id).toSet(), {'600', '601'});
+    });
+  });
+
+  group('Polls (Friendica develop / Mastodon API & capability detection)', () {
+    test('PollServerConfig detects 2026.08-rc zeros as unsupported and develop/Mastodon as supported', () {
+      final rc = FriendicaInstance.fromJson({
+        'domain': 'friendica.opensocial.space',
+        'version': '2.8.0 (compatible; Friendica 2026.08-rc)',
+        'configuration': {
+          'polls': {
+            'max_options': 0,
+            'max_characters_per_option': 0,
+            'min_expiration': 0,
+            'max_expiration': 0,
+          },
+        },
+      });
+      expect(rc.pollConfig.isSupported, isFalse);
+
+      final dev = FriendicaInstance.fromJson({
+        'domain': 'dev.friendica.example',
+        'version': '2.8.0 (compatible; Friendica 2026.12-dev)',
+        'configuration': {
+          'polls': {
+            'max_options': 4,
+            'max_characters_per_option': 50,
+            'min_expiration': 300,
+            'max_expiration': 2629746,
+          },
+        },
+      });
+      expect(dev.pollConfig.isSupported, isTrue);
+      expect(dev.pollConfig.effectiveMaxOptions, 4);
+      expect(dev.pollConfig.effectiveMaxChars, 50);
+    });
+
+    test('PollData handles hide_totals nulls, own_votes, voters_count, and sparse option maps', () {
+      final hiddenPoll = PollData.fromJson({
+        'id': '42',
+        'expires_at': DateTime.now().toUtc().add(const Duration(hours: 2)).toIso8601String(),
+        'expired': false,
+        'multiple': true,
+        'votes_count': 5,
+        'voters_count': 3,
+        'voted': true,
+        'own_votes': [0, 2],
+        'options': {
+          '0': {'title': '82', 'votes_count': null},
+          '2': {'title': 'Ufff!', 'votes_count': null},
+        },
+      });
+      expect(hiddenPoll.isTotalsHidden, isTrue);
+      expect(hiddenPoll.isEffectivelyExpired(), isFalse);
+      expect(hiddenPoll.voted, isTrue);
+      expect(hiddenPoll.ownVotes, [0, 2]);
+      expect(hiddenPoll.votersCount, 3);
+      expect(hiddenPoll.percentageBase, 3);
+      expect(hiddenPoll.options.map((o) => o.title).toList(), ['82', 'Ufff!']);
+
+      final draft = PollDraft.fromPollData(
+        hiddenPoll,
+        const PollServerConfig(
+          maxOptions: 4,
+          maxCharactersPerOption: 50,
+          minExpiration: 300,
+          maxExpiration: 2629746,
+        ),
+      );
+      final apiJson = draft.toApiJson();
+      expect(apiJson['options'], ['82', 'Ufff!']);
+      expect(apiJson['multiple'], isTrue);
+      expect(apiJson['hide_totals'], isTrue);
+      expect((apiJson['expires_in'] as int) >= 300, isTrue);
+    });
+  });
+
+  group('Timeline sparse-page backfill & non-List response hardening', () {
+    Map<String, dynamic> statusJson(
+      String id, {
+      required String createdAt,
+      String? commentedAt,
+      String? receivedAt,
+    }) =>
+        {
+          'id': id,
+          'uri': 'https://example.org/p/$id',
+          'created_at': createdAt,
+          'content': '<p>Post $id</p>',
+          'account': {'id': '1', 'username': 'raroun', 'acct': 'raroun'},
+          'friendica': {
+            'commented_at': ?commentedAt,
+            'received_at': ?receivedAt,
+          },
+        };
+
+    FriendicaApiClient makeClient(
+      ResponseBody Function(RequestOptions options) onFetch,
+    ) {
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.org'));
+      dio.httpClientAdapter = _FlakyKeepAliveAdapter(onFetch: onFetch);
+      return FriendicaApiClient(
+        instanceUrl: 'https://example.org',
+        authorizationHeader: 'Bearer test',
+        dio: dio,
+      );
+    }
+
+    ResponseBody jsonResp(
+      Object body, {
+      String contentType = Headers.jsonContentType,
+      String? linkHeader,
+    }) {
+      return ResponseBody.fromString(
+        body is String ? body : jsonEncode(body),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [contentType],
+          if (linkHeader != null) 'link': [linkHeader],
+        },
+      );
+    }
+
+    test('healthy page (>= 5 items) performs exactly 1 request with zero overhead', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        return jsonResp([
+          for (var i = 1; i <= 6; i++)
+            statusJson('$i', createdAt: '2026-12-23T15:0$i:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(page.items.length, 6);
+      expect(calls.length, 1);
+      expect(calls.first['limit'], 20);
+    });
+
+    test('sparse Friendica commented page widens to limit=60 and skips unfetchable gap', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        final lim = opts.queryParameters['limit'] as int;
+        if (lim <= 20) {
+          return jsonResp([
+            statusJson('101', createdAt: '2026-12-23T10:00:00.000Z', commentedAt: '2026-12-23T15:40:00.000Z'),
+            statusJson('102', createdAt: '2026-12-23T14:00:00.000Z', commentedAt: '2026-12-23T15:39:00.000Z'),
+          ]);
+        }
+        return jsonResp(
+          [
+            for (var i = 101; i <= 112; i++)
+              statusJson('$i', createdAt: '2026-12-23T10:00:00.000Z', commentedAt: '2026-12-23T15:${50 - (i - 101)}:00.000Z'),
+          ],
+          linkHeader:
+              '<https://example.org/api/v1/timelines/home?friendica_order=commented&max_id=2026-12-23T15%3A39%3A00.000Z>; rel="next"',
+        );
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(calls.map((c) => c['limit']).toList(), [20, 60]);
+      expect(page.items.length, 12);
+      expect(page.nextCursor, '2026-12-23T15:39:00.000Z');
+    });
+
+    test('empty limit=20 and limit=60 commented pages widen to limit=120 to recover stream', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        final lim = opts.queryParameters['limit'] as int;
+        if (lim < 120) return jsonResp(const []);
+        return jsonResp([
+          for (var i = 1; i <= 8; i++)
+            statusJson('$i', createdAt: '2026-12-23T12:0$i:00.000Z', commentedAt: '2026-12-23T14:0$i:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(calls.map((c) => c['limit']).toList(), [20, 60, 120]);
+      expect(page.items.length, 8);
+    });
+
+    test('when even limit=120 commented is blocked, falls back to received sorted by latest activity', () async {
+      final calls = <Map<String, dynamic>>[];
+      final client = makeClient((opts) {
+        calls.add(Map<String, dynamic>.from(opts.queryParameters));
+        final order = opts.queryParameters['friendica_order'];
+        if (order == 'commented') {
+          return jsonResp([
+            statusJson('201', createdAt: '2026-12-23T08:00:00.000Z', commentedAt: '2026-12-23T15:40:00.000Z'),
+          ]);
+        }
+        // `received` returns posts in received order, NOT commented order.
+        return jsonResp([
+          statusJson('301', createdAt: '2026-12-23T15:30:00.000Z', commentedAt: '2026-12-23T15:30:00.000Z'),
+          statusJson('302', createdAt: '2026-12-23T09:00:00.000Z', commentedAt: '2026-12-23T15:39:00.000Z'),
+          statusJson('303', createdAt: '2026-12-23T14:00:00.000Z', commentedAt: '2026-12-23T15:35:00.000Z'),
+          statusJson('304', createdAt: '2026-12-23T13:00:00.000Z', commentedAt: '2026-12-23T15:10:00.000Z'),
+          statusJson('305', createdAt: '2026-12-23T12:00:00.000Z', commentedAt: '2026-12-23T15:38:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(order: TimelineOrder.commented);
+      expect(calls.length, 4);
+      expect(calls.last['friendica_order'], 'received');
+      expect(calls.last['limit'], 40);
+      // Merged and sorted descending by commentedAt (newest activity on top!)
+      expect(page.items.map((s) => s.id).toList(), ['201', '302', '305', '303', '301', '304']);
+      expect(page.nextCursor, '2026-12-23T15:10:00.000Z');
+    });
+
+    test('backfillSparse=false (Mastodon) performs only 1 call even when sparse', () async {
+      var callCount = 0;
+      final client = makeClient((_) {
+        callCount++;
+        return jsonResp([
+          statusJson('1', createdAt: '2026-12-23T15:00:00.000Z'),
+        ]);
+      });
+
+      final page = await client.getHomeTimeline(
+        order: TimelineOrder.commented,
+        backfillSparse: false,
+      );
+      expect(callCount, 1);
+      expect(page.items.length, 1);
+    });
+
+    test('_fetchStatusTimeline parses text/plain JSON arrays and throws on non-List responses', () async {
+      final plainJsonClient = makeClient((_) => jsonResp(
+            jsonEncode([statusJson('7', createdAt: '2026-12-23T15:00:00.000Z')]),
+            contentType: 'text/plain',
+          ));
+      final okPage = await plainJsonClient.getHomeTimeline(backfillSparse: false);
+      expect(okPage.items.map((s) => s.id).toList(), ['7']);
+
+      final htmlClient = makeClient((_) => jsonResp(
+            '<html><body>PHP Warning: broken</body></html>',
+            contentType: 'text/html',
+          ));
+      await expectLater(
+        () => htmlClient.getHomeTimeline(backfillSparse: false),
+        throwsA(isA<FriendicaApiException>()),
+      );
+
+      final errorObjClient = makeClient((_) => jsonResp({'error': 'Token expired'}));
+      await expectLater(
+        () => errorObjClient.getHomeTimeline(backfillSparse: false),
+        throwsA(
+          isA<FriendicaApiException>().having((e) => e.message, 'message', 'Token expired'),
+        ),
+      );
+    });
+  });
+
+  group('ProfileView collapsible header scrolling (phone viewport)', () {
+    testWidgets('scrolls hero header away while pinning TabBar so posts use full viewport', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const me = FriendicaAccount(
+        id: '42',
+        username: 'raroun',
+        acct: 'raroun',
+        displayName: 'Raroun',
+        statusesCount: 20,
+        followersCount: 178,
+        followingCount: 198,
+      );
+      final posts = [
+        for (var i = 1; i <= 10; i++)
+          FriendicaStatus(
+            id: '$i',
+            uri: 'https://example.org/p/$i',
+            createdAt: DateTime.utc(2026, 12, 23, 15, 30 - i),
+            content: '<p>Profil-Beitrag Nummer $i mit genug Text für eine normale Karte.</p>',
+            account: me,
+          ),
+      ];
+      final fakeClient = _FakeOwnProfileApiClient(account: me, statuses: posts);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(fakeClient),
+            accountsProvider.overrideWith(_StaticAccountsNotifier.new),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ProfileView(onSelectStatus: (_) {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially the hero header button & first post are visible.
+      expect(find.byType(NestedScrollView), findsOneWidget);
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+      final initialTabTop = tester.getTopLeft(find.byType(TabBar)).dy;
+      expect(initialTabTop, greaterThan(180));
+
+      // Scrolling down collapses the hero header and pins TabBar near the top!
+      await tester.drag(find.byType(NestedScrollView), const Offset(0, -420));
+      await tester.pumpAndSettle();
+
+      final scrolledTabTop = tester.getTopLeft(find.byType(TabBar)).dy;
+      expect(scrolledTabTop, lessThan(40));
+    });
+  });
+}
+
+class _FlakyKeepAliveAdapter implements HttpClientAdapter {
+  _FlakyKeepAliveAdapter({required this.onFetch});
+  final ResponseBody Function(RequestOptions options) onFetch;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async =>
+      onFetch(options);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _StaticCachedDmNotifier extends CachedDirectMessagesNotifier {
@@ -2439,4 +3003,32 @@ class _FakeThreadApiClient extends FriendicaApiClient {
     }
     return const ThreadContext(ancestors: [], descendants: []);
   }
+}
+
+class _FakeOwnProfileApiClient extends FriendicaApiClient {
+  _FakeOwnProfileApiClient({
+    required this.account,
+    required this.statuses,
+  }) : super(instanceUrl: 'https://example.org', authorizationHeader: 'Bearer test');
+
+  final FriendicaAccount account;
+  final List<FriendicaStatus> statuses;
+
+  @override
+  Future<FriendicaAccount> verifyCredentials() async => account;
+
+  @override
+  Future<PageResult<FriendicaStatus>> getAccountStatuses(
+    String accountId, {
+    TimelineOrder order = TimelineOrder.commented,
+    String? maxId,
+    int limit = 20,
+    bool onlyMedia = false,
+    bool pinned = false,
+    bool excludeReplies = true,
+  }) async =>
+      PageResult(items: statuses);
+
+  @override
+  Future<Map<String, dynamic>> getFriendicaProfileRaw() async => const {};
 }

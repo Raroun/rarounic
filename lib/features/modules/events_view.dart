@@ -1006,32 +1006,49 @@ class _EventsViewState extends ConsumerState<EventsView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                      decoration: isToday
-                          ? BoxDecoration(
-                              color: cs.primary,
-                              borderRadius: BorderRadius.circular(7),
-                            )
-                          : null,
-                      child: Text(
-                        '$dayNum',
-                        style: TextStyle(
-                          fontSize: isWide ? 12 : 11,
-                          fontWeight: isToday || isSelected ? FontWeight.w800 : FontWeight.w600,
-                          color: isToday ? cs.onPrimary : cs.onSurface,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isWide ? 5 : (isToday ? 4 : 2),
+                            vertical: 1.5,
+                          ),
+                          decoration: isToday
+                              ? BoxDecoration(
+                                  color: cs.primary,
+                                  borderRadius: BorderRadius.circular(7),
+                                )
+                              : null,
+                          child: Text(
+                            '$dayNum',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: isWide ? 12 : 11,
+                              fontWeight: isToday || isSelected ? FontWeight.w800 : FontWeight.w600,
+                              color: isToday ? cs.onPrimary : cs.onSurface,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    const Spacer(),
                     if (dayEvents.length > maxVisiblePills)
-                      Text(
-                        '+${dayEvents.length - maxVisiblePills}',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          color: cs.primary,
-                          fontWeight: FontWeight.bold,
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            '+${dayEvents.length - maxVisiblePills}',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: isWide ? 9.5 : 8.5,
+                              color: cs.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
                       ),
                   ],

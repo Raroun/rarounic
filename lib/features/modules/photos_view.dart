@@ -3445,6 +3445,7 @@ class _PhotosViewState extends ConsumerState<PhotosView> {
     return Container(
       color: cs.surfaceContainerLowest,
       child: ListView(
+        primary: false,
         padding: const EdgeInsets.all(16),
         children: [
           Row(

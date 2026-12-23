@@ -1,16 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:material_ui/material_ui.dart';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pasteboard/pasteboard.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
+import '../../core/media/exif_utils.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/spellcheck/rarounic_spell_check.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/album_photo_picker.dart';
 import '../../shared/composer_input_card.dart';
 import '../../shared/emoji_picker_sheet.dart';
+import '../../shared/file_drop_zone.dart';
 import '../../shared/mention_autocomplete.dart';
 import '../composer/composer_dialog.dart';
 import '../profile/account_profile_dialog.dart';
@@ -79,6 +89,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   bool _loading = true;
   bool _showAll = false;
   bool _sendingReply = false;
+  bool _uploadingImage = false;
   int _loadSeq = 0;
 
   void _openProfile(FriendicaAccount account) {
@@ -94,6 +105,8 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
   final _scrollController = ScrollController();
   final _statusKeys = <String, GlobalKey>{};
   final _quickReplyController = TextEditingController();
+  late final FocusNode _quickReplyFocusNode;
+  final List<MediaAttachment> _pendingMedia = [];
   final Set<String> _collapsedBranches = {};
   late final ConversationDraftsNotifier _draftsNotifier;
   String? _activeDraftKey;
@@ -126,10 +139,161 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     super.initState();
     _draftsNotifier = ref.read(conversationDraftsProvider.notifier);
     _quickReplyController.addListener(_onQuickReplyChanged);
+    _quickReplyFocusNode = FocusNode(onKeyEvent: _handleQuickReplyKeyEvent);
     _focal = widget.rootStatus.displayStatus;
     _replyTarget = _focal;
     _applyDraftKey(_threadDraftKeyFor(_focal.id));
     _loadThread(scrollToHighlight: true);
+  }
+
+  KeyEventResult _handleQuickReplyKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final ctrlOrMeta =
+        HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;
+    if (ctrlOrMeta &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyV) {
+      _handleSmartPaste();
+      return KeyEventResult.handled;
+    }
+    if (ctrlOrMeta &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        event.logicalKey == LogicalKeyboardKey.enter) {
+      if (!_sendingReply && !_uploadingImage) _sendQuickReply();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _insertTextAtCursor(String snippet) {
+    final text = _quickReplyController.text;
+    final sel = _quickReplyController.selection;
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= start ? sel.end : start;
+    final updated = text.replaceRange(start, end, snippet);
+    _quickReplyController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + snippet.length),
+    );
+  }
+
+  Future<void> _handleSmartPaste() async {
+    if (_uploadingImage) return;
+    final handledImage = await _pasteImageFromClipboard(showEmptyMessage: false);
+    if (handledImage) return;
+
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final plain = data?.text;
+    if (plain != null && plain.isNotEmpty) {
+      _insertTextAtCursor(plain);
+    }
+  }
+
+  Future<bool> _pasteImageFromClipboard({bool showEmptyMessage = true}) async {
+    if (_uploadingImage) return false;
+    final files = <({File file, bool deleteAfter})>[];
+    try {
+      final clipFiles = await Pasteboard.files();
+      for (final path in clipFiles) {
+        final ext = p.extension(path).toLowerCase();
+        if (FileDropZone.imageExtensions.contains(ext)) {
+          final f = File(path);
+          if (await f.exists()) {
+            files.add((file: f, deleteAfter: false));
+          }
+        }
+      }
+      if (files.isEmpty) {
+        final bytes = await Pasteboard.image;
+        if (bytes != null && bytes.isNotEmpty) {
+          final tmpDir = await getTemporaryDirectory();
+          final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
+          final tmpFile = File(p.join(tmpDir.path, 'reply_clip_$stamp.png'));
+          await tmpFile.writeAsBytes(bytes, flush: true);
+          files.add((file: tmpFile, deleteAfter: true));
+        }
+      }
+    } catch (_) {}
+
+    if (files.isEmpty) {
+      if (showEmptyMessage && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Kein Bild in der Zwischenablage gefunden.',
+                'No image found in clipboard.',
+              ),
+            ),
+          ),
+        );
+      }
+      return false;
+    }
+
+    await _uploadImagesAndInsert(files);
+    return true;
+  }
+
+  Future<void> _pickAndUploadImage() async {
+    if (_uploadingImage) return;
+    final picked = await FilePicker.pickFiles(type: FileType.image);
+    if (picked.isEmpty) return;
+    final files = <({File file, bool deleteAfter})>[];
+    for (final f in picked) {
+      final path = f.path;
+      if (path == null || path.isEmpty) continue;
+      final file = File(path);
+      if (await file.exists()) {
+        files.add((file: file, deleteAfter: false));
+      }
+    }
+    if (files.isNotEmpty) {
+      await _uploadImagesAndInsert(files);
+    }
+  }
+
+  Future<void> _uploadImagesAndInsert(List<({File file, bool deleteAfter})> files) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null || files.isEmpty) return;
+    final isFriendica = ref.read(serverCapabilitiesProvider).isFriendica;
+    final exifMode = ref.read(exifStripModeProvider);
+
+    setState(() => _uploadingImage = true);
+    try {
+      for (final entry in files) {
+        final prepared = await ExifUtils.prepareFileForUpload(entry.file, mode: exifMode);
+        try {
+          final media = await client.uploadMedia(prepared.file);
+          if (!mounted) return;
+          if (isFriendica && media.url.isNotEmpty) {
+            final cur = _quickReplyController.text;
+            final needsNl = cur.isNotEmpty && !cur.endsWith('\n') && !cur.endsWith(' ');
+            _insertTextAtCursor('${needsNl ? '\n' : ''}${media.bbcode}\n');
+          } else {
+            setState(() => _pendingMedia.add(media));
+          }
+        } finally {
+          if (prepared.isTemp) {
+            await ExifUtils.cleanupTempFile(prepared.file);
+          }
+          if (entry.deleteAfter) {
+            try {
+              if (await entry.file.exists()) await entry.file.delete();
+            } catch (_) {}
+          }
+        }
+      }
+      _quickReplyFocusNode.requestFocus();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Upload fehlgeschlagen', 'Upload failed')}: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingImage = false);
+    }
   }
 
   String? _threadDraftKeyFor(String statusId) {
@@ -208,6 +372,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     _draftsNotifier.flush();
     _quickReplyController.removeListener(_onQuickReplyChanged);
     _quickReplyController.dispose();
+    _quickReplyFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -327,7 +492,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
     final text = _quickReplyController.text.trim();
     final client = ref.read(apiClientProvider);
     final target = _replyTarget ?? _focal;
-    if (text.isEmpty || client == null) return;
+    if ((text.isEmpty && _pendingMedia.isEmpty) || client == null) return;
 
     setState(() => _sendingReply = true);
     try {
@@ -335,9 +500,13 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         body: text,
         visibility: target.visibility,
         inReplyToId: target.id,
+        mediaIds: _pendingMedia.map((m) => m.id).where((id) => id.isNotEmpty).toList(),
       );
       final sentKey = _activeDraftKey;
       _setQuickReplySilently('');
+      if (mounted && _pendingMedia.isNotEmpty) {
+        setState(() => _pendingMedia.clear());
+      }
       if (sentKey != null) {
         _draftsNotifier.clearDraft(sentKey);
       }
@@ -776,75 +945,137 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                 ),
                 MentionAutocompleteBar(
                   controller: _quickReplyController,
+                  focusNode: _quickReplyFocusNode,
                   enableBangGroups: ref.watch(serverCapabilitiesProvider).isFriendica,
+                  priorityAccounts: [
+                    if (_replyTarget != null) _replyTarget!.account,
+                    _focal.account,
+                    if (_context != null) ..._context!.ancestors.map((s) => s.account),
+                    if (_context != null) ..._context!.descendants.map((s) => s.account),
+                  ],
                 ),
-                RepaintBoundary(
-                  child: ComposerInputCard(
-                    textField: TextField(
-                      controller: _quickReplyController,
-                      minLines: 1,
-                      maxLines: 5,
-                      cursorOpacityAnimates: false,
-                      spellCheckConfiguration: RarounicSpellCheck.configuration(
-                        context,
-                        enabled: ref.watch(spellCheckEnabledProvider),
-                      ),
-                      contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
-                      decoration: ComposerInputCard.inputDecoration(
-                        hintText: context.tr(
-                          'Kommentar schreiben…',
-                          'Write a comment…',
+                if (_uploadingImage)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 6),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
+                if (_pendingMedia.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final m in _pendingMedia)
+                          InputChip(
+                            label: Text(
+                              m.description?.isNotEmpty == true
+                                  ? m.description!
+                                  : context.tr('Bildanhang', 'Image attachment'),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onDeleted: () => setState(() => _pendingMedia.remove(m)),
+                          ),
+                      ],
+                    ),
+                  ),
+                FileDropZone(
+                  enabled: !_uploadingImage && !_sendingReply,
+                  overlayText: context.tr(
+                    'Bilder hier ablegen zum Einfügen in den Kommentar',
+                    'Drop images here to insert into comment',
+                  ),
+                  onFilesDropped: (files) => _uploadImagesAndInsert(
+                    files.map((f) => (file: f, deleteAfter: false)).toList(),
+                  ),
+                  child: RepaintBoundary(
+                    child: ComposerInputCard(
+                      textField: TextField(
+                        controller: _quickReplyController,
+                        focusNode: _quickReplyFocusNode,
+                        minLines: 1,
+                        maxLines: 5,
+                        cursorOpacityAnimates: false,
+                        spellCheckConfiguration: RarounicSpellCheck.configuration(
+                          context,
+                          enabled: ref.watch(spellCheckEnabledProvider),
+                        ),
+                        contextMenuBuilder: RarounicSpellCheck.contextMenuBuilder,
+                        decoration: ComposerInputCard.inputDecoration(
+                          hintText: context.tr(
+                            'Kommentar schreiben…',
+                            'Write a comment…',
+                          ),
                         ),
                       ),
-                    ),
-                  leadingActions: [
-                    IconButton(
-                      tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () async {
-                        final picked = await showEmojiPicker(context);
-                        if (picked != null && mounted) {
-                          insertEmojiAtCursor(_quickReplyController, picked);
-                        }
-                      },
-                      icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
-                    ),
-                    if (ref.watch(serverCapabilitiesProvider).supportsPhotoAlbums)
-                      IconButton(
-                        tooltip: context.tr('Foto aus Alben einfügen', 'Insert photo from albums'),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () async {
-                          final photos = await showAlbumPhotoPicker(context);
-                          if (photos == null || photos.isEmpty || !mounted) return;
-                          final cur = _quickReplyController.text;
-                          final needsNl =
-                              cur.isNotEmpty && !cur.endsWith('\n') && !cur.endsWith(' ');
-                          final snippet = photos.map((p) => p.bbcode).join('\n');
-                          insertEmojiAtCursor(
-                            _quickReplyController,
-                            '${needsNl ? '\n' : ''}$snippet\n',
-                          );
-                        },
-                        icon: const Icon(Icons.photo_library_outlined, size: 20),
+                      leadingActions: [
+                        IconButton(
+                          tooltip: context.tr('Bild hochladen', 'Upload image'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _uploadingImage ? null : _pickAndUploadImage,
+                          icon: const Icon(Icons.image_outlined, size: 20),
+                        ),
+                        if (ref.watch(serverCapabilitiesProvider).supportsPhotoAlbums)
+                          IconButton(
+                            tooltip:
+                                context.tr('Foto aus Alben einfügen', 'Insert photo from albums'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _uploadingImage
+                                ? null
+                                : () async {
+                                    final photos = await showAlbumPhotoPicker(context);
+                                    if (photos == null || photos.isEmpty || !mounted) return;
+                                    final cur = _quickReplyController.text;
+                                    final needsNl =
+                                        cur.isNotEmpty && !cur.endsWith('\n') && !cur.endsWith(' ');
+                                    final snippet = photos.map((p) => p.bbcode).join('\n');
+                                    insertEmojiAtCursor(
+                                      _quickReplyController,
+                                      '${needsNl ? '\n' : ''}$snippet\n',
+                                    );
+                                  },
+                            icon: const Icon(Icons.photo_library_outlined, size: 20),
+                          ),
+                        IconButton(
+                          tooltip: context.tr(
+                            'Bild aus Zwischenablage einfügen (Strg+V)',
+                            'Paste image from clipboard (Ctrl+V)',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _uploadingImage ? null : () => _pasteImageFromClipboard(),
+                          icon: const Icon(Icons.content_paste_go_rounded, size: 20),
+                        ),
+                        IconButton(
+                          tooltip: context.tr('Emoji einfügen', 'Insert emoji'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () async {
+                            final picked = await showEmojiPicker(context);
+                            if (picked != null && mounted) {
+                              insertEmojiAtCursor(_quickReplyController, picked);
+                            }
+                          },
+                          icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                        ),
+                      ],
+                      trailingAction: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          minimumSize: const Size(0, 34),
+                        ),
+                        onPressed: (_sendingReply || _uploadingImage) ? null : _sendQuickReply,
+                        icon: _sendingReply
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.send_rounded, size: 16),
+                        label: Text(context.tr('Senden', 'Send')),
                       ),
-                  ],
-                  trailingAction: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      minimumSize: const Size(0, 34),
                     ),
-                    onPressed: _sendingReply ? null : _sendQuickReply,
-                    icon: _sendingReply
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.send_rounded, size: 16),
-                    label: Text(context.tr('Senden', 'Send')),
                   ),
-                ),
                 ),
               ],
             ),

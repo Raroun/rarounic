@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pasteboard/pasteboard.dart';
 
 import '../../core/auth/auth_service.dart';
 import '../../core/l10n/app_l10n.dart';
@@ -26,6 +27,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _oobCodeController = TextEditingController();
+  final _oobCodeFocusNode = FocusNode();
 
   bool _loading = false;
   bool _obscurePassword = true;
@@ -46,7 +48,54 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
     _usernameController.dispose();
     _passwordController.dispose();
     _oobCodeController.dispose();
+    _oobCodeFocusNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _pasteOobCode() async {
+    String? text;
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final candidate = clip?.text?.trim();
+      if (candidate != null && candidate.isNotEmpty) {
+        text = candidate;
+      }
+    } catch (_) {
+      // Ignore platform clipboard errors (e.g. iOS paste denial) and try fallback.
+    }
+    if (text == null) {
+      try {
+        final fallback = (await Pasteboard.text)?.trim();
+        if (fallback != null && fallback.isNotEmpty) {
+          text = fallback;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    if (text != null && text.isNotEmpty) {
+      _oobCodeController.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      setState(() => _error = null);
+      _oobCodeFocusNode.requestFocus();
+    } else {
+      _oobCodeFocusNode.requestFocus();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            content: Text(
+              context.tr(
+                'Zwischenablage ist leer oder nicht freigegeben — tippe zum Einfügen direkt ins Code-Feld.',
+                'Clipboard is empty or not allowed — tap directly inside the code field to paste.',
+              ),
+            ),
+          ),
+        );
+    }
   }
 
   Future<void> _probeInstance() async {
@@ -365,6 +414,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                       const SizedBox(height: 10),
                                       TextField(
                                         controller: _oobCodeController,
+                                        focusNode: _oobCodeFocusNode,
+                                        autocorrect: false,
+                                        enableSuggestions: false,
                                         decoration: InputDecoration(
                                           labelText: context.tr(
                                             'OAuth-Code einfügen',
@@ -381,15 +433,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                               'Paste from clipboard',
                                             ),
                                             icon: const Icon(Icons.content_paste_rounded, size: 19),
-                                            onPressed: () async {
-                                              final clip = await Clipboard.getData(
-                                                Clipboard.kTextPlain,
-                                              );
-                                              final text = clip?.text?.trim();
-                                              if (text != null && text.isNotEmpty) {
-                                                _oobCodeController.text = text;
-                                              }
-                                            },
+                                            onPressed: _pasteOobCode,
                                           ),
                                         ),
                                         onSubmitted: (_) => _completeOobOAuth(),

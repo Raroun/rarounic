@@ -151,6 +151,80 @@ class PageResult<T> {
   final String? prevCursor;
 }
 
+class PollServerConfig {
+  const PollServerConfig({
+    this.maxOptions = 0,
+    this.maxCharactersPerOption = 0,
+    this.minExpiration = 0,
+    this.maxExpiration = 0,
+  });
+
+  final int maxOptions;
+  final int maxCharactersPerOption;
+  final int minExpiration;
+  final int maxExpiration;
+
+  /// True when the connected server advertises native poll creation & voting
+  /// via `/api/v2/instance` (`configuration.polls.max_options >= 2`).
+  ///
+  /// Older Friendica releases (e.g. `2026.08-rc`) report all zeros and do not
+  /// yet expose `POST /api/v1/polls/:id/votes`.
+  bool get isSupported => maxOptions >= 2;
+
+  int get effectiveMaxOptions => maxOptions >= 2 ? maxOptions : 4;
+  int get effectiveMaxChars => maxCharactersPerOption > 0 ? maxCharactersPerOption : 50;
+  int get effectiveMinExpiration => minExpiration > 0 ? minExpiration : 300;
+  int get effectiveMaxExpiration => maxExpiration >= effectiveMinExpiration ? maxExpiration : 2629746;
+
+  static const unsupported = PollServerConfig();
+
+  factory PollServerConfig.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return unsupported;
+    return PollServerConfig(
+      maxOptions: _asInt(json['max_options']),
+      maxCharactersPerOption: _asInt(json['max_characters_per_option']),
+      minExpiration: _asInt(json['min_expiration']),
+      maxExpiration: _asInt(json['max_expiration']),
+    );
+  }
+}
+
+class PollDraft {
+  const PollDraft({
+    required this.options,
+    required this.expiresInSeconds,
+    this.multiple = false,
+    this.hideTotals = false,
+  });
+
+  final List<String> options;
+  final int expiresInSeconds;
+  final bool multiple;
+  final bool hideTotals;
+
+  Map<String, dynamic> toApiJson() => {
+        'options': options,
+        'expires_in': expiresInSeconds,
+        'multiple': multiple,
+        'hide_totals': hideTotals,
+      };
+
+  factory PollDraft.fromPollData(PollData poll, PollServerConfig config) {
+    final now = DateTime.now().toUtc();
+    final remaining = poll.expiresAt != null
+        ? poll.expiresAt!.toUtc().difference(now).inSeconds
+        : 86400;
+    final clampedDuration = remaining
+        .clamp(config.effectiveMinExpiration, config.effectiveMaxExpiration);
+    return PollDraft(
+      options: poll.options.map((o) => o.title).toList(),
+      expiresInSeconds: clampedDuration,
+      multiple: poll.multiple,
+      hideTotals: poll.isTotalsHidden,
+    );
+  }
+}
+
 class FriendicaInstance {
   const FriendicaInstance({
     required this.domain,
@@ -162,6 +236,7 @@ class FriendicaInstance {
     required this.dbVersion,
     required this.maxCharacters,
     required this.maxMediaAttachments,
+    this.pollConfig = PollServerConfig.unsupported,
     this.thumbnailUrl,
     this.activeMonthlyUsers = 0,
   });
@@ -175,6 +250,7 @@ class FriendicaInstance {
   final int dbVersion;
   final int maxCharacters;
   final int maxMediaAttachments;
+  final PollServerConfig pollConfig;
   final String? thumbnailUrl;
   final int activeMonthlyUsers;
 
@@ -199,6 +275,7 @@ class FriendicaInstance {
     final friendica = json['friendica'] as Map<String, dynamic>? ?? const {};
     final config = json['configuration'] as Map<String, dynamic>? ?? const {};
     final statuses = config['statuses'] as Map<String, dynamic>? ?? const {};
+    final polls = config['polls'] as Map<String, dynamic>?;
     final usage = json['usage'] as Map<String, dynamic>? ?? const {};
     final users = usage['users'] as Map<String, dynamic>? ?? const {};
     final thumbnail = json['thumbnail'] as Map<String, dynamic>?;
@@ -222,6 +299,7 @@ class FriendicaInstance {
         statuses['max_media_attachments'],
         fallback: detectedFriendica ? 99 : 4,
       ),
+      pollConfig: PollServerConfig.fromJson(polls),
       thumbnailUrl: thumbnail?['url']?.toString(),
       activeMonthlyUsers: _asInt(users['active_month']),
     );
@@ -613,13 +691,16 @@ class LinkCard {
 }
 
 class PollOption {
-  const PollOption({required this.title, required this.votesCount});
+  const PollOption({required this.title, this.votesCount});
   final String title;
-  final int votesCount;
+
+  /// Vote count for this option, or `null` when the poll hides totals until expiry
+  /// (`hide_totals: true` on Friendica `develop` / Mastodon).
+  final int? votesCount;
 
   factory PollOption.fromJson(Map<String, dynamic> json) => PollOption(
         title: json['title']?.toString() ?? '',
-        votesCount: _asInt(json['votes_count']),
+        votesCount: json['votes_count'] == null ? null : _asInt(json['votes_count']),
       );
 
   Map<String, dynamic> toJson() => {'title': title, 'votes_count': votesCount};
@@ -632,7 +713,9 @@ class PollData {
     this.expired = false,
     this.multiple = false,
     this.votesCount = 0,
+    this.votersCount,
     this.voted = false,
+    this.ownVotes = const [],
     this.options = const [],
   });
 
@@ -641,19 +724,59 @@ class PollData {
   final bool expired;
   final bool multiple;
   final int votesCount;
+  final int? votersCount;
   final bool voted;
+  final List<int> ownVotes;
   final List<PollOption> options;
 
+  /// True when the server withholds per-option totals until the poll ends.
+  bool get isTotalsHidden => options.any((o) => o.votesCount == null);
+
+  /// True when the poll has ended either via server flag or past [expiresAt].
+  bool isEffectivelyExpired({DateTime? now}) =>
+      expired ||
+      (expiresAt != null && !expiresAt!.toUtc().isAfter((now ?? DateTime.now()).toUtc()));
+
+  /// Denominator used to calculate percentage bar widths (uses [votersCount]
+  /// for multi-choice polls when provided by the server).
+  int get percentageBase =>
+      (multiple && votersCount != null && votersCount! > 0) ? votersCount! : votesCount;
+
   factory PollData.fromJson(Map<String, dynamic> json) {
-    final opts = json['options'] as List<dynamic>? ?? const [];
+    final rawOpts = json['options'];
+    final List<PollOption> parsedOptions = [];
+    if (rawOpts is List) {
+      for (final item in rawOpts) {
+        if (item is Map<String, dynamic>) {
+          parsedOptions.add(PollOption.fromJson(item));
+        }
+      }
+    } else if (rawOpts is Map) {
+      final entries = rawOpts.entries.toList()
+        ..sort((a, b) {
+          final ai = int.tryParse(a.key.toString());
+          final bi = int.tryParse(b.key.toString());
+          if (ai != null && bi != null) return ai.compareTo(bi);
+          return a.key.toString().compareTo(b.key.toString());
+        });
+      for (final entry in entries) {
+        if (entry.value is Map<String, dynamic>) {
+          parsedOptions.add(PollOption.fromJson(entry.value as Map<String, dynamic>));
+        }
+      }
+    }
+
+    final rawOwnVotes = json['own_votes'] as List<dynamic>? ?? const [];
     return PollData(
       id: json['id']?.toString() ?? '',
       expiresAt: _asDateTime(json['expires_at']),
       expired: _asBool(json['expired']),
       multiple: _asBool(json['multiple']),
       votesCount: _asInt(json['votes_count']),
+      votersCount: json['voters_count'] == null ? null : _asInt(json['voters_count']),
       voted: _asBool(json['voted']),
-      options: opts.whereType<Map<String, dynamic>>().map(PollOption.fromJson).toList(),
+      ownVotes: rawOwnVotes.map((v) => _asInt(v, fallback: -1)).where((i) => i >= 0).toList(),
+      options: parsedOptions,
     );
   }
 
@@ -663,7 +786,9 @@ class PollData {
         'expired': expired,
         'multiple': multiple,
         'votes_count': votesCount,
+        'voters_count': votersCount,
         'voted': voted,
+        'own_votes': ownVotes,
         'options': options.map((o) => o.toJson()).toList(),
       };
 }
@@ -769,15 +894,56 @@ class FriendicaStatus {
         h.contains('[event-summary]');
   }
 
-  /// Plaintext extract used for FTS5 search indexing and local filtering.
+  /// Converts Friendica/Mastodon HTML into clean plain text while preserving
+  /// line breaks (`<br>`) and paragraph/block boundaries (`</p>`, `</div>`,
+  /// `</li>`, `</blockquote>`, `</h1..6>`, `</tr>`, `<hr>`).
+  ///
+  /// Plain `html_parser.parse(html).body?.text` concatenates adjacent block
+  /// elements and `<br>` tags with no separator at all (turning
+  /// `@Raroun<br>Supi` into `@RarounSupi`).
+  static String htmlToPlainText(String html) {
+    if (html.isEmpty) return '';
+    final prepared = html
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        // Explicit line breaks (<br>, <br/>, <br />) — consume optional
+        // pretty-print newline immediately following the tag so we don't double it.
+        .replaceAll(RegExp(r'<br\s*/?>[ \t]*\n?', caseSensitive: false), '\n')
+        // Paragraph / major block closings become a blank-line paragraph break.
+        .replaceAll(
+          RegExp(
+            r'</(?:p|div|blockquote|pre|h[1-6])>[ \t]*\n?',
+            caseSensitive: false,
+          ),
+          '\n\n',
+        )
+        // List items, table rows, and horizontal rules become a single line break.
+        .replaceAll(
+          RegExp(r'(?:</(?:li|tr)>|<hr\s*/?>)[ \t]*\n?', caseSensitive: false),
+          '\n',
+        );
+    final doc = html_parser.parse(prepared);
+    final raw = (doc.body?.text ?? '').replaceAll('\u00A0', ' ');
+    return raw
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .replaceAll(RegExp(r'[ \t]*\n[ \t]*'), '\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  }
+
+  /// Plaintext extract used for FTS5 search indexing, copy-text, and filtering.
   String get plainText {
-    final doc = html_parser.parse(richHtml);
-    final body = doc.body?.text ?? '';
+    final body = htmlToPlainText(richHtml);
     return [effectiveTitle, effectiveContentWarning, body]
         .where((s) => s.trim().isNotEmpty)
         .join('\n')
         .trim();
   }
+
+  /// Compact multi-line preview (e.g. for Notifications): keeps single line
+  /// breaks from `<br>` / paragraphs intact without wasting lines on blank gaps.
+  String get previewPlainText =>
+      plainText.replaceAll(RegExp(r'\n{2,}'), '\n').trim();
 
   DateTime get lastActivityAt => friendica?.commentedAt ?? createdAt;
 
@@ -805,6 +971,7 @@ class FriendicaStatus {
   }
 
   FriendicaStatus copyWith({
+    String? inReplyToId,
     int? favouritesCount,
     bool? favourited,
     int? reblogsCount,
@@ -815,12 +982,13 @@ class FriendicaStatus {
     int? repliesCount,
     FriendicaStatusExtension? friendica,
     FriendicaStatus? reblog,
+    PollData? poll,
   }) =>
       FriendicaStatus(
         id: id,
         createdAt: createdAt,
         editedAt: editedAt,
-        inReplyToId: inReplyToId,
+        inReplyToId: inReplyToId ?? this.inReplyToId,
         inReplyToAccountId: inReplyToAccountId,
         inReplyToStatus: inReplyToStatus,
         sensitive: sensitive,
@@ -846,7 +1014,7 @@ class FriendicaStatus {
         mediaAttachments: mediaAttachments,
         tags: tags,
         card: card,
-        poll: poll,
+        poll: poll ?? this.poll,
         friendica: friendica ?? this.friendica,
       );
 
@@ -977,16 +1145,118 @@ class ThreadContext {
   final List<FriendicaStatus> descendants;
   final String? nextCursor;
 
+  /// Deduplicates thread comments by canonical content ID (`s.reblog?.id ?? s.id`)
+  /// so Friendica forum/user reblog wrappers (`ANNOUNCE` of a comment or root post)
+  /// never render twice inside a conversation tree.
+  ///
+  /// Always prefers the unwrapped original comment over a reblog wrapper, drops
+  /// reblogs of [rootStatusId], and returns an [aliases] map from dropped IDs
+  /// (plus any unwrapped content ID when only a wrapper survived) to the
+  /// surviving canonical ID so child replies stay attached to the right parent.
+  static ({List<FriendicaStatus> items, Map<String, String> aliases})
+      deduplicateDescendants({
+    required String rootStatusId,
+    required Iterable<FriendicaStatus> descendants,
+  }) {
+    final canonicalByContentId = <String, FriendicaStatus>{};
+    final rawAliases = <String, String>{};
+    final order = <String>[];
+
+    for (final s in descendants) {
+      if (s.id.isEmpty || s.id == rootStatusId) continue;
+      final isReblog = s.reblog != null && s.reblog!.id.isNotEmpty;
+      final contentId = isReblog ? s.reblog!.id : s.id;
+
+      if (contentId == rootStatusId) {
+        rawAliases[s.id] = rootStatusId;
+        continue;
+      }
+
+      final existing = canonicalByContentId[contentId];
+      if (existing == null) {
+        canonicalByContentId[contentId] = s;
+        order.add(contentId);
+        if (isReblog && s.id != contentId) {
+          rawAliases[s.id] = contentId;
+        }
+      } else {
+        final existingIsReblog =
+            existing.reblog != null && existing.reblog!.id.isNotEmpty;
+        if (existingIsReblog && !isReblog) {
+          // Always prefer the unwrapped original over a boost/announce wrapper.
+          rawAliases[existing.id] = s.id;
+          canonicalByContentId[contentId] = s;
+        } else if (s.id != existing.id) {
+          rawAliases[s.id] = existing.id;
+        }
+      }
+    }
+
+    // Build final alias map resolving every dropped/wrapped ID to its survivor.
+    final directAliases = <String, String>{};
+    for (final entry in rawAliases.entries) {
+      final droppedId = entry.key;
+      final target = entry.value;
+      final survivor = canonicalByContentId[target]?.id ?? target;
+      if (droppedId != survivor) {
+        directAliases[droppedId] = survivor;
+      }
+    }
+    for (final entry in canonicalByContentId.entries) {
+      final contentId = entry.key;
+      final survivor = entry.value;
+      if (survivor.id != contentId) {
+        // Only a reblog wrapper survived -> let replies referencing the original
+        // content ID attach to that surviving wrapper instead of floating.
+        directAliases[contentId] = survivor.id;
+      }
+    }
+
+    String resolveId(String id) {
+      var cur = id;
+      final seen = <String>{};
+      while (directAliases.containsKey(cur) && seen.add(cur)) {
+        cur = directAliases[cur]!;
+      }
+      return cur;
+    }
+
+    final aliases = <String, String>{
+      for (final k in directAliases.keys) k: resolveId(k),
+    };
+
+    final items = <FriendicaStatus>[];
+    for (final contentId in order) {
+      final s = canonicalByContentId[contentId]!;
+      final parentId = s.inReplyToId;
+      if (parentId != null && parentId.isNotEmpty) {
+        final resolvedParent = resolveId(parentId);
+        if (resolvedParent != parentId) {
+          items.add(s.copyWith(inReplyToId: resolvedParent));
+          continue;
+        }
+      }
+      items.add(s);
+    }
+
+    return (items: items, aliases: aliases);
+  }
+
   /// Returns all ancestor comment IDs inside [descendants] leading up to
   /// [targetStatusId] (excluding [rootStatusId] and [targetStatusId] itself).
   Set<String> ancestorChainIds(String targetStatusId, {String? rootStatusId}) {
-    final byId = <String, FriendicaStatus>{for (final s in descendants) s.id: s};
+    final dedup = deduplicateDescendants(
+      rootStatusId: rootStatusId ?? '',
+      descendants: descendants,
+    );
+    final byId = <String, FriendicaStatus>{for (final s in dedup.items) s.id: s};
+    final resolvedTarget = dedup.aliases[targetStatusId] ?? targetStatusId;
     final chain = <String>{};
-    var cur = byId[targetStatusId]?.inReplyToId;
+    var cur = byId[resolvedTarget]?.inReplyToId;
     while (cur != null &&
         cur.isNotEmpty &&
         cur != rootStatusId &&
-        cur != targetStatusId &&
+        cur != resolvedTarget &&
         !chain.contains(cur)) {
       if (!byId.containsKey(cur)) break;
       chain.add(cur);
@@ -997,13 +1267,12 @@ class ThreadContext {
 
   /// Builds a nested comment tree anchored on [rootStatusId].
   List<ThreadNode> buildDescendantTree(String rootStatusId) {
-    final byId = <String, FriendicaStatus>{};
-    final unique = <FriendicaStatus>[];
-    for (final s in descendants) {
-      if (s.id == rootStatusId || byId.containsKey(s.id)) continue;
-      byId[s.id] = s;
-      unique.add(s);
-    }
+    final dedup = deduplicateDescendants(
+      rootStatusId: rootStatusId,
+      descendants: descendants,
+    );
+    final unique = dedup.items;
+    final byId = <String, FriendicaStatus>{for (final s in unique) s.id: s};
 
     final childrenMap = <String, List<FriendicaStatus>>{};
     final topLevel = <FriendicaStatus>[];

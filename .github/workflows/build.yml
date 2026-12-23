@@ -10,11 +10,26 @@ on:
         type: boolean
         required: false
         default: false
+      only_apple:
+        description: 'Only run macOS & iOS build on Mac mini M4 (e.g. to test Apple Signing quickly)'
+        type: boolean
+        required: false
+        default: false
+      upload_testflight:
+        description: 'Build signed iOS IPA and upload to Apple TestFlight (Mac mini M4)'
+        type: boolean
+        required: false
+        default: false
       private_draft:
         description: 'Upload builds to a private owner-only Draft Release & delete workflow artifacts'
         type: boolean
         required: false
         default: true
+      use_github_macos_runner:
+        description: 'Fallback to GitHub-hosted macos-latest instead of self-hosted Mac mini M4'
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'v*'
@@ -39,6 +54,7 @@ jobs:
       - run: flutter test
 
   build_windows:
+    if: ${{ inputs.only_apple != true }}
     needs: analyze_and_test
     runs-on: windows-latest
     steps:
@@ -132,27 +148,135 @@ jobs:
     name: Build macOS & iOS
     if: ${{ inputs.only_windows != true }}
     needs: analyze_and_test
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(inputs.use_github_macos_runner == true && '"macos-latest"' || '["self-hosted", "macOS", "ARM64"]') }}
     steps:
       - uses: actions/checkout@v7
+      - name: Configure macOS toolchain environment (Homebrew & UTF-8 for CocoaPods)
+        run: |
+          if [ -d /opt/homebrew/bin ]; then
+            echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+            echo "/opt/homebrew/sbin" >> "$GITHUB_PATH"
+          fi
+          echo "LANG=en_US.UTF-8" >> "$GITHUB_ENV"
+          echo "LC_ALL=en_US.UTF-8" >> "$GITHUB_ENV"
+      - name: Verify Xcode & CocoaPods
+        run: |
+          xcodebuild -version
+          pod --version
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          cache: ${{ inputs.use_github_macos_runner == true }}
       - run: flutter pub get
       - run: flutter build macos --release
+      - name: Check macOS Developer ID signing configuration
+        id: macos_signing
+        env:
+          HAS_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY != '' }}
+          USE_HOSTED: ${{ inputs.use_github_macos_runner == true }}
+        run: |
+          if [ "$HAS_IDENTITY" = "true" ] && [ "$USE_HOSTED" != "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign, notarize, and staple Rarounic.app (Apple Developer ID)
+        if: steps.macos_signing.outputs.enabled == 'true'
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APP="build/macos/Build/Products/Release/Rarounic.app"
+          NOTARY_ZIP="${{ runner.temp }}/Rarounic-notary.zip"
+
+          if [ -n "${MACOS_KEYCHAIN_PASSWORD:-}" ]; then
+            security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db
+          fi
+
+          echo "=== Available code signing identities ==="
+          security find-identity -v -p codesigning
+
+          SIGN_IDENTITY=$(security find-identity -v -p codesigning \
+            | grep "Developer ID Application" \
+            | grep -F "$MACOS_SIGN_IDENTITY" \
+            | head -n 1 \
+            | awk '{print $2}' || true)
+          if [ -z "$SIGN_IDENTITY" ]; then
+            SIGN_IDENTITY="$MACOS_SIGN_IDENTITY"
+          fi
+
+          echo "=== Signing nested binaries & frameworks (inside-out) ==="
+          find "$APP/Contents" \( -name "*.dylib" -o -name "*.so" \) -type f | while IFS= read -r f; do
+            codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$f"
+          done
+
+          if [ -d "$APP/Contents/Frameworks" ]; then
+            find "$APP/Contents/Frameworks" -depth -name "*.framework" -type d | while IFS= read -r fw; do
+              codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$fw"
+            done
+          fi
+
+          find "$APP/Contents" -depth \( -name "*.app" -o -name "*.appex" -o -name "*.xpc" \) -type d | while IFS= read -r helper; do
+            codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "$helper"
+          done
+
+          echo "=== Signing Rarounic.app with Release entitlements & Hardened Runtime ==="
+          codesign --force --timestamp --options runtime \
+            --entitlements macos/Runner/Release.entitlements \
+            --sign "$SIGN_IDENTITY" \
+            "$APP"
+
+          echo "=== Verifying code signature ==="
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          echo "=== Submitting to Apple Notary Service ==="
+          rm -f "$NOTARY_ZIP"
+          ditto -c -k --keepParent "$APP" "$NOTARY_ZIP"
+
+          NOTARY_OUT=$(xcrun notarytool submit "$NOTARY_ZIP" \
+            --keychain-profile "rarounic-notary" \
+            --wait \
+            --output-format json || true)
+          echo "$NOTARY_OUT"
+
+          NOTARY_STATUS=$(printf '%s' "$NOTARY_OUT" | /usr/bin/python3 -c "import sys, json; d = json.load(sys.stdin); print(d.get('status', ''))" 2>/dev/null || true)
+          NOTARY_ID=$(printf '%s' "$NOTARY_OUT" | /usr/bin/python3 -c "import sys, json; d = json.load(sys.stdin); print(d.get('id', ''))" 2>/dev/null || true)
+
+          if [ "$NOTARY_STATUS" != "Accepted" ]; then
+            echo "ERROR: Apple notarization failed (status='$NOTARY_STATUS', id='$NOTARY_ID')"
+            if [ -n "$NOTARY_ID" ]; then
+              echo "=== Apple Notary Log ==="
+              xcrun notarytool log "$NOTARY_ID" --keychain-profile "rarounic-notary" || true
+            fi
+            exit 1
+          fi
+
+          echo "=== Stapling notarization ticket ==="
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+
+          echo "=== Verifying Gatekeeper acceptance ==="
+          spctl --assess --type execute --verbose=4 "$APP"
+          rm -f "$NOTARY_ZIP"
       - name: Package Rarounic.app (macOS)
         run: |
-          cd build/macos/Build/Products/Release
-          zip -r -y "${{ github.workspace }}/Rarounic-macOS.zip" Rarounic.app
+          rm -f "${{ github.workspace }}/Rarounic-macOS.zip"
+          ditto -c -k --keepParent build/macos/Build/Products/Release/Rarounic.app "${{ github.workspace }}/Rarounic-macOS.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: rarounic-macos
           path: Rarounic-macOS.zip
           retention-days: 1
-      - run: flutter build ios --release --no-codesign
+      - name: Build unsigned iOS app & compute TestFlight build number
+        id: ios_build
+        run: |
+          IOS_BUILD_NUMBER=$(date -u +%y%j%H%M)
+          echo "build_number=$IOS_BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          flutter build ios --release --no-codesign --build-number="$IOS_BUILD_NUMBER"
       - name: Archive unsigned Runner.app (iOS)
         run: |
+          rm -f "${{ github.workspace }}/Rarounic-iOS-unsigned.zip"
           cd build/ios/iphoneos
           zip -r -y "${{ github.workspace }}/Rarounic-iOS-unsigned.zip" Runner.app
       - uses: actions/upload-artifact@v7
@@ -160,9 +284,97 @@ jobs:
           name: rarounic-ios-unsigned
           path: Rarounic-iOS-unsigned.zip
           retention-days: 1
+      - name: Check iOS TestFlight upload configuration
+        id: ios_testflight
+        env:
+          HAS_TEAM: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAS_KEY: ${{ secrets.APPSTORE_KEY_ID != '' }}
+          HAS_ISSUER: ${{ secrets.APPSTORE_ISSUER_ID != '' }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          USE_HOSTED: ${{ inputs.use_github_macos_runner == true }}
+          WANT_UPLOAD: ${{ inputs.upload_testflight == true || startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          KEY_PATH="$HOME/.rarounic-signing/AuthKey_${APPSTORE_KEY_ID}.p8"
+          if [ "$WANT_UPLOAD" = "true" ] && [ "$USE_HOSTED" != "true" ] && [ "$HAS_TEAM" = "true" ] && [ "$HAS_KEY" = "true" ] && [ "$HAS_ISSUER" = "true" ] && [ -f "$KEY_PATH" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Archive signed iOS IPA & upload to TestFlight
+        if: steps.ios_testflight.outputs.enabled == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          IOS_BUILD_NUMBER: ${{ steps.ios_build.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          ASC_KEY_PATH="$HOME/.rarounic-signing/AuthKey_${APPSTORE_KEY_ID}.p8"
+          ARCHIVE_PATH="${{ github.workspace }}/build/ios/archive/Rarounic.xcarchive"
+          EXPORT_PATH="${{ runner.temp }}/ios-testflight-export"
+          EXPORT_PLIST="${{ runner.temp }}/ExportOptions.plist"
+
+          if [ -n "${MACOS_KEYCHAIN_PASSWORD:-}" ]; then
+            security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db
+          fi
+
+          rm -rf "$ARCHIVE_PATH" "$EXPORT_PATH"
+          mkdir -p "$(dirname "$ARCHIVE_PATH")" "$EXPORT_PATH"
+
+          cat > "$EXPORT_PLIST" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>upload</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          echo "=== Archiving signed iOS app (build $IOS_BUILD_NUMBER) ==="
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$APPSTORE_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
+            archive
+
+          echo "=== Exporting & uploading IPA to Apple TestFlight ==="
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportOptionsPlist "$EXPORT_PLIST" \
+            -exportPath "$EXPORT_PATH" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$APPSTORE_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID"
+
+          rm -rf "$EXPORT_PATH" "$EXPORT_PLIST"
+          echo "Done — iOS build $IOS_BUILD_NUMBER uploaded to Apple TestFlight!"
 
   build_linux:
-    if: ${{ inputs.only_windows != true }}
+    if: ${{ inputs.only_windows != true && inputs.only_apple != true }}
     needs: analyze_and_test
     runs-on: ubuntu-latest
     steps:
@@ -190,7 +402,7 @@ jobs:
           retention-days: 1
 
   build_android:
-    if: ${{ inputs.only_windows != true }}
+    if: ${{ inputs.only_windows != true && inputs.only_apple != true }}
     needs: analyze_and_test
     runs-on: ubuntu-latest
     steps:

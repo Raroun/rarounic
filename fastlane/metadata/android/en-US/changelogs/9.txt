@@ -1,0 +1,7 @@
+New in v0.9.8:
+• Polls: create & vote (live on Mastodon, ready for upcoming Friendica releases)
+• Customizable stream sub-bar (toggle visibility or individual tabs/filters)
+• Collapsible profile headers for full-height scrolling on phones & tablets
+• Paste or drag & drop images directly into thread replies
+• Reliable Activity stream backfill & deduplicated forum comments
+• Preserved notification line breaks & more resilient server connections

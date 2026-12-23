@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 
 import '../models/friendica_models.dart';
 import 'link_header_parser.dart';
@@ -29,18 +30,82 @@ class FriendicaApiClient {
     Dio? dio,
   })  : instanceUrl = normalizeInstanceUrl(instanceUrl),
         _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: normalizeInstanceUrl(instanceUrl),
-                connectTimeout: const Duration(seconds: 20),
-                receiveTimeout: const Duration(seconds: 30),
-                headers: {
-                  'Accept': 'application/json',
-                  'User-Agent': 'Rarounic/1.0 (+https://friendi.ca)',
-                  'Authorization': ?authorizationHeader,
-                },
-              ),
+            _createConfiguredDio(
+              baseUrl: normalizeInstanceUrl(instanceUrl),
+              authorizationHeader: authorizationHeader,
             );
+
+  static Dio _createConfiguredDio({
+    required String baseUrl,
+    String? authorizationHeader,
+  }) {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+        headers: {
+          'Accept': 'application/json',
+          'User-Agent': 'Rarounic/1.0 (+https://friendi.ca)',
+          'Authorization': ?authorizationHeader,
+        },
+      ),
+    );
+    // Keep idle pooled sockets shorter than common nginx/Apache keep-alive
+    // timeouts (5–15 s) to avoid "Connection closed before full header was received".
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () => HttpClient()..idleTimeout = const Duration(seconds: 4),
+    );
+    installStaleConnectionRetry(dio);
+    return dio;
+  }
+
+  /// Detects transient half-closed HTTP keep-alive socket errors on safe
+  /// idempotent requests (`GET` / `HEAD`) where no HTTP response was received.
+  static bool isRetryableStaleConnectionError(DioException e) {
+    if (e.response != null) return false;
+    final method = e.requestOptions.method.toUpperCase();
+    if (method != 'GET' && method != 'HEAD') return false;
+    if (e.requestOptions.extra['_staleRetryDone'] == true) return false;
+
+    final isConnErr = e.type == DioExceptionType.connectionError ||
+        e.type == DioExceptionType.unknown;
+    if (!isConnErr) return false;
+
+    final inner = e.error;
+    final combined = '${e.message ?? ''} ${inner ?? ''}'.toLowerCase();
+    return inner is HttpException ||
+        combined.contains('connection closed before full header') ||
+        combined.contains('connection closed while receiving data') ||
+        combined.contains('connection reset by peer') ||
+        combined.contains('broken pipe');
+  }
+
+  /// Installs a transparent 1-shot retry interceptor on [dio] so stale pooled
+  /// HTTP keep-alive connections recover silently on a fresh socket.
+  static void installStaleConnectionRetry(Dio dio) {
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onError: (err, handler) async {
+          if (!isRetryableStaleConnectionError(err)) {
+            handler.next(err);
+            return;
+          }
+          try {
+            await Future<void>.delayed(const Duration(milliseconds: 120));
+            final opts = err.requestOptions;
+            opts.extra['_staleRetryDone'] = true;
+            final resp = await dio.fetch<dynamic>(opts);
+            handler.resolve(resp);
+          } on DioException catch (retryErr) {
+            handler.next(retryErr);
+          } catch (_) {
+            handler.next(err);
+          }
+        },
+      ),
+    );
+  }
 
   final String instanceUrl;
   final Dio _dio;
@@ -370,20 +435,44 @@ class FriendicaApiClient {
     bool local = false,
     bool remote = false,
     bool withMuted = false,
+    bool backfillSparse = true,
   }) {
-    return _fetchStatusTimeline(
-      '/api/v1/timelines/home',
-      query: {
-        'friendica_order': order.apiValue,
-        'limit': limit,
-        'exclude_replies': excludeReplies,
-        if (onlyMedia) 'only_media': true,
-        if (local) 'local': true,
-        if (remote) 'remote': true,
-        if (withMuted) 'with_muted': true,
-        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
-        if (minId != null && minId.isNotEmpty) 'min_id': minId,
-      },
+    Future<PageResult<FriendicaStatus>> fetchPage(
+      int effectiveLimit, {
+      TimelineOrder? overrideOrder,
+    }) {
+      final activeOrder = overrideOrder ?? order;
+      return _fetchStatusTimeline(
+        '/api/v1/timelines/home',
+        query: {
+          'friendica_order': activeOrder.apiValue,
+          'limit': effectiveLimit,
+          'exclude_replies': excludeReplies,
+          if (onlyMedia) 'only_media': true,
+          if (local) 'local': true,
+          if (remote) 'remote': true,
+          if (withMuted) 'with_muted': true,
+          if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+          if (minId != null && minId.isNotEmpty) 'min_id': minId,
+        },
+      );
+    }
+
+    if (!backfillSparse) {
+      return fetchPage(limit);
+    }
+    final isTopOfStream =
+        (maxId == null || maxId.isEmpty) && (minId == null || minId.isEmpty);
+    return _fetchTimelineWithSparseBackfill(
+      fetch: fetchPage,
+      requestedLimit: limit,
+      order: order,
+      isTopOfStream: isTopOfStream,
+      allowReceivedFallback: isTopOfStream &&
+          order == TimelineOrder.commented &&
+          !onlyMedia &&
+          !local &&
+          !remote,
     );
   }
 
@@ -395,18 +484,36 @@ class FriendicaApiClient {
     bool excludeReplies = true,
     String? maxId,
     int limit = 20,
+    bool backfillSparse = true,
   }) {
-    return _fetchStatusTimeline(
-      '/api/v1/timelines/public',
-      query: {
-        'friendica_order': order.apiValue,
-        'limit': limit,
-        'exclude_replies': excludeReplies,
-        if (local) 'local': true,
-        if (remote) 'remote': true,
-        if (onlyMedia) 'only_media': true,
-        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
-      },
+    Future<PageResult<FriendicaStatus>> fetchPage(
+      int effectiveLimit, {
+      TimelineOrder? overrideOrder,
+    }) {
+      final activeOrder = overrideOrder ?? order;
+      return _fetchStatusTimeline(
+        '/api/v1/timelines/public',
+        query: {
+          'friendica_order': activeOrder.apiValue,
+          'limit': effectiveLimit,
+          'exclude_replies': excludeReplies,
+          if (local) 'local': true,
+          if (remote) 'remote': true,
+          if (onlyMedia) 'only_media': true,
+          if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+        },
+      );
+    }
+
+    if (!backfillSparse) {
+      return fetchPage(limit);
+    }
+    return _fetchTimelineWithSparseBackfill(
+      fetch: fetchPage,
+      requestedLimit: limit,
+      order: order,
+      isTopOfStream: maxId == null || maxId.isEmpty,
+      allowReceivedFallback: false,
     );
   }
 
@@ -417,6 +524,7 @@ class FriendicaApiClient {
     bool onlyMedia = false,
     String? maxId,
     int limit = 20,
+    bool backfillSparse = true,
   }) {
     // Friendica's `ListTimeline::getStatusesForGroup()` wraps a UNION subquery
     // exposing only `uri-id` and `paging-id`, so any `friendica_order` other than
@@ -424,17 +532,35 @@ class FriendicaApiClient {
     // Channels similarly only support `id` ordering.
     final effectiveOrder =
         (listId.startsWith('channel:') || listId.startsWith('group:'))
-            ? TimelineOrder.id.apiValue
-            : order.apiValue;
-    return _fetchStatusTimeline(
-      '/api/v1/timelines/list/${Uri.encodeComponent(listId)}',
-      query: {
-        'friendica_order': effectiveOrder,
-        'limit': limit,
-        'exclude_replies': excludeReplies,
-        if (onlyMedia) 'only_media': true,
-        if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
-      },
+            ? TimelineOrder.id
+            : order;
+
+    Future<PageResult<FriendicaStatus>> fetchPage(
+      int effectiveLimit, {
+      TimelineOrder? overrideOrder,
+    }) {
+      final activeOrder = overrideOrder ?? effectiveOrder;
+      return _fetchStatusTimeline(
+        '/api/v1/timelines/list/${Uri.encodeComponent(listId)}',
+        query: {
+          'friendica_order': activeOrder.apiValue,
+          'limit': effectiveLimit,
+          'exclude_replies': excludeReplies,
+          if (onlyMedia) 'only_media': true,
+          if (maxId != null && maxId.isNotEmpty) 'max_id': maxId,
+        },
+      );
+    }
+
+    if (!backfillSparse) {
+      return fetchPage(limit);
+    }
+    return _fetchTimelineWithSparseBackfill(
+      fetch: fetchPage,
+      requestedLimit: limit,
+      order: effectiveOrder,
+      isTopOfStream: maxId == null || maxId.isEmpty,
+      allowReceivedFallback: false,
     );
   }
 
@@ -596,7 +722,7 @@ class FriendicaApiClient {
 
     final hasReplyParent = target.inReplyToId != null && target.inReplyToId!.isNotEmpty;
     if (targetCtx.ancestors.isEmpty && !hasReplyParent) {
-      final sortedDescendants = _mergeAndSortDescendants(
+      final merged = _mergeAndSortDescendants(
         rootId: target.id,
         sources: [targetCtx.descendants],
       );
@@ -605,7 +731,7 @@ class FriendicaApiClient {
         target: target,
         context: ThreadContext(
           ancestors: const [],
-          descendants: sortedDescendants,
+          descendants: merged.items,
           nextCursor: targetCtx.nextCursor,
         ),
       );
@@ -669,7 +795,7 @@ class FriendicaApiClient {
 
     // If we couldn't climb above `target`, keep `target` as focal root.
     if (top.id == target.id) {
-      final sortedDescendants = _mergeAndSortDescendants(
+      final merged = _mergeAndSortDescendants(
         rootId: target.id,
         sources: [targetCtx.descendants],
       );
@@ -677,8 +803,11 @@ class FriendicaApiClient {
         root: target,
         target: target,
         context: ThreadContext(
-          ancestors: targetCtx.ancestors,
-          descendants: sortedDescendants,
+          ancestors: ThreadContext.deduplicateDescendants(
+            rootStatusId: target.id,
+            descendants: targetCtx.ancestors,
+          ).items,
+          descendants: merged.items,
           nextCursor: targetCtx.nextCursor,
         ),
       );
@@ -698,8 +827,9 @@ class FriendicaApiClient {
     final rootCtx = results[1] as ThreadContext;
 
     // Merge root's full descendants with target + intermediate chain so the
-    // triggering comment is guaranteed to exist even if filtered out of rootCtx.
-    final mergedDescendants = _mergeAndSortDescendants(
+    // triggering comment is guaranteed to exist even if filtered out of rootCtx,
+    // while deduplicating forum/user reblog wrappers (`ANNOUNCE`).
+    final merged = _mergeAndSortDescendants(
       rootId: freshRoot.id,
       sources: [
         rootCtx.descendants,
@@ -708,8 +838,9 @@ class FriendicaApiClient {
       ],
     );
 
-    final resolvedTarget = mergedDescendants.firstWhere(
-      (s) => s.id == target.id,
+    final canonicalTargetId = merged.aliases[target.id] ?? target.id;
+    final resolvedTarget = merged.items.firstWhere(
+      (s) => s.id == canonicalTargetId,
       orElse: () => target,
     );
 
@@ -717,8 +848,11 @@ class FriendicaApiClient {
       root: freshRoot,
       target: resolvedTarget,
       context: ThreadContext(
-        ancestors: rootCtx.ancestors.where((s) => s.id != freshRoot.id).toList(),
-        descendants: mergedDescendants,
+        ancestors: ThreadContext.deduplicateDescendants(
+          rootStatusId: freshRoot.id,
+          descendants: rootCtx.ancestors,
+        ).items,
+        descendants: merged.items,
         nextCursor: rootCtx.nextCursor,
       ),
     );
@@ -735,7 +869,8 @@ class FriendicaApiClient {
     return ancestors.first;
   }
 
-  static List<FriendicaStatus> _mergeAndSortDescendants({
+  static ({List<FriendicaStatus> items, Map<String, String> aliases})
+      _mergeAndSortDescendants({
     required String rootId,
     required List<List<FriendicaStatus>> sources,
   }) {
@@ -746,7 +881,11 @@ class FriendicaApiClient {
         byId[s.id] = s;
       }
     }
-    final merged = byId.values.toList()
+    final dedup = ThreadContext.deduplicateDescendants(
+      rootStatusId: rootId,
+      descendants: byId.values,
+    );
+    final merged = dedup.items.toList()
       ..sort((a, b) {
         final cmp = a.createdAt.compareTo(b.createdAt);
         if (cmp != 0) return cmp;
@@ -755,7 +894,7 @@ class FriendicaApiClient {
         if (aNum != null && bNum != null) return aNum.compareTo(bNum);
         return a.id.compareTo(b.id);
       });
-    return merged;
+    return (items: merged, aliases: dedup.aliases);
   }
 
   Future<FriendicaStatus> toggleFavourite(String statusId, {required bool favourite}) async {
@@ -813,6 +952,7 @@ class FriendicaApiClient {
     bool sensitive = false,
     List<String> mediaIds = const [],
     List<Map<String, String>> mediaAttributes = const [],
+    PollDraft? poll,
   }) async {
     final data = await _putJson(
       '/api/v1/statuses/$statusId',
@@ -822,10 +962,29 @@ class FriendicaApiClient {
         'sensitive': sensitive,
         'media_ids': mediaIds,
         if (mediaAttributes.isNotEmpty) 'media_attributes': mediaAttributes,
+        // Friendica `develop` & Mastodon remove an existing poll if `poll` is
+        // omitted on PUT — preserve/send it explicitly whenever present.
+        if (poll != null) 'poll': poll.toApiJson(),
         'friendica': {'title': title},
       },
     );
     return FriendicaStatus.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Fetches the current state of a poll (`GET /api/v1/polls/:id`).
+  Future<PollData> getPoll(String pollId) async {
+    final data = await _getJson('/api/v1/polls/$pollId');
+    return PollData.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// Submits one or more option indices (`0`-based) for a poll
+  /// (`POST /api/v1/polls/:id/votes`). Supported on Friendica `develop` and Mastodon.
+  Future<PollData> votePoll(String pollId, List<int> choices) async {
+    final data = await _postJson(
+      '/api/v1/polls/$pollId/votes',
+      data: {'choices': choices},
+    );
+    return PollData.fromJson(data as Map<String, dynamic>);
   }
 
   Future<List<FriendicaAccount>> getFavouritedBy(String statusId) async {
@@ -926,11 +1085,15 @@ class FriendicaApiClient {
     List<int> allowCids = const [],
     List<int> denyGids = const [],
     List<int> denyCids = const [],
+    PollDraft? poll,
   }) async {
     final needsFourWayAcl =
         allowCids.isNotEmpty || denyCids.isNotEmpty || denyGids.isNotEmpty || allowGids.length > 1;
 
-    if (needsFourWayAcl && quoteId == null && (scheduledAtIso == null || scheduledAtIso.isEmpty)) {
+    if (needsFourWayAcl &&
+        poll == null &&
+        quoteId == null &&
+        (scheduledAtIso == null || scheduledAtIso.isEmpty)) {
       final payload = <String, dynamic>{
         'status': body,
         'title': title,
@@ -968,7 +1131,8 @@ class FriendicaApiClient {
       if (inReplyToId != null && inReplyToId.isNotEmpty) 'in_reply_to_id': inReplyToId,
       if (quoteId != null && quoteId.isNotEmpty) 'quote_id': quoteId,
       if (scheduledAtIso != null && scheduledAtIso.isNotEmpty) 'scheduled_at': scheduledAtIso,
-      if (mediaIds.isNotEmpty) 'media_ids': mediaIds,
+      if (mediaIds.isNotEmpty && poll == null) 'media_ids': mediaIds,
+      if (poll != null) 'poll': poll.toApiJson(),
     };
 
     // Also pass `source=Rarounic` as a query parameter because Friendica's
@@ -1969,13 +2133,170 @@ class FriendicaApiClient {
   // Low-level HTTP helpers
   // ---------------------------------------------------------------------------
 
+  static const int _sparseTimelineThreshold = 5;
+  static const int _sparseWidenedLimit = 60;
+  static const int _sparseExtraWidenedLimit = 120;
+  static const int _receivedFallbackLimit = 40;
+
+  static DateTime _activityTimestamp(FriendicaStatus s) =>
+      s.friendica?.commentedAt ??
+      s.displayStatus.friendica?.commentedAt ??
+      s.friendica?.receivedAt ??
+      s.createdAt;
+
+  /// Works around Friendica's `Home.php` / timeline endpoints applying SQL `LIMIT`
+  /// *before* `createFromUriId()`, which silently drops unfetchable rows
+  /// (`Post not fetchable`) without backfilling.
+  ///
+  /// When the initial page is healthy (`>= 5` items), this performs zero extra
+  /// requests. When a Friendica `commented` (or other) page returns `< 5` items
+  /// because unfetchable entries occupy the top of the window, it retries once
+  /// with a wider `limit` (`60`, and on top-of-stream `commented` up to `120`).
+  /// If even `limit=120` on `home` + `commented` still yields `< 5` items, it
+  /// falls back to `friendica_order=received` and sorts client-side by latest
+  /// activity (`commented_at` / reactions) descending so all posts remain visible
+  /// in activity order.
+  Future<PageResult<FriendicaStatus>> _fetchTimelineWithSparseBackfill({
+    required Future<PageResult<FriendicaStatus>> Function(
+      int effectiveLimit, {
+      TimelineOrder? overrideOrder,
+    }) fetch,
+    required int requestedLimit,
+    required TimelineOrder order,
+    required bool isTopOfStream,
+    required bool allowReceivedFallback,
+  }) async {
+    final first = await fetch(requestedLimit);
+    if (first.items.length >= _sparseTimelineThreshold ||
+        requestedLimit >= _sparseWidenedLimit) {
+      return first;
+    }
+
+    PageResult<FriendicaStatus> best = first;
+
+    // Step 1: Widen limit to jump over a cluster of unfetchable rows.
+    try {
+      final widened = await fetch(_sparseWidenedLimit);
+      if (widened.items.length > best.items.length ||
+          (widened.items.length == best.items.length &&
+              widened.nextCursor != null &&
+              best.nextCursor == null)) {
+        best = widened;
+      }
+      if (best.items.length >= _sparseTimelineThreshold) {
+        return best;
+      }
+    } catch (_) {
+      // Never turn a valid (even sparse) initial response into a hard error.
+      return best;
+    }
+
+    // Step 2: On top-of-stream `commented`, try one wider pass (`limit=120`)
+    // in case >60 unfetchable entries sit right at the top of `post-thread-user`.
+    if (isTopOfStream && order == TimelineOrder.commented) {
+      try {
+        final extra = await fetch(_sparseExtraWidenedLimit);
+        if (extra.items.length > best.items.length ||
+            (extra.items.length == best.items.length &&
+                extra.nextCursor != null &&
+                best.nextCursor == null)) {
+          best = extra;
+        }
+        if (best.items.length >= _sparseTimelineThreshold) {
+          return best;
+        }
+      } catch (_) {
+        return best;
+      }
+    }
+
+    // Step 3: Last-resort fallback for `home` + `commented` when even `limit=120`
+    // is still blocked by unfetchable rows: load `received` and sort client-side
+    // by latest activity (newest comments/reactions on top).
+    if (allowReceivedFallback && best.items.length < _sparseTimelineThreshold) {
+      try {
+        final received = await fetch(
+          _receivedFallbackLimit,
+          overrideOrder: TimelineOrder.received,
+        );
+        if (received.items.length > best.items.length) {
+          final byId = <String, FriendicaStatus>{};
+          for (final s in best.items) {
+            byId[s.id] = s;
+          }
+          for (final s in received.items) {
+            byId.putIfAbsent(s.id, () => s);
+          }
+          final merged = byId.values.toList()
+            ..sort((a, b) {
+              final cmp = _activityTimestamp(b).compareTo(_activityTimestamp(a));
+              if (cmp != 0) return cmp;
+              final aNum = int.tryParse(a.id);
+              final bNum = int.tryParse(b.id);
+              if (aNum != null && bNum != null) return bNum.compareTo(aNum);
+              return b.id.compareTo(a.id);
+            });
+          final oldestActivity = merged.isNotEmpty
+              ? _activityTimestamp(merged.last).toUtc().toIso8601String()
+              : null;
+          return PageResult(
+            items: merged,
+            nextCursor: oldestActivity ?? best.nextCursor ?? received.nextCursor,
+            prevCursor: best.prevCursor ?? received.prevCursor,
+          );
+        }
+      } catch (_) {
+        return best;
+      }
+    }
+
+    return best;
+  }
+
   Future<PageResult<FriendicaStatus>> _fetchStatusTimeline(
     String path, {
     Map<String, dynamic>? query,
   }) async {
     final resp = await _getRaw(path, query: query);
     final paging = LinkHeaderPagination.parse(resp.headers.value('link'));
-    final list = resp.data is List ? resp.data as List<dynamic> : const <dynamic>[];
+    final raw = resp.data;
+
+    List<dynamic> list;
+    if (raw is List) {
+      list = raw;
+    } else if (raw is Map<String, dynamic>) {
+      final errMsg = raw['error_description']?.toString() ??
+          raw['error']?.toString() ??
+          'Unerwartete Server-Antwort (JSON-Objekt statt Beitragsliste).';
+      throw FriendicaApiException(errMsg, statusCode: resp.statusCode);
+    } else if (raw is String) {
+      final trimmed = raw.trim();
+      dynamic decoded;
+      if (trimmed.startsWith('[')) {
+        try {
+          decoded = jsonDecode(trimmed);
+        } catch (_) {
+          decoded = null;
+        }
+      }
+      if (decoded is List) {
+        list = decoded;
+      } else {
+        final snippet = trimmed.isEmpty
+            ? 'leere Antwort'
+            : (trimmed.length > 140 ? '${trimmed.substring(0, 140)}…' : trimmed);
+        throw FriendicaApiException(
+          'Unerwartete Server-Antwort (kein JSON-Array): $snippet',
+          statusCode: resp.statusCode,
+        );
+      }
+    } else {
+      throw FriendicaApiException(
+        'Unerwartete Server-Antwort (${raw.runtimeType}).',
+        statusCode: resp.statusCode,
+      );
+    }
+
     final items = list
         .whereType<Map<String, dynamic>>()
         .map(FriendicaStatus.fromJson)
@@ -2052,6 +2373,17 @@ class FriendicaApiClient {
       msg = body['error_description']?.toString() ?? body['error']?.toString() ?? msg;
     } else if (body is String && body.trim().isNotEmpty && body.length < 300) {
       msg = body.trim();
+    } else if (code == null) {
+      final lower = '${e.message ?? ''} ${e.error ?? ''}'.toLowerCase();
+      if (lower.contains('connection closed before full header') ||
+          lower.contains('connection closed while receiving data') ||
+          lower.contains('connection reset by peer')) {
+        msg = 'Verbindung vom Server unterbrochen — bitte erneut versuchen.';
+      } else if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout) {
+        msg = 'Zeitüberschreitung bei der Serververbindung — bitte erneut versuchen.';
+      }
     }
     return FriendicaApiException(msg, statusCode: code);
   }

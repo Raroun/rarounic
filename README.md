@@ -21,7 +21,7 @@
 **Rarounic** möchte dieses Erlebnis im Alltag noch ein Stück angenehmer machen. Die App wurde von Grund auf speziell für Friendica gebaut (nicht als angepasster Mastodon-Client) und passt sich jeweils an das Gerät an, auf dem du gerade liest und schreibst — entspannt am großen Bildschirm oder unterwegs auf dem Smartphone.
 
 > [!NOTE]
-> **Beta-Status:** Rarounic befindet sich derzeit in der **Beta-Phase**. Empfohlen und aktiv getestet sind **Windows** (insbesondere die **Portable-Version**), **Linux**, **macOS** und **Android**. Der Build für **iOS** ist noch nicht vollständig auf echten Geräten getestet.
+> **Beta-Status:** Rarounic befindet sich derzeit in der **Beta-Phase**. Empfohlen und aktiv getestet sind **Windows** (insbesondere die **Portable-Version**), **Linux**, **macOS** und **Android** (die **Google Play Store**-Testphase läuft bereits). Für **iOS / iPadOS** ist die öffentliche **Apple TestFlight-Beta** eingereicht und befindet sich aktuell in der Prüfung durch Apple.
 
 ---
 
@@ -95,12 +95,13 @@ Getestet mit **Friendica 2026.08-rc**. **Mastodon-Konten** werden als Zweitkonto
 - **Nur deine Server:** Rarounic kommuniziert ausschließlich mit deiner Friendica-Instanz (und optional deinem XMPP-Server). Es gibt keine Telemetrie, keine Werbung und keine Drittanbieter-Dienste.
 - **EXIF- & GPS-Bereinigung auf deinem Gerät:** Standardmäßig entfernt Rarounic GPS-Standortdaten (oder auf Wunsch sämtliche EXIF-Metadaten) verlustfrei lokal, bevor ein Foto an deinen Server gesendet wird.
 - **Verschlüsselte Zugangsdaten:** Login-Tokens, XMPP-Zugangsdaten und OMEMO-Schlüssel werden auf allen Systemen über den jeweiligen System-Tresor (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) bzw. im Portable-Modus (Windows & Linux) über dein Master-Kennwort (Argon2id + AES-256-GCM & XChaCha20-Poly1305) geschützt.
+- **Signierte Releases (Windows & macOS):** Die offiziellen Windows-Builds (inkl. Portable-EXE) sind per Authenticode (Microsoft Azure Artifact Signing) signiert; die macOS-App ist mit einer Apple Developer ID signiert und von Apple beglaubigt.
 
 ---
 
 ## Erste Schritte
 
-1. Lade die passende Datei unter [Releases](https://github.com/Raroun/rarounic/releases) herunter (für Android einfach **`Rarounic-Android.apk`**).
+1. Lade die passende Datei unter [Releases](https://github.com/Raroun/rarounic/releases) herunter (für Android einfach **`Rarounic-Android.apk`**, die Google Play Store-Testphase läuft bereits; iOS/iPadOS über Apple TestFlight folgt nach Abschluss der Apple-Prüfung).
 2. Starte Rarounic und gib die Adresse deiner Friendica-Instanz ein (z. B. `friendica.example.org`).
 3. Melde dich über **OAuth2** an — das funktioniert auch mit E-Mail-Login und Zwei-Faktor-Authentifizierung.
 4. Deine Streams, Kreise, Foren und Fotoalben werden automatisch geladen.
@@ -140,7 +141,7 @@ Rarounic ist freie Software unter der **GNU Affero General Public License v3.0 o
 **Rarounic** aims to make that everyday experience even more pleasant. Built from the ground up specifically for Friendica (not as an adapted Mastodon client), it adapts naturally to whatever device you are reading and writing on — relaxed on a large desktop screen or on the go on your phone.
 
 > [!NOTE]
-> **Beta Status:** Rarounic is currently in **beta**. Recommended and actively tested platforms are **Windows** (especially the **Portable edition**), **Linux**, **macOS**, and **Android**. The **iOS** build has not yet been fully tested on real devices.
+> **Beta Status:** Rarounic is currently in **beta**. Recommended and actively tested platforms are **Windows** (especially the **Portable edition**), **Linux**, **macOS**, and **Android** (the **Google Play Store** testing phase is underway). For **iOS / iPadOS**, the public **Apple TestFlight beta** has been submitted and is currently awaiting Apple review.
 
 ---
 
@@ -214,12 +215,13 @@ Tested with **Friendica 2026.08-rc**. **Mastodon accounts** are also supported a
 - **Only your servers:** Rarounic talks exclusively to your Friendica instance (and optionally your XMPP server). There is no telemetry, no ads, and no third-party services.
 - **On-device EXIF & GPS stripping:** By default, Rarounic losslessly removes GPS location data (or optionally all EXIF metadata) locally on your device before any photo is uploaded to your server.
 - **Encrypted credentials:** Login tokens, XMPP credentials, and OMEMO keys are protected via each platform's secure credential store (Windows DPAPI, Android KeyStore, iOS/macOS Keychain, Linux Secret Service) or via your master password (Argon2id + AES-256-GCM & XChaCha20-Poly1305) in Portable mode (Windows & Linux).
+- **Signed releases (Windows & macOS):** Official Windows builds (including the Portable EXE) are Authenticode-signed via Microsoft Azure Artifact Signing; the macOS app is signed with an Apple Developer ID and notarized by Apple.
 
 ---
 
 ## Getting Started
 
-1. Download the build for your platform from [Releases](https://github.com/Raroun/rarounic/releases) (on Android, simply use **`Rarounic-Android.apk`**).
+1. Download the build for your platform from [Releases](https://github.com/Raroun/rarounic/releases) (on Android, simply use **`Rarounic-Android.apk`** — the Google Play Store testing phase is underway; iOS/iPadOS via Apple TestFlight will follow once Apple's review finishes).
 2. Launch Rarounic and enter your Friendica instance address (e.g. `friendica.example.org`).
 3. Sign in via **OAuth2** — this also works with email login and two-factor authentication.
 4. Your streams, circles, forums, and photo albums are loaded automatically.

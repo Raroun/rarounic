@@ -511,491 +511,562 @@ class _ProfileViewState extends ConsumerState<ProfileView> with SingleTickerProv
     final authHeader = accState.activeAuthHeader;
     final isWide = MediaQuery.sizeOf(context).width >= 720;
 
-    return Column(
-      children: [
-        // Profile Hero Card (Header Banner + Avatar + Actions)
-        Container(
-          color: Theme.of(context).cardTheme.color,
-          child: Column(
+    Widget buildCompactTab(IconData icon, String label) => Tab(
+          height: 44,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // Header Banner
-                  SizedBox(
-                    height: isWide ? 150 : 104,
-                    width: double.infinity,
-                    child: acc.header.isNotEmpty
-                        ? CachedNetworkImage(
-                            imageUrl: acc.header,
-                            httpHeaders: activeSession?.authHeadersForUrl(
-                              acc.header,
-                              authHeader,
-                            ),
-                            fit: BoxFit.cover,
-                            errorWidget: (_, _, _) => Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [cs.primary, cs.secondary],
-                                ),
-                              ),
-                            ),
-                          )
-                        : Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [cs.primary, cs.secondary],
-                              ),
-                            ),
-                          ),
-                  ),
-                  // Change Header Button
-                  Positioned(
-                    right: isWide ? 14 : 10,
-                    top: isWide ? 12 : 8,
-                    child: FilledButton.tonalIcon(
-                      style: isWide
-                          ? null
-                          : FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            ),
-                      onPressed: _saving ? null : _changeHeader,
-                      icon: const Icon(Icons.photo_camera_outlined, size: 15),
-                      label: Text(
-                        isWide
-                            ? context.tr('Titelbild ändern', 'Change header')
-                            : context.tr('Titelbild', 'Header'),
-                        style: TextStyle(fontSize: isWide ? 13 : 12),
-                      ),
-                    ),
-                  ),
-                  // Avatar with Camera Overlay
-                  Positioned(
-                    left: isWide ? 24 : 16,
-                    bottom: isWide ? -42 : -32,
-                    child: Stack(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(3.5),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Theme.of(context).cardTheme.color,
-                          ),
-                          child: CircleAvatar(
-                            radius: isWide ? 44 : 34,
-                            backgroundImage: acc.avatar.isNotEmpty
-                                ? CachedNetworkImageProvider(
-                                    acc.avatar,
-                                    headers: activeSession?.authHeadersForUrl(
-                                      acc.avatar,
-                                      authHeader,
-                                    ),
-                                  )
-                                : null,
-                            child: acc.avatar.isEmpty
-                                ? Icon(Icons.person, size: isWide ? 40 : 30)
-                                : null,
-                          ),
-                        ),
-                        Positioned(
-                          right: 0,
-                          bottom: 0,
-                          child: Tooltip(
-                            message: context.tr('Profilbild ändern', 'Change profile picture'),
-                            child: Material(
-                              color: cs.primary,
-                              shape: const CircleBorder(),
-                              elevation: 2,
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: _saving ? null : _changeAvatar,
-                                child: Padding(
-                                  padding: EdgeInsets.all(isWide ? 7 : 5.5),
-                                  child: Icon(
-                                    Icons.camera_alt_rounded,
-                                    size: isWide ? 16 : 14,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              Icon(icon, size: 17),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+            ],
+          ),
+        );
 
-              // Profile Identity & Actions (adaptive Desktop row vs Mobile stack)
-              if (isWide)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(132, 12, 20, 12),
+    Widget buildFilterBar() => Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              acc.effectiveName,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleLarge
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              context.tr(
-                                '@${acc.acct} • ${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
-                                '@${acc.acct} • ${acc.statusesCount} Posts • ${acc.followersCount} Followers • ${acc.followingCount} Following',
-                              ),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: cs.onSurfaceVariant),
-                            ),
-                          ],
+                      ChoiceChip(
+                        label: Text(
+                          context.tr('Beiträge & Geteiltes', 'Posts & Shares'),
+                          style: const TextStyle(fontSize: 12.5),
                         ),
+                        selected: !_showReplies,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) => setState(() => _showReplies = false),
                       ),
-                      const SizedBox(width: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: _saving ? null : _changeAvatar,
-                            icon: const Icon(Icons.account_circle_outlined, size: 17),
-                            label: Text(context.tr('Profilbild ändern', 'Change avatar')),
-                          ),
-                          FilledButton.icon(
-                            onPressed: _saving ? null : _editProfileDialog,
-                            icon: const Icon(Icons.edit_outlined, size: 17),
-                            label: Text(context.tr('Profil bearbeiten', 'Edit profile')),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 40, 16, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        acc.effectiveName,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '@${acc.acct}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        context.tr(
-                          '${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
-                          '${acc.statusesCount} Posts • ${acc.followersCount} Followers • ${acc.followingCount} Following',
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: Text(
+                          context.tr('Mit Antworten', 'With replies'),
+                          style: const TextStyle(fontSize: 12.5),
                         ),
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelSmall
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              ),
-                              onPressed: _saving ? null : _changeAvatar,
-                              icon: const Icon(Icons.account_circle_outlined, size: 16),
-                              label: Text(
-                                context.tr('Profilbild', 'Avatar'),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              ),
-                              onPressed: _saving ? null : _editProfileDialog,
-                              icon: const Icon(Icons.edit_outlined, size: 16),
-                              label: Text(
-                                context.tr('Bearbeiten', 'Edit'),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ],
+                        selected: _showReplies,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) => setState(() => _showReplies = true),
                       ),
                     ],
                   ),
                 ),
-              if (_saving) const LinearProgressIndicator(minHeight: 2),
-              TabBar(
-                controller: _tabs,
-                tabs: [
-                  Tab(
-                    icon: const Icon(Icons.article_outlined, size: 20),
-                    text: isWide
-                        ? context.tr('Meine Beiträge', 'My posts')
-                        : context.tr('Beiträge', 'Posts'),
+              ),
+              IconButton(
+                tooltip: context.tr('Aktualisieren', 'Refresh'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+                onPressed: _loading ? null : _load,
+              ),
+            ],
+          ),
+        );
+
+    final heroCard = Container(
+      color: Theme.of(context).cardTheme.color,
+      child: Column(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Header Banner
+              SizedBox(
+                height: isWide ? 150 : 104,
+                width: double.infinity,
+                child: acc.header.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: acc.header,
+                        httpHeaders: activeSession?.authHeadersForUrl(
+                          acc.header,
+                          authHeader,
+                        ),
+                        fit: BoxFit.cover,
+                        errorWidget: (_, _, _) => Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [cs.primary, cs.secondary],
+                            ),
+                          ),
+                        ),
+                      )
+                    : Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [cs.primary, cs.secondary],
+                          ),
+                        ),
+                      ),
+              ),
+              // Change Header Button
+              Positioned(
+                right: isWide ? 14 : 10,
+                top: isWide ? 12 : 8,
+                child: FilledButton.tonalIcon(
+                  style: isWide
+                      ? null
+                      : FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        ),
+                  onPressed: _saving ? null : _changeHeader,
+                  icon: const Icon(Icons.photo_camera_outlined, size: 15),
+                  label: Text(
+                    isWide
+                        ? context.tr('Titelbild ändern', 'Change header')
+                        : context.tr('Titelbild', 'Header'),
+                    style: TextStyle(fontSize: isWide ? 13 : 12),
                   ),
-                  Tab(
-                    icon: const Icon(Icons.photo_library_outlined, size: 20),
-                    text: isWide
-                        ? context.tr('Fotos & Alben', 'Photos & Albums')
-                        : context.tr('Fotos', 'Photos'),
+                ),
+              ),
+              // Avatar with Camera Overlay
+              Positioned(
+                left: isWide ? 24 : 16,
+                bottom: isWide ? -42 : -32,
+                child: Stack(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(3.5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Theme.of(context).cardTheme.color,
+                      ),
+                      child: CircleAvatar(
+                        radius: isWide ? 44 : 34,
+                        backgroundImage: acc.avatar.isNotEmpty
+                            ? CachedNetworkImageProvider(
+                                acc.avatar,
+                                headers: activeSession?.authHeadersForUrl(
+                                  acc.avatar,
+                                  authHeader,
+                                ),
+                              )
+                            : null,
+                        child: acc.avatar.isEmpty
+                            ? Icon(Icons.person, size: isWide ? 40 : 30)
+                            : null,
+                      ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Tooltip(
+                        message: context.tr('Profilbild ändern', 'Change profile picture'),
+                        child: Material(
+                          color: cs.primary,
+                          shape: const CircleBorder(),
+                          elevation: 2,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: _saving ? null : _changeAvatar,
+                            child: Padding(
+                              padding: EdgeInsets.all(isWide ? 7 : 5.5),
+                              child: Icon(
+                                Icons.camera_alt_rounded,
+                                size: isWide ? 16 : 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // Profile Identity & Actions (adaptive Desktop row vs Mobile stack)
+          if (isWide)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(132, 12, 20, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          acc.effectiveName,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          context.tr(
+                            '@${acc.acct} • ${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                            '@${acc.acct} • ${acc.statusesCount} Posts • ${acc.followersCount} Followers • ${acc.followingCount} Following',
+                          ),
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
                   ),
-                  Tab(
-                    icon: const Icon(Icons.info_outline_rounded, size: 20),
-                    text: isWide
-                        ? context.tr('Profil-Details', 'Profile details')
-                        : context.tr('Details', 'Details'),
+                  const SizedBox(width: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _saving ? null : _changeAvatar,
+                        icon: const Icon(Icons.account_circle_outlined, size: 17),
+                        label: Text(context.tr('Profilbild ändern', 'Change avatar')),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _saving ? null : _editProfileDialog,
+                        icon: const Icon(Icons.edit_outlined, size: 17),
+                        label: Text(context.tr('Profil bearbeiten', 'Edit profile')),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
-
-        Expanded(
-          child: TabBarView(
-            controller: _tabs,
-            children: [
-              // Tab 1: Own Posts & Shares
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 840),
-                  child: Builder(
-                    builder: (context) {
-                      final visibleStatuses = ProfileView.filterProfileStatuses(
-                        _ownStatuses,
-                        includeReplies: _showReplies,
-                      );
-                      return Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Wrap(
-                                    spacing: 8,
-                                    runSpacing: 6,
-                                    children: [
-                                      ChoiceChip(
-                                        label: Text(
-                                          context.tr('Beiträge & Geteiltes', 'Posts & Shares'),
-                                        ),
-                                        selected: !_showReplies,
-                                        visualDensity: VisualDensity.compact,
-                                        onSelected: (_) => setState(() => _showReplies = false),
-                                      ),
-                                      ChoiceChip(
-                                        label: Text(
-                                          context.tr('Mit Antworten', 'With replies'),
-                                        ),
-                                        selected: _showReplies,
-                                        visualDensity: VisualDensity.compact,
-                                        onSelected: (_) => setState(() => _showReplies = true),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: context.tr('Aktualisieren', 'Refresh'),
-                                  icon: const Icon(Icons.refresh_rounded, size: 20),
-                                  onPressed: _loading ? null : _load,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: RefreshIndicator(
-                              onRefresh: _load,
-                              child: visibleStatuses.isEmpty
-                                  ? ListView(
-                                      physics: const AlwaysScrollableScrollPhysics(),
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 48,
-                                            horizontal: 16,
-                                          ),
-                                          child: Center(
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  context.tr(
-                                                    'Keine eigenen Beiträge geladen.',
-                                                    'No own posts loaded.',
-                                                  ),
-                                                ),
-                                                if (_statusesNextMaxId != null) ...[
-                                                  const SizedBox(height: 12),
-                                                  OutlinedButton.icon(
-                                                    onPressed: _loadingMoreStatuses
-                                                        ? null
-                                                        : _loadMoreStatuses,
-                                                    icon: const Icon(Icons.expand_more_rounded),
-                                                    label: Text(
-                                                      context.tr('Mehr laden', 'Load more'),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  : ListView.builder(
-                                      physics: const AlwaysScrollableScrollPhysics(),
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      itemCount: visibleStatuses.length +
-                                          (_statusesNextMaxId != null ? 1 : 0),
-                                      itemBuilder: (context, idx) {
-                                        if (idx >= visibleStatuses.length) {
-                                          return Padding(
-                                            padding: const EdgeInsets.symmetric(vertical: 14),
-                                            child: Center(
-                                              child: OutlinedButton.icon(
-                                                onPressed: _loadingMoreStatuses
-                                                    ? null
-                                                    : _loadMoreStatuses,
-                                                icon: _loadingMoreStatuses
-                                                    ? const SizedBox(
-                                                        width: 15,
-                                                        height: 15,
-                                                        child: CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                        ),
-                                                      )
-                                                    : const Icon(
-                                                        Icons.expand_more_rounded,
-                                                        size: 18,
-                                                      ),
-                                                label: Text(
-                                                  context.tr(
-                                                    'Ältere Beiträge laden',
-                                                    'Load older posts',
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        }
-                                        final status = visibleStatuses[idx];
-                                        final isOwnPost = status.isAuthoredBy(
-                                          accountId: acc.id,
-                                          acct: acc.acct,
-                                        );
-                                        return StatusCard(
-                                          status: status,
-                                          onTap: () => widget.onSelectStatus(status),
-                                          onToggleFavourite: () => _toggleFavourite(status),
-                                          onToggleDislike: () => _toggleDislike(status),
-                                          onToggleReblog: () => _toggleReblog(status),
-                                          onToggleBookmark: () => _toggleBookmark(status),
-                                          onEdit: isOwnPost ? () => _editOwnStatus(status) : null,
-                                          onDelete:
-                                              isOwnPost ? () => _deleteOwnStatus(status) : null,
-                                        );
-                                      },
-                                    ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 38, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    acc.effectiveName,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ),
-              // Tab 2: Photos & Photoalbums right inside Profile!
-              PhotosView(
-                embedded: true,
-                onSelectStatus: widget.onSelectStatus,
-              ),
-              // Tab 3: Bio & Custom Fields
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 840),
-                  child: ListView(
-                    padding: const EdgeInsets.all(16),
+                  const SizedBox(height: 2),
+                  Text(
+                    '@${acc.acct}',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    context.tr(
+                      '${acc.statusesCount} Beiträge • ${acc.followersCount} Follower • ${acc.followingCount} Folge ich',
+                      '${acc.statusesCount} Posts • ${acc.followersCount} Followers • ${acc.followingCount} Following',
+                    ),
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelSmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
                     children: [
-                      if (acc.note.trim().isNotEmpty)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.tr('Über mich', 'About me'),
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                                ),
-                                const SizedBox(height: 8),
-                                FriendicaHtmlBody(html: acc.note),
-                              ],
-                            ),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          ),
+                          onPressed: _saving ? null : _changeAvatar,
+                          icon: const Icon(Icons.account_circle_outlined, size: 16),
+                          label: Text(
+                            context.tr('Profilbild', 'Avatar'),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      if (acc.fields.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.tr('Profilfelder', 'Profile fields'),
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                                ),
-                                const SizedBox(height: 8),
-                                for (final f in acc.fields)
-                                  ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text(f.name,
-                                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                                    subtitle: FriendicaHtmlBody(html: f.value),
-                                  ),
-                              ],
-                            ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          ),
+                          onPressed: _saving ? null : _editProfileDialog,
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: Text(
+                            context.tr('Bearbeiten', 'Edit'),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ],
+                      ),
                     ],
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          if (_saving) const LinearProgressIndicator(minHeight: 2),
+        ],
+      ),
+    );
+
+    final tabBar = TabBar(
+      controller: _tabs,
+      tabs: [
+        buildCompactTab(
+          Icons.article_outlined,
+          isWide
+              ? context.tr('Meine Beiträge', 'My posts')
+              : context.tr('Beiträge', 'Posts'),
+        ),
+        buildCompactTab(
+          Icons.photo_library_outlined,
+          isWide
+              ? context.tr('Fotos & Alben', 'Photos & Albums')
+              : context.tr('Fotos', 'Photos'),
+        ),
+        buildCompactTab(
+          Icons.info_outline_rounded,
+          isWide
+              ? context.tr('Profil-Details', 'Profile details')
+              : context.tr('Details', 'Details'),
         ),
       ],
     );
+
+    final visibleStatuses = ProfileView.filterProfileStatuses(
+      _ownStatuses,
+      includeReplies: _showReplies,
+    );
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      notificationPredicate: (n) =>
+          n.metrics.axis == Axis.vertical && (n.depth == 0 || n.depth == 2),
+      child: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverToBoxAdapter(child: heroCard),
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _PinnedProfileTabBarDelegate(
+              backgroundColor: Theme.of(context).cardTheme.color ?? cs.surface,
+              borderColor: cs.outlineVariant.withValues(alpha: 0.45),
+              tabBar: tabBar,
+            ),
+          ),
+        ],
+        body: TabBarView(
+          controller: _tabs,
+          children: [
+            // Tab 1: Own Posts & Shares (filter bar scrolls along with posts!)
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: visibleStatuses.isEmpty
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.only(bottom: 24),
+                        children: [
+                          buildFilterBar(),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 48,
+                              horizontal: 16,
+                            ),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    context.tr(
+                                      'Keine eigenen Beiträge geladen.',
+                                      'No own posts loaded.',
+                                    ),
+                                  ),
+                                  if (_statusesNextMaxId != null) ...[
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      onPressed:
+                                          _loadingMoreStatuses ? null : _loadMoreStatuses,
+                                      icon: const Icon(Icons.expand_more_rounded),
+                                      label: Text(
+                                        context.tr('Mehr laden', 'Load more'),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.only(bottom: 24),
+                        itemCount: 1 +
+                            visibleStatuses.length +
+                            (_statusesNextMaxId != null ? 1 : 0),
+                        itemBuilder: (context, idx) {
+                          if (idx == 0) return buildFilterBar();
+                          final postIdx = idx - 1;
+                          if (postIdx >= visibleStatuses.length) {
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              child: Center(
+                                child: OutlinedButton.icon(
+                                  onPressed:
+                                      _loadingMoreStatuses ? null : _loadMoreStatuses,
+                                  icon: _loadingMoreStatuses
+                                      ? const SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.expand_more_rounded,
+                                          size: 18,
+                                        ),
+                                  label: Text(
+                                    context.tr(
+                                      'Ältere Beiträge laden',
+                                      'Load older posts',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+                          final status = visibleStatuses[postIdx];
+                          final isOwnPost = status.isAuthoredBy(
+                            accountId: acc.id,
+                            acct: acc.acct,
+                          );
+                          return StatusCard(
+                            status: status,
+                            onTap: () => widget.onSelectStatus(status),
+                            onToggleFavourite: () => _toggleFavourite(status),
+                            onToggleDislike: () => _toggleDislike(status),
+                            onToggleReblog: () => _toggleReblog(status),
+                            onToggleBookmark: () => _toggleBookmark(status),
+                            onEdit: isOwnPost ? () => _editOwnStatus(status) : null,
+                            onDelete: isOwnPost ? () => _deleteOwnStatus(status) : null,
+                          );
+                        },
+                      ),
+              ),
+            ),
+            // Tab 2: Photos & Photoalbums right inside Profile!
+            PhotosView(
+              embedded: true,
+              onSelectStatus: widget.onSelectStatus,
+            ),
+            // Tab 3: Bio & Custom Fields
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (acc.note.trim().isNotEmpty)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.tr('Über mich', 'About me'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              FriendicaHtmlBody(html: acc.note),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (acc.fields.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.tr('Profilfelder', 'Profile fields'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              for (final f in acc.fields)
+                                ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(
+                                    f.name,
+                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: FriendicaHtmlBody(html: f.value),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PinnedProfileTabBarDelegate extends SliverPersistentHeaderDelegate {
+  const _PinnedProfileTabBarDelegate({
+    required this.tabBar,
+    required this.backgroundColor,
+    required this.borderColor,
+  });
+
+  final TabBar tabBar;
+  final Color backgroundColor;
+  final Color borderColor;
+
+  @override
+  double get minExtent => tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => tabBar.preferredSize.height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return SizedBox.expand(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          border: Border(bottom: BorderSide(color: borderColor)),
+        ),
+        child: tabBar,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedProfileTabBarDelegate oldDelegate) {
+    return backgroundColor != oldDelegate.backgroundColor ||
+        borderColor != oldDelegate.borderColor ||
+        tabBar != oldDelegate.tabBar;
   }
 }
 

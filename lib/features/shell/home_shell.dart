@@ -694,6 +694,28 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     ],
                   ),
                   actions: [
+                    if (_section == _Section.timeline)
+                      Builder(
+                        builder: (ctx) {
+                          final subBar = ref.watch(streamSubBarConfigProvider);
+                          return IconButton(
+                            tooltip: subBar.visible
+                                ? ctx.tr('Submenüleiste ausblenden', 'Hide stream sub-bar')
+                                : ctx.tr('Submenüleiste einblenden', 'Show stream sub-bar'),
+                            icon: Icon(
+                              Icons.tune_rounded,
+                              color: subBar.visible
+                                  ? null
+                                  : Theme.of(ctx)
+                                      .colorScheme
+                                      .onSurfaceVariant
+                                      .withValues(alpha: 0.7),
+                            ),
+                            onPressed: () =>
+                                ref.read(streamSubBarConfigProvider.notifier).toggleVisible(),
+                          );
+                        },
+                      ),
                     IconButton(
                       tooltip: context.tr('XMPP Chat einblenden', 'Show XMPP Chat'),
                       icon: Badge(

@@ -1751,6 +1751,102 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
               ),
               const SizedBox(height: 16),
 
+              // Stream Sub-Bar visibility & customization
+              Builder(
+                builder: (ctx) {
+                  final subBar = ref.watch(streamSubBarConfigProvider);
+                  final notifier = ref.read(streamSubBarConfigProvider.notifier);
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            secondary: Icon(Icons.tune_rounded, color: cs.primary),
+                            title: Text(
+                              ctx.tr('Stream-Submenüleiste', 'Stream Sub-Bar'),
+                              style: Theme.of(ctx)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              ctx.tr(
+                                'Zeigt Sortierung, Persönlich, Lesezeichen und Filter unter der Kopfzeile an. Ausgeblendet bleibt deine Standard-Sortierung aktiv.',
+                                'Shows sorting, Personal, Bookmarks, and filters below the header. When hidden, your default sort order stays active.',
+                              ),
+                            ),
+                            value: subBar.visible,
+                            onChanged: (v) => notifier.update(subBar.copyWith(visible: v)),
+                          ),
+                          if (subBar.visible) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              ctx.tr(
+                                'Sichtbare Elemente in der Leiste:',
+                                'Visible items in the bar:',
+                              ),
+                              style: Theme.of(ctx)
+                                  .textTheme
+                                  .labelMedium
+                                  ?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilterChip(
+                                  label: Text(
+                                    ctx.tr('Sortierung', 'Sorting'),
+                                  ),
+                                  selected: subBar.showSortTabs,
+                                  onSelected: (v) =>
+                                      notifier.update(subBar.copyWith(showSortTabs: v)),
+                                ),
+                                FilterChip(
+                                  label: Text(
+                                    ctx.tr('Persönlich', 'Personal'),
+                                  ),
+                                  selected: subBar.showPersonalTab,
+                                  onSelected: (v) =>
+                                      notifier.update(subBar.copyWith(showPersonalTab: v)),
+                                ),
+                                FilterChip(
+                                  label: Text(
+                                    ctx.tr('Lesezeichen', 'Bookmarks'),
+                                  ),
+                                  selected: subBar.showBookmarksTab,
+                                  onSelected: (v) =>
+                                      notifier.update(subBar.copyWith(showBookmarksTab: v)),
+                                ),
+                                FilterChip(
+                                  label: Text(
+                                    ctx.tr('Medien', 'Media'),
+                                  ),
+                                  selected: subBar.showMediaFilter,
+                                  onSelected: (v) =>
+                                      notifier.update(subBar.copyWith(showMediaFilter: v)),
+                                ),
+                                FilterChip(
+                                  label: const Text('Threads'),
+                                  selected: subBar.showThreadsFilter,
+                                  onSelected: (v) =>
+                                      notifier.update(subBar.copyWith(showThreadsFilter: v)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+
               // XMPP quick status + SQLite Offline Database
               Card(
                 child: Padding(
