@@ -2858,6 +2858,66 @@ void main() {
       expect(scrolledTabTop, lessThan(40));
     });
   });
+
+  group('Multi-Deck column reordering (Desktop & Mobile)', () {
+    test('DeckColumnsNotifier.moveList moves columns left/right and guards bounds', () {
+      const cols = [
+        TimelineSpec(kind: 'home', title: 'Netzwerk'),
+        TimelineSpec(kind: 'local', title: 'Lokale Community'),
+        TimelineSpec(kind: 'personal', title: 'Persönlich'),
+      ];
+
+      // Move first column to last index (onReorderItem provides adjusted 0..len-1 index)
+      final movedRight = DeckColumnsNotifier.moveList(cols, 0, 2);
+      expect(movedRight.map((c) => c.kind).toList(), ['local', 'personal', 'home']);
+
+      // Move last column back to index 0
+      final movedLeft = DeckColumnsNotifier.moveList(movedRight, 2, 0);
+      expect(movedLeft.map((c) => c.kind).toList(), ['home', 'local', 'personal']);
+
+      // Swap adjacent middle -> left
+      final swapped = DeckColumnsNotifier.moveList(cols, 1, 0);
+      expect(swapped.map((c) => c.kind).toList(), ['local', 'home', 'personal']);
+
+      // Out-of-bounds or no-op returns unchanged list
+      expect(DeckColumnsNotifier.moveList(cols, -1, 1), cols);
+      expect(DeckColumnsNotifier.moveList(cols, 1, 1), cols);
+      expect(DeckColumnsNotifier.moveList(cols, 1, 3), cols);
+    });
+  });
+
+  group('NativeVideoPlayerCard GIF detection & URL normalization', () {
+    test('separates raster .gif images from video GIFVs and normalizes non-ASCII URLs', () {
+      expect(
+        NativeVideoPlayerCard.isRasterGifUrl('https://friendica.example/photo/abc.gif?v=1'),
+        isTrue,
+      );
+      expect(
+        NativeVideoPlayerCard.isRasterGifUrl('https://friendica.example/media/clip.mp4'),
+        isFalse,
+      );
+      expect(
+        NativeVideoPlayerCard.looksLikeGifVideo(
+          'https://media.tenor.com/abc/christmas.mp4',
+          type: 'video',
+        ),
+        isTrue,
+      );
+      expect(
+        NativeVideoPlayerCard.looksLikeGifVideo(
+          'https://friendica.smartunity.space/cloud/thofied/Schöne_Weihnachten.mp4',
+          type: 'video',
+        ),
+        isFalse,
+      );
+      expect(
+        NativeVideoPlayerCard.normalizeMediaUrl(
+          'https://friendica.smartunity.space/cloud/thofied/Schöne_Weihnachten.mp4',
+        ),
+        'https://friendica.smartunity.space/cloud/thofied/Sch%C3%B6ne_Weihnachten.mp4',
+      );
+    });
+  });
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {

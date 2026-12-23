@@ -39,6 +39,10 @@ class TimelineView extends ConsumerStatefulWidget {
     this.onOpenAccount,
     this.onSwitchStream,
     this.isDeckColumn = false,
+    this.deckColumnIndex,
+    this.deckColumnCount = 1,
+    this.onMoveDeckColumnLeft,
+    this.onMoveDeckColumnRight,
     this.onRemoveDeckColumn,
     this.onAddToDeck,
   });
@@ -109,6 +113,10 @@ class TimelineView extends ConsumerStatefulWidget {
   final ValueChanged<FriendicaAccount>? onOpenAccount;
   final ValueChanged<TimelineSpec>? onSwitchStream;
   final bool isDeckColumn;
+  final int? deckColumnIndex;
+  final int deckColumnCount;
+  final VoidCallback? onMoveDeckColumnLeft;
+  final VoidCallback? onMoveDeckColumnRight;
   final VoidCallback? onRemoveDeckColumn;
   final VoidCallback? onAddToDeck;
 
@@ -1259,31 +1267,78 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
             child: Row(
               children: [
                 if (!isCompactMobile) ...[
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: cs.primary.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(
-                      isTagView
-                          ? Icons.tag_rounded
-                          : isGroupList
-                              ? Icons.forum_outlined
-                              : Icons.dynamic_feed_rounded,
-                      color: cs.primary,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      widget.spec.localizedTitle(context.isDe),
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                      overflow: TextOverflow.ellipsis,
+                    child: Builder(
+                      builder: (context) {
+                        final canDragDeck = widget.isDeckColumn &&
+                            widget.deckColumnIndex != null &&
+                            widget.deckColumnCount > 1;
+                        final headerIdentity = Row(
+                          children: [
+                            if (canDragDeck) ...[
+                              Tooltip(
+                                message: isMobilePlatform
+                                    ? context.tr(
+                                        'Gedrückt halten & ziehen zum Verschieben',
+                                        'Hold & drag to reorder column',
+                                      )
+                                    : context.tr(
+                                        'Ziehen zum Verschieben der Spalte',
+                                        'Drag to reorder column',
+                                      ),
+                                child: Icon(
+                                  Icons.drag_indicator_rounded,
+                                  size: 16,
+                                  color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Container(
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: cs.primary.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Icon(
+                                isTagView
+                                    ? Icons.tag_rounded
+                                    : isGroupList
+                                        ? Icons.forum_outlined
+                                        : Icons.dynamic_feed_rounded,
+                                color: cs.primary,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                widget.spec.localizedTitle(context.isDe),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        );
+                        if (!canDragDeck) return headerIdentity;
+                        final idx = widget.deckColumnIndex!;
+                        if (isMobilePlatform) {
+                          return ReorderableDelayedDragStartListener(
+                            index: idx,
+                            child: headerIdentity,
+                          );
+                        }
+                        return ReorderableDragStartListener(
+                          index: idx,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.grab,
+                            child: headerIdentity,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ] else
@@ -1418,10 +1473,36 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         )
                       : const Icon(Icons.refresh_rounded, size: 20),
                 ),
+                if (widget.isDeckColumn && widget.deckColumnCount > 1) ...[
+                  IconButton(
+                    tooltip: context.tr(
+                      'Spalte nach links verschieben',
+                      'Move column left',
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    onPressed: widget.onMoveDeckColumnLeft,
+                    icon: const Icon(Icons.chevron_left_rounded, size: 19),
+                  ),
+                  IconButton(
+                    tooltip: context.tr(
+                      'Spalte nach rechts verschieben',
+                      'Move column right',
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    onPressed: widget.onMoveDeckColumnRight,
+                    icon: const Icon(Icons.chevron_right_rounded, size: 19),
+                  ),
+                ],
                 if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
                   IconButton(
                     tooltip: context.tr('Spalte entfernen', 'Remove column'),
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
                     onPressed: widget.onRemoveDeckColumn,
                     icon: const Icon(Icons.close_rounded, size: 18),
                   ),

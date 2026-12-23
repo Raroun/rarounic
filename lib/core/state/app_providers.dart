@@ -475,6 +475,38 @@ class DeckColumnsNotifier extends Notifier<List<TimelineSpec>> {
     state = next;
     await _persist(next);
   }
+
+  /// Pure reordering helper moving the column at [oldIndex] directly to
+  /// target index [newIndex] (`0 .. columns.length - 1`, matching Flutter's
+  /// `ReorderableListView.onReorderItem` semantics).
+  static List<TimelineSpec> moveList(
+    List<TimelineSpec> columns,
+    int oldIndex,
+    int newIndex,
+  ) {
+    if (columns.length <= 1 ||
+        oldIndex < 0 ||
+        oldIndex >= columns.length ||
+        newIndex < 0 ||
+        newIndex >= columns.length ||
+        oldIndex == newIndex) {
+      return columns;
+    }
+    final next = List<TimelineSpec>.from(columns);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    return next;
+  }
+
+  Future<void> moveColumn(int index, int delta) => moveTo(index, index + delta);
+
+  Future<void> moveTo(int oldIndex, int newIndex) async {
+    final next = moveList(state, oldIndex, newIndex);
+    if (identical(next, state)) return;
+    _dirty = true;
+    state = next;
+    await _persist(next);
+  }
 }
 
 final deckColumnsProvider =

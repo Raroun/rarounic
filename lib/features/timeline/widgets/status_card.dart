@@ -1290,15 +1290,23 @@ class _StatusCardState extends ConsumerState<StatusCard> {
       );
     }
 
-    bool isVideoAttachment(MediaAttachment m) =>
-        m.type == 'video' ||
-        m.type == 'gifv' ||
-        NativeVideoPlayerCard.isHlsUrl(m.url) ||
-        (m.remoteUrl != null && NativeVideoPlayerCard.isHlsUrl(m.remoteUrl!));
+    bool isRasterGifAttachment(MediaAttachment m) =>
+        NativeVideoPlayerCard.isRasterGifUrl(m.url, remoteUrl: m.remoteUrl);
 
-    final images = attachments.where((m) => m.type == 'image').toList();
-    final videos = attachments.where((m) => m.type != 'image' && isVideoAttachment(m)).toList();
-    final others = attachments.where((m) => m.type != 'image' && !isVideoAttachment(m)).toList();
+    bool isImageAttachment(MediaAttachment m) =>
+        m.type == 'image' || (m.type == 'gifv' && isRasterGifAttachment(m));
+
+    bool isVideoAttachment(MediaAttachment m) =>
+        !isImageAttachment(m) &&
+        (m.type == 'video' ||
+            m.type == 'gifv' ||
+            NativeVideoPlayerCard.isHlsUrl(m.url) ||
+            (m.remoteUrl != null && NativeVideoPlayerCard.isHlsUrl(m.remoteUrl!)));
+
+    final images = attachments.where(isImageAttachment).toList();
+    final videos = attachments.where(isVideoAttachment).toList();
+    final others =
+        attachments.where((m) => !isImageAttachment(m) && !isVideoAttachment(m)).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1310,9 +1318,9 @@ class _StatusCardState extends ConsumerState<StatusCard> {
             children: images.asMap().entries.map((entry) {
               final imgIdx = entry.key;
               final img = entry.value;
-              final isGif = img.url.toLowerCase().endsWith('.gif');
+              final isGif = isRasterGifAttachment(img) || img.type == 'gifv';
               final url = isGif
-                  ? img.url
+                  ? (img.url.isNotEmpty ? img.url : (img.remoteUrl ?? ''))
                   : (img.previewUrl?.isNotEmpty == true ? img.previewUrl! : img.url);
               return GestureDetector(
                 onTap: () => _showImagesLightbox(context, images, imgIdx),
@@ -1346,6 +1354,26 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                           ),
                         ),
                       ),
+                      if (isGif)
+                        Positioned(
+                          top: 6,
+                          left: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.black87,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: const Text(
+                              'GIF',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (img.description != null && img.description!.trim().isNotEmpty)
                         Positioned(
                           left: 6,
@@ -1396,7 +1424,11 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                   url: playableUrl,
                   posterUrl: posterUrl,
                   description: video.description,
-                  isGifv: video.type == 'gifv',
+                  isGifv: NativeVideoPlayerCard.looksLikeGifVideo(
+                    playableUrl,
+                    remoteUrl: video.remoteUrl,
+                    type: video.type,
+                  ),
                   aspectRatio: ratio,
                   httpHeaders: headersForUrl?.call(playableUrl),
                   posterHeaders: posterUrl != null ? headersForUrl?.call(posterUrl) : null,

@@ -69,6 +69,68 @@ class NativeVideoPlayerCard extends StatefulWidget {
         lower.contains('mpegurl');
   }
 
+  /// True when [url] (or [remoteUrl]) points to an actual raster `.gif` image
+  /// rather than an MP4/WebM/HLS video container.
+  ///
+  /// Friendica's Mastodon API maps `image/gif` attachments to `type: "gifv"`,
+  /// which renders far better and loops endlessly via Flutter's native image
+  /// decoder than via a video player (and avoids ExoPlayer/AVPlayer `.gif` errors).
+  static bool isRasterGifUrl(String url, {String? remoteUrl}) {
+    bool hasGifExt(String raw) {
+      final pathOnly = raw.trim().toLowerCase().split('?').first.split('#').first;
+      return pathOnly.endsWith('.gif');
+    }
+
+    bool hasVideoExt(String raw) {
+      final pathOnly = raw.trim().toLowerCase().split('?').first.split('#').first;
+      return pathOnly.endsWith('.mp4') ||
+          pathOnly.endsWith('.m4v') ||
+          pathOnly.endsWith('.webm') ||
+          pathOnly.endsWith('.mov') ||
+          pathOnly.endsWith('.m3u8');
+    }
+
+    if (hasVideoExt(url)) return false;
+    if (hasGifExt(url)) return true;
+    if (remoteUrl != null && !hasVideoExt(remoteUrl) && hasGifExt(remoteUrl)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Detects video-encoded GIFs (`gifv`, Tenor, Giphy, Klipy, `.gif.mp4`) even
+  /// when Friendica's API re-labels silent MP4 GIFs as `type: "video"`.
+  static bool looksLikeGifVideo(
+    String url, {
+    String? remoteUrl,
+    String? type,
+  }) {
+    if (type == 'gifv') return true;
+    bool matchesGifHostOrName(String raw) {
+      final lower = raw.trim().toLowerCase();
+      if (lower.isEmpty) return false;
+      return lower.contains('gifv') ||
+          lower.contains('tenor.com') ||
+          lower.contains('giphy.com') ||
+          lower.contains('klipy.') ||
+          lower.contains('.gif.mp4') ||
+          lower.contains('.gif.webm');
+    }
+
+    return matchesGifHostOrName(url) ||
+        (remoteUrl != null && matchesGifHostOrName(remoteUrl));
+  }
+
+  /// Percent-encodes unescaped non-ASCII characters (e.g. `Schöne_Weihnachten.mp4`)
+  /// and spaces without double-encoding existing `%XX` escape sequences.
+  static String normalizeMediaUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null) return trimmed;
+    return parsed.toString();
+  }
+
   /// Picks the best playable video source from a list of `(src, type)` candidates
   /// (e.g. HTML `<video>` / `<source>` elements), preferring HLS (`.m3u8`) or MP4.
   static String? pickBestVideoSource(List<({String src, String type})> sources) {
@@ -110,6 +172,8 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
   bool _mkReady = false;
   bool _mkPlaying = false;
   bool _mkBuffering = false;
+  bool _mkHasAudioTrack = true;
+  bool _mkTracksInspected = false;
   Duration _mkPosition = Duration.zero;
   Duration _mkDuration = Duration.zero;
   double? _mkAspectRatio;
@@ -117,10 +181,21 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
   bool _initializing = false;
   bool _showControls = true;
   bool _muted = false;
+  bool _looping = false;
+  bool _triedSoftwareFallback = false;
   String? _error;
   Timer? _hideControlsTimer;
+  Timer? _mkErrorGraceTimer;
 
   bool get _isHls => NativeVideoPlayerCard.isHlsUrl(widget.url);
+
+  bool get _isEffectiveGif =>
+      widget.isGifv ||
+      NativeVideoPlayerCard.looksLikeGifVideo(widget.url) ||
+      (_mkTracksInspected &&
+          !_mkHasAudioTrack &&
+          _mkDuration > Duration.zero &&
+          _mkDuration <= const Duration(seconds: 30));
 
   bool get _isPlayingActive =>
       (_vpController != null && _vpController!.value.isInitialized) ||
@@ -160,23 +235,35 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _looping = widget.isGifv || NativeVideoPlayerCard.looksLikeGifVideo(widget.url);
+    _muted = _looping;
+  }
+
+  @override
   void didUpdateWidget(covariant NativeVideoPlayerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
       _disposeBackends();
       _error = null;
       _initializing = false;
+      _triedSoftwareFallback = false;
+      _looping = widget.isGifv || NativeVideoPlayerCard.looksLikeGifVideo(widget.url);
+      _muted = _looping;
     }
   }
 
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
+    _mkErrorGraceTimer?.cancel();
     _disposeBackends();
     super.dispose();
   }
 
   void _disposeBackends() {
+    _mkErrorGraceTimer?.cancel();
     final vp = _vpController;
     _vpController = null;
     if (vp != null) {
@@ -194,6 +281,8 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
     _mkReady = false;
     _mkPlaying = false;
     _mkBuffering = false;
+    _mkHasAudioTrack = true;
+    _mkTracksInspected = false;
     _mkPosition = Duration.zero;
     _mkDuration = Duration.zero;
     _mkAspectRatio = null;
@@ -227,13 +316,13 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
 
   Future<void> _openExternal() async {
     widget.onInteractiveTap?.call();
-    final uri = Uri.tryParse(widget.url);
+    final uri = Uri.tryParse(NativeVideoPlayerCard.normalizeMediaUrl(widget.url));
     if (uri != null) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }
 
-  Future<void> _startPlayback() async {
+  Future<void> _startPlayback({bool resetFallback = true}) async {
     widget.onInteractiveTap?.call();
     if (!NativeVideoPlayerCard.supportsNativePlayback) {
       await _openExternal();
@@ -241,8 +330,14 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
     }
     if (_initializing) return;
 
-    final uri = Uri.tryParse(widget.url);
+    final normalizedUrl = NativeVideoPlayerCard.normalizeMediaUrl(widget.url);
+    final uri = Uri.tryParse(normalizedUrl);
     if (uri == null) return;
+
+    if (resetFallback) {
+      _triedSoftwareFallback = false;
+    }
+    _disposeBackends();
 
     setState(() {
       _initializing = true;
@@ -256,7 +351,11 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
     };
 
     if (NativeVideoPlayerCard._usesDesktopMediaKit) {
-      await _startDesktopMediaKit(headers);
+      await _startDesktopMediaKit(
+        normalizedUrl,
+        headers,
+        hardwareAcceleration: true,
+      );
     } else {
       await _startMobileVideoPlayer(uri, headers);
     }
@@ -276,8 +375,11 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
         await ctrl.dispose();
         return;
       }
-      if (widget.isGifv) {
-        await ctrl.setLooping(true);
+      final startLooping =
+          _looping || widget.isGifv || NativeVideoPlayerCard.looksLikeGifVideo(widget.url);
+      await ctrl.setLooping(startLooping);
+      _looping = startLooping;
+      if (startLooping) {
         await ctrl.setVolume(0.0);
         _muted = true;
       } else {
@@ -307,14 +409,23 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
     }
   }
 
-  Future<void> _startDesktopMediaKit(Map<String, String> headers) async {
+  Future<void> _startDesktopMediaKit(
+    String mediaUrl,
+    Map<String, String> headers, {
+    required bool hardwareAcceleration,
+  }) async {
     try {
       final player = mk.Player(
         configuration: const mk.PlayerConfiguration(
           title: 'Rarounic',
         ),
       );
-      final controller = mk_video.VideoController(player);
+      final controller = mk_video.VideoController(
+        player,
+        configuration: mk_video.VideoControllerConfiguration(
+          enableHardwareAcceleration: hardwareAcceleration,
+        ),
+      );
 
       _mkPlayer = player;
       _mkController = controller;
@@ -327,9 +438,23 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
         }
       }
 
+      void maybeEnableSilentGifLoop() {
+        if (_looping || _isHls || !_mkTracksInspected || _mkHasAudioTrack) return;
+        if (_mkDuration > Duration.zero && _mkDuration <= const Duration(seconds: 30)) {
+          _looping = true;
+          unawaited(player.setPlaylistMode(mk.PlaylistMode.single));
+        }
+      }
+
       _mkSubs.add(player.stream.playing.listen((playing) {
-        if (!mounted) return;
-        setState(() => _mkPlaying = playing);
+        if (!mounted || _mkPlayer != player) return;
+        setState(() {
+          _mkPlaying = playing;
+          if (playing && (_mkPosition > Duration.zero || _mkDuration > Duration.zero)) {
+            _mkErrorGraceTimer?.cancel();
+            _error = null;
+          }
+        });
         if (playing) {
           _scheduleHideControls();
         } else {
@@ -338,52 +463,105 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
         }
       }));
       _mkSubs.add(player.stream.buffering.listen((buffering) {
-        if (!mounted) return;
+        if (!mounted || _mkPlayer != player) return;
         setState(() => _mkBuffering = buffering);
       }));
       _mkSubs.add(player.stream.position.listen((pos) {
-        if (!mounted) return;
-        setState(() => _mkPosition = pos);
+        if (!mounted || _mkPlayer != player) return;
+        final progressed = pos > Duration.zero;
+        if (progressed) {
+          _mkErrorGraceTimer?.cancel();
+        }
+        setState(() {
+          _mkPosition = pos;
+          if (progressed && _error != null) {
+            _error = null;
+          }
+        });
       }));
       _mkSubs.add(player.stream.duration.listen((dur) {
-        if (!mounted) return;
+        if (!mounted || _mkPlayer != player) return;
         setState(() => _mkDuration = dur);
+        maybeEnableSilentGifLoop();
+      }));
+      _mkSubs.add(player.stream.tracks.listen((tracks) {
+        if (!mounted || _mkPlayer != player) return;
+        final realAudio = tracks.audio
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList();
+        final realVideo = tracks.video
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList();
+        if (realVideo.isNotEmpty || realAudio.isNotEmpty) {
+          _mkTracksInspected = true;
+          _mkHasAudioTrack = realAudio.isNotEmpty;
+          maybeEnableSilentGifLoop();
+          setState(() {});
+        }
       }));
       _mkSubs.add(player.stream.width.listen((_) {
+        if (_mkPlayer != player) return;
         updateAspect();
         if (mounted) setState(() {});
       }));
       _mkSubs.add(player.stream.height.listen((_) {
+        if (_mkPlayer != player) return;
         updateAspect();
         if (mounted) setState(() {});
       }));
       _mkSubs.add(player.stream.error.listen((err) {
-        if (!mounted || err.trim().isEmpty) return;
-        // Only surface fatal errors if playback never started
-        if (!_mkPlaying && _mkPosition == Duration.zero) {
+        if (!mounted || _mkPlayer != player || err.trim().isEmpty) return;
+        // libmpv often logs recoverable hardware-decoder (`vd`) or audio probe
+        // errors before falling back to software decoding and starting frames.
+        // Wait briefly before treating the error as fatal — and if HW decoding
+        // actually stalled at 0:00, automatically retry once in software mode.
+        if (_mkPosition > Duration.zero) return;
+        _mkErrorGraceTimer?.cancel();
+        _mkErrorGraceTimer = Timer(const Duration(milliseconds: 1400), () {
+          if (!mounted || _mkPlayer != player) return;
+          if (_mkPosition > Duration.zero) return;
+          if (hardwareAcceleration && !_triedSoftwareFallback) {
+            _triedSoftwareFallback = true;
+            _disposeBackends();
+            setState(() {
+              _initializing = true;
+              _error = null;
+            });
+            unawaited(
+              _startDesktopMediaKit(
+                mediaUrl,
+                headers,
+                hardwareAcceleration: false,
+              ),
+            );
+            return;
+          }
           setState(() {
             _error = err;
             _initializing = false;
           });
-        }
+        });
       }));
 
-      if (widget.isGifv) {
+      final startLooping =
+          _looping || widget.isGifv || NativeVideoPlayerCard.looksLikeGifVideo(widget.url);
+      _looping = startLooping;
+      if (startLooping) {
         await player.setPlaylistMode(mk.PlaylistMode.single);
         await player.setVolume(0.0);
         _muted = true;
       } else {
+        await player.setPlaylistMode(mk.PlaylistMode.none);
         await player.setVolume(100.0);
         _muted = false;
       }
 
       await player.open(
-        mk.Media(widget.url, httpHeaders: headers),
+        mk.Media(mediaUrl, httpHeaders: headers),
         play: true,
       );
 
-      if (!mounted) {
-        _disposeBackends();
+      if (!mounted || _mkPlayer != player) {
         return;
       }
       setState(() {
@@ -393,6 +571,16 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
       });
       _scheduleHideControls();
     } catch (e) {
+      if (hardwareAcceleration && !_triedSoftwareFallback && mounted) {
+        _triedSoftwareFallback = true;
+        _disposeBackends();
+        await _startDesktopMediaKit(
+          mediaUrl,
+          headers,
+          hardwareAcceleration: false,
+        );
+        return;
+      }
       _disposeBackends();
       if (mounted) {
         setState(() {
@@ -447,6 +635,21 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
     if (_mkPlayer != null && _mkReady) {
       await _mkPlayer!.setVolume(nextMuted ? 0.0 : 100.0);
       if (mounted) setState(() => _muted = nextMuted);
+    }
+  }
+
+  Future<void> _toggleLoop() async {
+    final nextLoop = !_looping;
+    if (_vpController != null && _vpController!.value.isInitialized) {
+      await _vpController!.setLooping(nextLoop);
+      if (mounted) setState(() => _looping = nextLoop);
+      return;
+    }
+    if (_mkPlayer != null && _mkReady) {
+      await _mkPlayer!.setPlaylistMode(
+        nextLoop ? mk.PlaylistMode.single : mk.PlaylistMode.none,
+      );
+      if (mounted) setState(() => _looping = nextLoop);
     }
   }
 
@@ -634,7 +837,7 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isPlayingActive = _isPlayingActive;
-    final badgeLabel = _isHls ? 'HLS' : (widget.isGifv ? 'GIF' : 'Video');
+    final badgeLabel = _isHls ? 'HLS' : (_isEffectiveGif ? 'GIF' : 'Video');
     final hasAlt = widget.description != null && widget.description!.trim().isNotEmpty;
     final dur = _currentDuration;
     final pos = _currentPosition;
@@ -776,7 +979,7 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
                   // Error fallback overlay
                   if (_error != null)
                     Container(
-                      color: Colors.black.withValues(alpha: 0.78),
+                      color: Colors.black.withValues(alpha: 0.82),
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -796,17 +999,33 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
                             ),
                           ),
                           const SizedBox(height: 10),
-                          FilledButton.tonalIcon(
-                            onPressed: _openExternal,
-                            icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                            label: Text(context.tr('Im Browser öffnen', 'Open in browser')),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
+                                ),
+                                onPressed: () => _startPlayback(resetFallback: true),
+                                icon: const Icon(Icons.refresh_rounded, size: 16),
+                                label: Text(context.tr('Erneut versuchen', 'Retry')),
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: _openExternal,
+                                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                                label: Text(context.tr('Im Browser öffnen', 'Open in browser')),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
 
-                  // Active playback controls overlay
-                  if (isPlayingActive && _showControls) ...[
+                  // Active playback controls overlay (hidden when error overlay is visible)
+                  if (isPlayingActive && _showControls && _error == null) ...[
                     Center(
                       child: Material(
                         color: Colors.black.withValues(alpha: 0.55),
@@ -864,6 +1083,21 @@ class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
                                     bgColor: Colors.redAccent.withValues(alpha: 0.85),
                                   ),
                                 const Spacer(),
+                                if (!_isHls)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                                    tooltip: _looping
+                                        ? context.tr('Endlosschleife aktiv', 'Loop enabled')
+                                        : context.tr('In Endlosschleife abspielen', 'Loop video'),
+                                    onPressed: _toggleLoop,
+                                    icon: Icon(
+                                      Icons.repeat_rounded,
+                                      color: _looping ? cs.primary : Colors.white70,
+                                      size: 19,
+                                    ),
+                                  ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
                                   padding: EdgeInsets.zero,

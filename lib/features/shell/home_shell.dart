@@ -1017,32 +1017,60 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 WidgetsBinding.instance.addPostFrameCallback((_) => _syncDeckScrollButtons());
                 return false;
               },
-              child: ListView.separated(
-                controller: _deckScrollCtrl,
+              child: ReorderableListView.builder(
+                scrollController: _deckScrollCtrl,
                 scrollDirection: Axis.horizontal,
+                buildDefaultDragHandles: false,
                 padding: const EdgeInsets.fromLTRB(10, 10, 10, 18),
                 itemCount: columns.length,
-                separatorBuilder: (_, _) => const SizedBox(width: _deckColumnGap),
+                onReorderItem: (oldIndex, newIndex) {
+                  ref.read(deckColumnsProvider.notifier).moveTo(oldIndex, newIndex);
+                },
+                proxyDecorator: (child, index, animation) {
+                  return AnimatedBuilder(
+                    animation: animation,
+                    builder: (context, c) => Material(
+                      color: Colors.transparent,
+                      elevation: 10,
+                      borderRadius: BorderRadius.circular(14),
+                      shadowColor: Colors.black.withValues(alpha: 0.45),
+                      child: c,
+                    ),
+                    child: child,
+                  );
+                },
                 itemBuilder: (context, idx) {
                   final spec = columns[idx];
-                  return Container(
+                  final isLast = idx == columns.length - 1;
+                  return Padding(
                     key: ValueKey('deck_${spec.cacheKey}'),
-                    width: _deckColumnWidth,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).scaffoldBackgroundColor,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
-                    ),
-                    child: TimelineView(
-                      spec: spec,
-                      isDeckColumn: true,
-                      selectedStatusId: selectedThread?.id,
-                      onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
-                      onOpenHashtag: _openHashtag,
-                      onRemoveDeckColumn: columns.length > 1
-                          ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
-                          : null,
+                    padding: EdgeInsets.only(right: isLast ? 0 : _deckColumnGap),
+                    child: Container(
+                      width: _deckColumnWidth,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                      ),
+                      child: TimelineView(
+                        spec: spec,
+                        isDeckColumn: true,
+                        deckColumnIndex: idx,
+                        deckColumnCount: columns.length,
+                        selectedStatusId: selectedThread?.id,
+                        onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+                        onOpenHashtag: _openHashtag,
+                        onMoveDeckColumnLeft: idx > 0
+                            ? () => ref.read(deckColumnsProvider.notifier).moveColumn(idx, -1)
+                            : null,
+                        onMoveDeckColumnRight: idx < columns.length - 1
+                            ? () => ref.read(deckColumnsProvider.notifier).moveColumn(idx, 1)
+                            : null,
+                        onRemoveDeckColumn: columns.length > 1
+                            ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
+                            : null,
+                      ),
                     ),
                   );
                 },
