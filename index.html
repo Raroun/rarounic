@@ -1664,8 +1664,8 @@
         <a class="hero-badge" id="release-badge" href="https://github.com/Raroun/rarounic/releases" target="_blank"
           rel="noopener">
           <span class="dot"></span>
-          <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.7</strong> · Open Source (AGPL-3.0)</span>
-          <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.7</strong> · Open Source (AGPL-3.0)</span>
+          <span data-i18n-de>Aktuelle Version: <strong class="js-ver">v0.9.8</strong> · Open Source (AGPL-3.0)</span>
+          <span data-i18n-en>Latest Release: <strong class="js-ver">v0.9.8</strong> · Open Source (AGPL-3.0)</span>
         </a>
 
         <h1>
@@ -2612,7 +2612,7 @@
     <section id="download">
       <div class="container">
         <div class="section-head">
-          <div class="section-eyebrow">Download · <span class="js-ver">v0.9.7</span></div>
+          <div class="section-eyebrow">Download · <span class="js-ver">v0.9.8</span></div>
           <h2>
             <span data-i18n-de>Für alle deine Geräte.</span>
             <span data-i18n-en>For all your devices.</span>
@@ -2647,10 +2647,10 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">
+              <a class="dl-btn js-dl-win-portable" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">
                 <span data-i18n-de>Portable ZIP</span><span data-i18n-en>Portable ZIP</span>
               </a>
-              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Windows
+              <a class="dl-sublink js-dl-win-x64" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">Windows
                 x64 ZIP</a>
             </div>
           </div>
@@ -2676,7 +2676,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-macos" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">macOS ZIP</a>
+              <a class="dl-btn js-dl-macos" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">macOS ZIP</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
           </div>
@@ -2703,10 +2703,10 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Linux x64
+              <a class="dl-btn js-dl-linux" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">Linux x64
                 tar.gz</a>
               <a class="dl-sublink js-dl-linux-portable"
-                href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Linux Portable tar.gz</a>
+                href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">Linux Portable tar.gz</a>
             </div>
           </div>
 
@@ -2732,7 +2732,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">Android
+              <a class="dl-btn js-dl-android" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">Android
                 APK</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
@@ -2760,7 +2760,7 @@
               </p>
             </div>
             <div>
-              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.7">iOS Unsigned
+              <a class="dl-btn js-dl-ios" href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">iOS Unsigned
                 ZIP</a>
               <span class="dl-sublink">&nbsp;</span>
             </div>
@@ -2972,7 +2972,7 @@
         .then(function (list) {
           if (!Array.isArray(list) || !list.length) return;
           const rel = list[0];
-          const tag = rel.tag_name || 'v0.9.7';
+          const tag = rel.tag_name || 'v0.9.8';
           document.querySelectorAll('.js-ver').forEach(function (el) { el.textContent = tag; });
           const badge = document.getElementById('release-badge');
           if (badge && rel.html_url) badge.href = rel.html_url;

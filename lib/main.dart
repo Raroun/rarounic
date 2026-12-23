@@ -21,7 +21,7 @@ import 'shared/native_video_player.dart';
 /// (including `CachedNetworkImage`), preventing remote Fediverse servers / WAFs
 /// from blocking Flutter's default `Dart/3.x (dart:io)` agent with HTTP 403.
 class _RarounicHttpOverrides extends HttpOverrides {
-  static const String userAgent = 'Rarounic/0.9.7 (+https://rarounic.app)';
+  static const String userAgent = 'Rarounic/0.9.8 (+https://rarounic.app)';
 
   @override
   HttpClient createHttpClient(SecurityContext? context) {

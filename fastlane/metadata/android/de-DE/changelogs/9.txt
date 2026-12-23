@@ -1,0 +1,7 @@
+Neu in v0.9.8:
+• Umfragen: Erstellen & Abstimmen (aktiv für Mastodon, vorbereitet für künftige Friendica-Versionen)
+• Anpassbare Stream-Submenüleiste (ein-/ausblendbar)
+• Mehr Platz auf Profilseiten durch einklappbaren Header beim Scrollen
+• Bilder direkt per Zwischenablage / Drag & Drop in Thread-Antworten
+• Zuverlässigerer Aktivitäts-Stream & keine doppelten Foren-Kommentare mehr
+• Saubere Zeilenumbrüche in Benachrichtigungen & stabilere Server-Verbindungen
