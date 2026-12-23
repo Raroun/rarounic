@@ -15,6 +15,11 @@ on:
         type: boolean
         required: false
         default: false
+      upload_testflight:
+        description: 'Build signed iOS IPA and upload to Apple TestFlight (Mac mini M4)'
+        type: boolean
+        required: false
+        default: false
       private_draft:
         description: 'Upload builds to a private owner-only Draft Release & delete workflow artifacts'
         type: boolean
@@ -254,7 +259,12 @@ jobs:
           name: rarounic-macos
           path: Rarounic-macOS.zip
           retention-days: 1
-      - run: flutter build ios --release --no-codesign
+      - name: Build unsigned iOS app & compute TestFlight build number
+        id: ios_build
+        run: |
+          IOS_BUILD_NUMBER=$(date -u +%y%j%H%M)
+          echo "build_number=$IOS_BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          flutter build ios --release --no-codesign --build-number="$IOS_BUILD_NUMBER"
       - name: Archive unsigned Runner.app (iOS)
         run: |
           rm -f "${{ github.workspace }}/Rarounic-iOS-unsigned.zip"
@@ -265,6 +275,94 @@ jobs:
           name: rarounic-ios-unsigned
           path: Rarounic-iOS-unsigned.zip
           retention-days: 1
+      - name: Check iOS TestFlight upload configuration
+        id: ios_testflight
+        env:
+          HAS_TEAM: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAS_KEY: ${{ secrets.APPSTORE_KEY_ID != '' }}
+          HAS_ISSUER: ${{ secrets.APPSTORE_ISSUER_ID != '' }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          USE_HOSTED: ${{ inputs.use_github_macos_runner == true }}
+          WANT_UPLOAD: ${{ inputs.upload_testflight == true || startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          KEY_PATH="$HOME/.rarounic-signing/AuthKey_${APPSTORE_KEY_ID}.p8"
+          if [ "$WANT_UPLOAD" = "true" ] && [ "$USE_HOSTED" != "true" ] && [ "$HAS_TEAM" = "true" ] && [ "$HAS_KEY" = "true" ] && [ "$HAS_ISSUER" = "true" ] && [ -f "$KEY_PATH" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Archive signed iOS IPA & upload to TestFlight
+        if: steps.ios_testflight.outputs.enabled == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          IOS_BUILD_NUMBER: ${{ steps.ios_build.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          ASC_KEY_PATH="$HOME/.rarounic-signing/AuthKey_${APPSTORE_KEY_ID}.p8"
+          ARCHIVE_PATH="${{ github.workspace }}/build/ios/archive/Rarounic.xcarchive"
+          EXPORT_PATH="${{ runner.temp }}/ios-testflight-export"
+          EXPORT_PLIST="${{ runner.temp }}/ExportOptions.plist"
+
+          if [ -n "${MACOS_KEYCHAIN_PASSWORD:-}" ]; then
+            security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" ~/Library/Keychains/login.keychain-db
+          fi
+
+          rm -rf "$ARCHIVE_PATH" "$EXPORT_PATH"
+          mkdir -p "$(dirname "$ARCHIVE_PATH")" "$EXPORT_PATH"
+
+          cat > "$EXPORT_PLIST" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>upload</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          echo "=== Archiving signed iOS app (build $IOS_BUILD_NUMBER) ==="
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$APPSTORE_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
+            archive
+
+          echo "=== Exporting & uploading IPA to Apple TestFlight ==="
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportOptionsPlist "$EXPORT_PLIST" \
+            -exportPath "$EXPORT_PATH" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$APPSTORE_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID"
+
+          rm -rf "$EXPORT_PATH" "$EXPORT_PLIST"
+          echo "Done — iOS build $IOS_BUILD_NUMBER uploaded to Apple TestFlight!"
 
   build_linux:
     if: ${{ inputs.only_windows != true && inputs.only_apple != true }}
