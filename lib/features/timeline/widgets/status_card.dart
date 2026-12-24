@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -822,7 +824,10 @@ class _StatusCardState extends ConsumerState<StatusCard> {
               // complete or stale (e.g. stuck on 169/170 due to an offline server).
               if (StatusCard.shouldShowDeliveryTracker(s)) ...[
                 const SizedBox(height: 10),
-                _DeliveryTracker(data: ext!.deliveryData!),
+                _DeliveryTracker(
+                  statusId: s.id,
+                  initialData: ext!.deliveryData!,
+                ),
               ],
 
               const SizedBox(height: 8),
@@ -2054,13 +2059,130 @@ class _PollDisplayState extends ConsumerState<_PollDisplay> {
   }
 }
 
-class _DeliveryTracker extends StatelessWidget {
-  const _DeliveryTracker({required this.data});
-  final FriendicaDeliveryData data;
+class _DeliveryTracker extends ConsumerStatefulWidget {
+  const _DeliveryTracker({
+    required this.statusId,
+    required this.initialData,
+  });
+
+  final String statusId;
+  final FriendicaDeliveryData initialData;
+
+  @override
+  ConsumerState<_DeliveryTracker> createState() => _DeliveryTrackerState();
+}
+
+class _DeliveryTrackerState extends ConsumerState<_DeliveryTracker> {
+  static const _maxPolls = 20;
+  static const _maxConsecutiveErrors = 3;
+
+  late FriendicaDeliveryData _data;
+  Timer? _pollTimer;
+  Timer? _hideTimer;
+  bool _inFlight = false;
+  bool _hidden = false;
+  int _pollCount = 0;
+  int _errorCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _data = widget.initialData;
+    _scheduleNextPoll(const Duration(seconds: 3));
+  }
+
+  @override
+  void didUpdateWidget(covariant _DeliveryTracker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.statusId != widget.statusId) {
+      _pollTimer?.cancel();
+      _hideTimer?.cancel();
+      _data = widget.initialData;
+      _hidden = false;
+      _pollCount = 0;
+      _errorCount = 0;
+      _scheduleNextPoll(const Duration(seconds: 3));
+    } else if (widget.initialData.queueDone >= _data.queueDone &&
+        widget.initialData.queueCount == _data.queueCount) {
+      _data = widget.initialData;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleNextPoll(Duration delay) {
+    if (_hidden || _data.isComplete || _pollCount >= _maxPolls) return;
+    // Do not start background timers when no API client is available (e.g. offline/tests).
+    if (ref.read(apiClientProvider) == null) return;
+    _pollTimer?.cancel();
+    _pollTimer = Timer(delay, _pollOnce);
+  }
+
+  Future<void> _pollOnce() async {
+    if (!mounted || _hidden || _inFlight || _data.isComplete) return;
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    _inFlight = true;
+    _pollCount++;
+    try {
+      final fresh = await client.getStatus(widget.statusId);
+      if (!mounted) return;
+      _errorCount = 0;
+      final nextData = fresh.friendica?.deliveryData;
+      final stillVisible = StatusCard.shouldShowDeliveryTracker(fresh);
+
+      final changed = nextData == null ||
+          nextData.queueDone != _data.queueDone ||
+          nextData.queueCount != _data.queueCount ||
+          nextData.queueFailed != _data.queueFailed;
+
+      if (changed) {
+        ref.read(statusSyncProvider.notifier).notifyUpdated(fresh);
+      }
+
+      if (nextData == null || !stillVisible || nextData.isComplete) {
+        setState(() {
+          if (nextData != null) {
+            _data = nextData;
+          } else {
+            _data = FriendicaDeliveryData(
+              queueCount: _data.queueCount,
+              queueDone: _data.queueCount,
+              queueFailed: _data.queueFailed,
+            );
+          }
+        });
+        _hideTimer?.cancel();
+        _hideTimer = Timer(const Duration(milliseconds: 1400), () {
+          if (mounted) setState(() => _hidden = true);
+        });
+        return;
+      }
+
+      if (changed) {
+        setState(() => _data = nextData);
+      }
+      _scheduleNextPoll(const Duration(seconds: 5));
+    } catch (_) {
+      _errorCount++;
+      if (_errorCount < _maxConsecutiveErrors && mounted) {
+        _scheduleNextPoll(const Duration(seconds: 8));
+      }
+    } finally {
+      _inFlight = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_hidden) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
+    final complete = _data.isComplete;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -2070,9 +2192,9 @@ class _DeliveryTracker extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            data.isComplete ? Icons.cloud_done_outlined : Icons.cloud_sync_outlined,
+            complete ? Icons.cloud_done_outlined : Icons.cloud_sync_outlined,
             size: 15,
-            color: cs.primary,
+            color: complete ? const Color(0xFF22C55E) : cs.primary,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -2081,13 +2203,17 @@ class _DeliveryTracker extends StatelessWidget {
               children: [
                 Text(
                   context.tr(
-                    'Föderation: ${data.queueDone}/${data.queueCount} Server${data.queueFailed > 0 ? " (${data.queueFailed} fehlgeschlagen)" : ""}',
-                    'Federation: ${data.queueDone}/${data.queueCount} servers${data.queueFailed > 0 ? " (${data.queueFailed} failed)" : ""}',
+                    'Föderation: ${_data.queueDone}/${_data.queueCount} Server${_data.queueFailed > 0 ? " (${_data.queueFailed} fehlgeschlagen)" : ""}',
+                    'Federation: ${_data.queueDone}/${_data.queueCount} servers${_data.queueFailed > 0 ? " (${_data.queueFailed} failed)" : ""}',
                   ),
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
                 const SizedBox(height: 3),
-                LinearProgressIndicator(value: data.progress, minHeight: 3),
+                LinearProgressIndicator(
+                  value: _data.progress,
+                  minHeight: 3,
+                  color: complete ? const Color(0xFF22C55E) : null,
+                ),
               ],
             ),
           ),
