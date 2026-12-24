@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/api/friendica_api_client.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
@@ -65,34 +66,13 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
       final unseenNative = results[2] as List<FriendicaNotification>;
       final followReqs = results[3] as List<FriendicaAccount>;
 
-      // Merge all + unseen-only lists so older unseen items and Friendica-native
-      // unseen notifications always show up in the Unread tab and match the bell badge.
-      final byId = <String, FriendicaNotification>{};
-      for (final n in allNotifs) {
-        byId[n.id] = n;
-      }
-      for (final n in unseenV1) {
-        byId[n.id] = n;
-      }
-      for (final n in unseenNative) {
-        final existing = byId[n.id];
-        if (existing == null) {
-          byId[n.id] = n;
-        } else if (existing.dismissed) {
-          // Native Friendica API still reports seen == 0 -> ensure it appears in Unread
-          // so the tab always stays in sync with the sidebar bell badge.
-          byId[n.id] = FriendicaNotification(
-            id: existing.id,
-            type: existing.type,
-            createdAt: existing.createdAt,
-            account: existing.account,
-            status: existing.status,
-            dismissed: false,
-          );
-        }
-      }
-      final merged = byId.values.toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      // Merge all + unseen-only + Friendica-native unseen lists, deduplicating
+      // matching events across API ID spaces while keeping the richer v1 content.
+      final merged = FriendicaApiClient.mergeAndDeduplicateNotifications(
+        allV1: allNotifs,
+        unseenV1: unseenV1,
+        unseenNative: unseenNative,
+      );
 
       if (mounted) {
         setState(() {
@@ -128,7 +108,7 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
     try {
-      await client.dismissNotification(n.id);
+      await client.dismissNotification(n.id, companionIds: n.companionIds);
       await _load();
     } catch (_) {}
   }

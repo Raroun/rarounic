@@ -912,6 +912,57 @@ void main() {
         ),
         3,
       );
+
+      // Friendica v1 reply (`84210`, real text) + native notify row (`9102`, summary text)
+      // with different IDs for the same author & timestamp -> deduplicated to 1 keeping rich text!
+      const diritschka = FriendicaAccount(
+        id: '55',
+        username: 'diritschka',
+        acct: 'diritschka@squeet.me',
+        displayName: 'diritschka',
+        url: 'https://squeet.me/profile/diritschka',
+      );
+      final v1Reply = FriendicaNotification(
+        id: '84210',
+        type: 'mention',
+        createdAt: DateTime.utc(2026, 12, 24, 8, 41, 10),
+        account: diritschka,
+        status: FriendicaStatus(
+          id: '5001',
+          createdAt: DateTime.utc(2026, 12, 24, 8, 41, 10),
+          account: diritschka,
+          content: '<p>Danke, hat geholfen.</p>',
+          url: 'https://friendica.opensocial.space/display/abc123',
+        ),
+        dismissed: false,
+      );
+      final nativePayload = [
+        {
+          'id': 9102,
+          'seen': 0,
+          'name': 'diritschka',
+          'url': 'https://squeet.me/profile/diritschka',
+          'msg_plain': 'diritschka hat deinen Kommentar "@diritschka" kommentiert',
+          'created': '2026-12-24 08:41:12',
+          'otype': 'item',
+        },
+      ];
+      final merged = FriendicaApiClient.mergeAndDeduplicateNotifications(
+        allV1: [v1Reply],
+        unseenV1: [v1Reply],
+        unseenNative: FriendicaApiClient.parseUnseenNativeNotifications(nativePayload),
+      );
+      expect(merged.length, 1);
+      expect(merged.first.id, '84210');
+      expect(merged.first.status?.plainText, 'Danke, hat geholfen.');
+      expect(merged.first.companionIds, ['9102']);
+      expect(
+        FriendicaApiClient.countCombinedUnreadNotifications(
+          v1Undismissed: [v1Reply],
+          nativeNotificationPayload: nativePayload,
+        ),
+        1,
+      );
     });
 
     test('countUnseenDirectMessages only counts unseen incoming DMs', () {

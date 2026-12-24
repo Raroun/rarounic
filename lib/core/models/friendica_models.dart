@@ -2060,6 +2060,7 @@ class FriendicaNotification {
     required this.account,
     this.status,
     this.dismissed = false,
+    this.companionIds = const [],
   });
 
   final String id;
@@ -2068,6 +2069,25 @@ class FriendicaNotification {
   final FriendicaAccount account;
   final FriendicaStatus? status;
   final bool dismissed;
+
+  /// Additional native Friendica `notify.id` values merged into this notification
+  /// (e.g. when `/api/v1/notifications` and `/api/friendica/notification` report
+  /// the same reply under different IDs) so dismissing marks all of them seen.
+  final List<String> companionIds;
+
+  FriendicaNotification copyWith({
+    bool? dismissed,
+    List<String>? companionIds,
+  }) =>
+      FriendicaNotification(
+        id: id,
+        type: type,
+        createdAt: createdAt,
+        account: account,
+        status: status,
+        dismissed: dismissed ?? this.dismissed,
+        companionIds: companionIds ?? this.companionIds,
+      );
 
   factory FriendicaNotification.fromJson(Map<String, dynamic> json) {
     final statusRaw = json['status'];

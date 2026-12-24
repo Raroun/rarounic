@@ -1808,28 +1808,271 @@ class FriendicaApiClient {
 
   /// Combines undismissed Mastodon-API notifications (`/api/v1/notifications?include_all=false`)
   /// with unseen native Friendica notifications (`/api/friendica/notification`, `seen == 0`),
-  /// deduplicating overlapping notification IDs so the sidebar badge always matches
-  /// `NotificationsView`.
+  /// deduplicating overlapping events (both by ID and by matching status/URL/author+timestamp)
+  /// so the sidebar badge always matches `NotificationsView`.
   static int countCombinedUnreadNotifications({
     required List<FriendicaNotification> v1Undismissed,
     dynamic nativeNotificationPayload,
   }) {
-    final ids = <String>{};
-    for (final n in v1Undismissed) {
-      if (!n.dismissed && n.id.isNotEmpty) {
-        ids.add(n.id);
+    final merged = mergeAndDeduplicateNotifications(
+      allV1: const [],
+      unseenV1: v1Undismissed.where((n) => !n.dismissed).toList(),
+      unseenNative: parseUnseenNativeNotifications(nativeNotificationPayload),
+    );
+    return merged.where((n) => !n.dismissed).length;
+  }
+
+  /// Merges `/api/v1/notifications` (all + unseen) with unseen native Friendica
+  /// `/api/friendica/notification` entries, collapsing duplicate rows that refer
+  /// to the same reply/like/boost/follow under different ID spaces while keeping
+  /// the richer v1 item (actual comment text) and preserving native IDs in
+  /// [FriendicaNotification.companionIds] so dismissing clears both.
+  static List<FriendicaNotification> mergeAndDeduplicateNotifications({
+    required List<FriendicaNotification> allV1,
+    required List<FriendicaNotification> unseenV1,
+    required List<FriendicaNotification> unseenNative,
+  }) {
+    final merged = <FriendicaNotification>[];
+    final indexById = <String, int>{};
+
+    void upsertV1(FriendicaNotification n) {
+      if (n.id.isEmpty) return;
+      final existingIdx = indexById[n.id];
+      if (existingIdx != null) {
+        merged[existingIdx] = n;
+      } else {
+        indexById[n.id] = merged.length;
+        merged.add(n);
       }
     }
-    for (final item in extractFriendicaNotificationItems(nativeNotificationPayload)) {
+
+    for (final n in allV1) {
+      upsertV1(n);
+    }
+    for (final n in unseenV1) {
+      upsertV1(n);
+    }
+
+    for (final nativeN in unseenNative) {
+      if (nativeN.id.isEmpty) continue;
+      int matchIdx = indexById[nativeN.id] ?? -1;
+      if (matchIdx < 0) {
+        for (int i = 0; i < merged.length; i++) {
+          if (_isSameNotificationEvent(merged[i], nativeN)) {
+            matchIdx = i;
+            break;
+          }
+        }
+      }
+      if (matchIdx < 0) {
+        indexById[nativeN.id] = merged.length;
+        merged.add(nativeN);
+      } else {
+        final existing = merged[matchIdx];
+        final nextCompanions = <String>{
+          ...existing.companionIds,
+          if (nativeN.id != existing.id) nativeN.id,
+          ...nativeN.companionIds,
+        }.toList();
+        merged[matchIdx] = existing.copyWith(
+          dismissed: false,
+          companionIds: nextCompanions,
+        );
+        indexById[nativeN.id] = matchIdx;
+      }
+    }
+
+    merged.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return merged;
+  }
+
+  static bool _notificationTypesCompatible(String a, String b) {
+    final na = a.toLowerCase();
+    final nb = b.toLowerCase();
+    if (na == nb) return true;
+    const mentionGroup = {'mention', 'status', 'comment', 'reply'};
+    if (mentionGroup.contains(na) && mentionGroup.contains(nb)) return true;
+    const followGroup = {'follow', 'follow_request'};
+    if (followGroup.contains(na) && followGroup.contains(nb)) return true;
+    return false;
+  }
+
+  static String _normalizeUrlKey(String raw) {
+    var u = raw.trim().toLowerCase();
+    if (u.isEmpty) return '';
+    final qIdx = u.indexOf('?');
+    if (qIdx >= 0) u = u.substring(0, qIdx);
+    final hIdx = u.indexOf('#');
+    if (hIdx >= 0) u = u.substring(0, hIdx);
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    return u;
+  }
+
+  static String? _extractDisplayGuid(String rawUrl) {
+    final m = RegExp(r'/display/([a-z0-9._-]+)', caseSensitive: false).firstMatch(rawUrl);
+    return m?.group(1)?.toLowerCase();
+  }
+
+  static bool _accountsMatch(FriendicaAccount a, FriendicaAccount b) {
+    final urlA = _normalizeUrlKey(a.url);
+    final urlB = _normalizeUrlKey(b.url);
+    if (urlA.isNotEmpty && urlB.isNotEmpty && urlA == urlB) return true;
+
+    Set<String> tokens(FriendicaAccount acc) {
+      final s = <String>{};
+      for (final raw in [acc.displayName, acc.username, acc.acct]) {
+        final t = raw.trim().toLowerCase();
+        if (t.isEmpty) continue;
+        s.add(t);
+        if (t.contains('@')) {
+          final local = t.split('@').first.trim();
+          if (local.isNotEmpty) s.add(local);
+        }
+      }
+      return s;
+    }
+
+    final ta = tokens(a);
+    final tb = tokens(b);
+    return ta.any(tb.contains);
+  }
+
+  static bool _isSameNotificationEvent(
+    FriendicaNotification existing,
+    FriendicaNotification incoming,
+  ) {
+    if (existing.id == incoming.id || existing.companionIds.contains(incoming.id)) {
+      return true;
+    }
+    if (!_notificationTypesCompatible(existing.type, incoming.type)) {
+      return false;
+    }
+
+    // 1. Same concrete post ID
+    final exStatusId = existing.status?.id ?? '';
+    final inStatusId = incoming.status?.id ?? '';
+    if (exStatusId.isNotEmpty &&
+        inStatusId.isNotEmpty &&
+        !exStatusId.startsWith('native:') &&
+        !inStatusId.startsWith('native:') &&
+        exStatusId == inStatusId) {
+      return true;
+    }
+
+    // 2. Same post URL or Friendica `/display/<guid>`
+    final exUrl = _normalizeUrlKey(existing.status?.url ?? '');
+    final inUrl = _normalizeUrlKey(incoming.status?.url ?? '');
+    if (exUrl.isNotEmpty && inUrl.isNotEmpty) {
+      if (exUrl == inUrl) return true;
+      final g1 = _extractDisplayGuid(exUrl);
+      final g2 = _extractDisplayGuid(inUrl);
+      if (g1 != null && g2 != null && g1 == g2) return true;
+    }
+
+    // 3. Same author + compatible type + timestamp within ±2 minutes
+    if (_accountsMatch(existing.account, incoming.account)) {
+      final diff = existing.createdAt.difference(incoming.createdAt).abs();
+      if (diff <= const Duration(minutes: 2)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  static DateTime _parseNativeNotificationDate(dynamic rawCreated, dynamic rawDate) {
+    for (final v in [rawCreated, rawDate]) {
+      final s = v?.toString().trim() ?? '';
+      if (s.isEmpty || s.startsWith('0000-') || s.startsWith('0001-')) continue;
+      var normalized = s.contains('T') ? s : s.replaceFirst(' ', 'T');
+      final hasTz = RegExp(r'(?:[Zz]|[+-]\d{2}:?\d{2})$').hasMatch(normalized);
+      if (!hasTz && RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}').hasMatch(normalized)) {
+        normalized = '${normalized}Z';
+      }
+      final parsed = DateTime.tryParse(normalized);
+      if (parsed != null) return parsed.toUtc();
+    }
+    return DateTime.now().toUtc();
+  }
+
+  /// Parses unseen (`seen == 0`) native Friendica notifications from a raw
+  /// `/api/friendica/notification` response payload.
+  static List<FriendicaNotification> parseUnseenNativeNotifications(dynamic data) {
+    final items = extractFriendicaNotificationItems(data);
+    final out = <FriendicaNotification>[];
+    for (final item in items) {
       final rawSeen = item['seen'];
       final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
       if (isSeen) continue;
       final id = item['id']?.toString() ?? '';
-      if (id.isNotEmpty) {
-        ids.add(id);
+      if (id.isEmpty) continue;
+      final name = item['name']?.toString() ?? 'Friendica';
+      final photo = item['photo']?.toString() ?? '';
+      final rawMsg = item['msg']?.toString() ?? '';
+      final rawPlain = item['msg_plain']?.toString() ?? '';
+      final rawHtml = item['msg_html']?.toString() ?? '';
+      final cleanMsg = _cleanNativeNotificationText(
+        plain: rawPlain,
+        html: rawHtml,
+        bbcode: rawMsg,
+      );
+      final profileUrl = item['url']?.toString() ?? '';
+      var postUrl = item['link']?.toString().trim() ?? '';
+      if (postUrl.isEmpty) {
+        final m = RegExp(r'\[url=([^\]]+/display/[^\]]+)\]', caseSensitive: false)
+            .firstMatch(rawMsg);
+        if (m != null) postUrl = m.group(1)!.trim();
       }
+      final rawItemId =
+          (item['iid'] ?? item['item_id'] ?? item['parent'])?.toString().trim() ?? '';
+      final resolvedStatusId =
+          (rawItemId.isNotEmpty && rawItemId != '0') ? rawItemId : 'native:$id';
+      final rawType =
+          (item['otype']?.toString() ?? item['type']?.toString() ?? '').toLowerCase();
+      final mappedType = rawType.contains('intro') || rawType.contains('follow')
+          ? 'follow'
+          : rawType.contains('like') || rawType.contains('fav')
+              ? 'favourite'
+              : rawType.contains('reshare') || rawType.contains('reblog')
+                  ? 'reblog'
+                  : 'mention';
+      final createdAt = _parseNativeNotificationDate(item['created'], item['date']);
+      out.add(
+        FriendicaNotification(
+          id: id,
+          type: mappedType,
+          createdAt: createdAt,
+          account: FriendicaAccount(
+            id: item['uid']?.toString() ?? id,
+            username: name,
+            acct: name,
+            displayName: name,
+            avatar: photo,
+            url: profileUrl,
+          ),
+          status: (cleanMsg.isNotEmpty || postUrl.isNotEmpty)
+              ? FriendicaStatus(
+                  id: resolvedStatusId,
+                  createdAt: createdAt,
+                  account: FriendicaAccount(
+                    id: item['uid']?.toString() ?? id,
+                    username: name,
+                    acct: name,
+                    displayName: name,
+                    avatar: photo,
+                    url: profileUrl,
+                  ),
+                  content: '<p>$cleanMsg</p>',
+                  url: postUrl.isNotEmpty ? postUrl : profileUrl,
+                )
+              : null,
+          dismissed: false,
+        ),
+      );
     }
-    return ids.length;
+    return out;
   }
 
   /// Extracts notification maps from `/api/friendica/notification` regardless of
@@ -1865,79 +2108,7 @@ class FriendicaApiClient {
   Future<List<FriendicaNotification>> getUnseenNativeNotifications() async {
     try {
       final data = await _getJson('/api/friendica/notification');
-      final items = extractFriendicaNotificationItems(data);
-      final out = <FriendicaNotification>[];
-      for (final item in items) {
-        final rawSeen = item['seen'];
-        final isSeen = rawSeen == true || rawSeen == 1 || rawSeen == '1';
-        if (isSeen) continue;
-        final id = item['id']?.toString() ?? '';
-        if (id.isEmpty) continue;
-        final name = item['name']?.toString() ?? 'Friendica';
-        final photo = item['photo']?.toString() ?? '';
-        final rawMsg = item['msg']?.toString() ?? '';
-        final rawPlain = item['msg_plain']?.toString() ?? '';
-        final rawHtml = item['msg_html']?.toString() ?? '';
-        final cleanMsg = _cleanNativeNotificationText(
-          plain: rawPlain,
-          html: rawHtml,
-          bbcode: rawMsg,
-        );
-        final profileUrl = item['url']?.toString() ?? '';
-        var postUrl = item['link']?.toString().trim() ?? '';
-        if (postUrl.isEmpty) {
-          final m = RegExp(r'\[url=([^\]]+/display/[^\]]+)\]', caseSensitive: false)
-              .firstMatch(rawMsg);
-          if (m != null) postUrl = m.group(1)!.trim();
-        }
-        final rawItemId = (item['iid'] ?? item['item_id'] ?? item['parent'])?.toString().trim() ?? '';
-        final resolvedStatusId =
-            (rawItemId.isNotEmpty && rawItemId != '0') ? rawItemId : 'native:$id';
-        final rawType = (item['otype']?.toString() ?? item['type']?.toString() ?? '').toLowerCase();
-        final mappedType = rawType.contains('intro') || rawType.contains('follow')
-            ? 'follow'
-            : rawType.contains('like') || rawType.contains('fav')
-                ? 'favourite'
-                : rawType.contains('reshare') || rawType.contains('reblog')
-                    ? 'reblog'
-                    : 'mention';
-        final createdAt = DateTime.tryParse(item['created']?.toString() ?? '') ??
-            DateTime.tryParse(item['date']?.toString() ?? '') ??
-            DateTime.now().toUtc();
-        out.add(
-          FriendicaNotification(
-            id: id,
-            type: mappedType,
-            createdAt: createdAt,
-            account: FriendicaAccount(
-              id: item['uid']?.toString() ?? id,
-              username: name,
-              acct: name,
-              displayName: name,
-              avatar: photo,
-              url: profileUrl,
-            ),
-            status: (cleanMsg.isNotEmpty || postUrl.isNotEmpty)
-                ? FriendicaStatus(
-                    id: resolvedStatusId,
-                    createdAt: createdAt,
-                    account: FriendicaAccount(
-                      id: item['uid']?.toString() ?? id,
-                      username: name,
-                      acct: name,
-                      displayName: name,
-                      avatar: photo,
-                      url: profileUrl,
-                    ),
-                    content: '<p>$cleanMsg</p>',
-                    url: postUrl.isNotEmpty ? postUrl : profileUrl,
-                  )
-                : null,
-            dismissed: false,
-          ),
-        );
-      }
-      return out;
+      return parseUnseenNativeNotifications(data);
     } catch (_) {
       return const [];
     }
@@ -2004,16 +2175,22 @@ class FriendicaApiClient {
     );
   }
 
-  Future<void> dismissNotification(String id) async {
-    final intId = int.tryParse(id);
-    if (intId != null && intId > 0) {
+  Future<void> dismissNotification(
+    String id, {
+    Iterable<String> companionIds = const [],
+  }) async {
+    final allIds = <String>{id, ...companionIds}.where((s) => s.isNotEmpty);
+    for (final targetId in allIds) {
+      final intId = int.tryParse(targetId);
+      if (intId != null && intId > 0) {
+        try {
+          await markFriendicaNotificationSeen(intId);
+        } catch (_) {}
+      }
       try {
-        await markFriendicaNotificationSeen(intId);
+        await _postJson('/api/v1/notifications/$targetId/dismiss');
       } catch (_) {}
     }
-    try {
-      await _postJson('/api/v1/notifications/$id/dismiss');
-    } catch (_) {}
   }
 
   /// Marks all unseen native Friendica notifications as seen in addition to
