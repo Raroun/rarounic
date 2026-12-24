@@ -41,8 +41,6 @@ class TimelineView extends ConsumerStatefulWidget {
     this.isDeckColumn = false,
     this.deckColumnIndex,
     this.deckColumnCount = 1,
-    this.onMoveDeckColumnLeft,
-    this.onMoveDeckColumnRight,
     this.onRemoveDeckColumn,
     this.onAddToDeck,
   });
@@ -115,8 +113,6 @@ class TimelineView extends ConsumerStatefulWidget {
   final bool isDeckColumn;
   final int? deckColumnIndex;
   final int deckColumnCount;
-  final VoidCallback? onMoveDeckColumnLeft;
-  final VoidCallback? onMoveDeckColumnRight;
   final VoidCallback? onRemoveDeckColumn;
   final VoidCallback? onAddToDeck;
 
@@ -1273,27 +1269,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         final canDragDeck = widget.isDeckColumn &&
                             widget.deckColumnIndex != null &&
                             widget.deckColumnCount > 1;
-                        final headerIdentity = Row(
+                        final idx = widget.deckColumnIndex;
+                        final titleIdentity = Row(
                           children: [
-                            if (canDragDeck) ...[
-                              Tooltip(
-                                message: isMobilePlatform
-                                    ? context.tr(
-                                        'Gedrückt halten & ziehen zum Verschieben',
-                                        'Hold & drag to reorder column',
-                                      )
-                                    : context.tr(
-                                        'Ziehen zum Verschieben der Spalte',
-                                        'Drag to reorder column',
-                                      ),
-                                child: Icon(
-                                  Icons.drag_indicator_rounded,
-                                  size: 16,
-                                  color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
                             Container(
                               padding: const EdgeInsets.all(7),
                               decoration: BoxDecoration(
@@ -1323,20 +1301,48 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                             ),
                           ],
                         );
-                        if (!canDragDeck) return headerIdentity;
-                        final idx = widget.deckColumnIndex!;
-                        if (isMobilePlatform) {
-                          return ReorderableDelayedDragStartListener(
-                            index: idx,
-                            child: headerIdentity,
-                          );
-                        }
-                        return ReorderableDragStartListener(
+                        if (!canDragDeck || idx == null) return titleIdentity;
+                        final dragHandle = ReorderableDragStartListener(
                           index: idx,
                           child: MouseRegion(
                             cursor: SystemMouseCursors.grab,
-                            child: headerIdentity,
+                            child: Tooltip(
+                              message: context.tr(
+                                'Ziehen zum Verschieben der Spalte',
+                                'Drag to reorder column',
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  right: 6,
+                                  top: 6,
+                                  bottom: 6,
+                                ),
+                                child: Icon(
+                                  Icons.drag_indicator_rounded,
+                                  size: 18,
+                                  color: cs.onSurfaceVariant.withValues(alpha: 0.75),
+                                ),
+                              ),
+                            ),
                           ),
+                        );
+                        final draggableTitle = isMobilePlatform
+                            ? ReorderableDelayedDragStartListener(
+                                index: idx,
+                                child: titleIdentity,
+                              )
+                            : ReorderableDragStartListener(
+                                index: idx,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.grab,
+                                  child: titleIdentity,
+                                ),
+                              );
+                        return Row(
+                          children: [
+                            dragHandle,
+                            Expanded(child: draggableTitle),
+                          ],
                         );
                       },
                     ),
@@ -1473,30 +1479,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         )
                       : const Icon(Icons.refresh_rounded, size: 20),
                 ),
-                if (widget.isDeckColumn && widget.deckColumnCount > 1) ...[
-                  IconButton(
-                    tooltip: context.tr(
-                      'Spalte nach links verschieben',
-                      'Move column left',
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                    onPressed: widget.onMoveDeckColumnLeft,
-                    icon: const Icon(Icons.chevron_left_rounded, size: 19),
-                  ),
-                  IconButton(
-                    tooltip: context.tr(
-                      'Spalte nach rechts verschieben',
-                      'Move column right',
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                    onPressed: widget.onMoveDeckColumnRight,
-                    icon: const Icon(Icons.chevron_right_rounded, size: 19),
-                  ),
-                ],
                 if (widget.isDeckColumn && widget.onRemoveDeckColumn != null)
                   IconButton(
                     tooltip: context.tr('Spalte entfernen', 'Remove column'),

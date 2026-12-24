@@ -1093,12 +1093,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         selectedStatusId: selectedThread?.id,
                         onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
                         onOpenHashtag: _openHashtag,
-                        onMoveDeckColumnLeft: idx > 0
-                            ? () => ref.read(deckColumnsProvider.notifier).moveColumn(idx, -1)
-                            : null,
-                        onMoveDeckColumnRight: idx < columns.length - 1
-                            ? () => ref.read(deckColumnsProvider.notifier).moveColumn(idx, 1)
-                            : null,
                         onRemoveDeckColumn: columns.length > 1
                             ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
                             : null,
