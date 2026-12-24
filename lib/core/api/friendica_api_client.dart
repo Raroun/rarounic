@@ -944,6 +944,151 @@ class FriendicaApiClient {
     );
   }
 
+  /// Extracts all `http(s)` URLs from `<a href="...">` attributes in rendered HTML
+  /// so truncated link stubs returned by Friendica's `/api/v1/statuses/:id/source`
+  /// can be restored accurately to their full URLs.
+  static List<String> extractHtmlLinkUrls(String html) {
+    if (html.isEmpty) return const [];
+    final out = <String>[];
+    final seen = <String>{};
+    final re = RegExp(
+      r'''<a\b[^>]*\bhref\s*=\s*["'](https?://[^"'\s]+)["']''',
+      caseSensitive: false,
+    );
+    for (final m in re.allMatches(html)) {
+      final raw = m.group(1)?.replaceAll('&amp;', '&').trim() ?? '';
+      if (raw.isNotEmpty && seen.add(raw)) {
+        out.add(raw);
+      }
+    }
+    return out;
+  }
+
+  /// Cleans duplicate/truncated link lines produced by Friendica's
+  /// `StatusSource::createFromUriId()` (which runs `Post\Media::addHTMLLinkToBody()`
+  /// followed by `BBCode::toPlaintext()`, turning shortened `[url=...]` links into
+  /// truncated `domain/path...` stubs while appending the full URL at the end).
+  ///
+  /// On Mastodon or clean plain-text posts without truncated stubs, returns [rawText]
+  /// unchanged.
+  static String cleanStatusSourceText(
+    String rawText, {
+    Iterable<String> knownUrls = const [],
+  }) {
+    if (rawText.isEmpty) return rawText;
+    final text = rawText.replaceAll('\r\n', '\n');
+
+    final fullUrlRe = RegExp(r'https?://[^\s<>()]+', caseSensitive: false);
+    final candidateUrls = <String>[];
+    final seenCandidates = <String>{};
+
+    void addCandidate(String raw) {
+      var u = raw.trim();
+      while (u.isNotEmpty && '.,;:!?)]}'.contains(u[u.length - 1])) {
+        u = u.substring(0, u.length - 1);
+      }
+      if (u.startsWith('http://') || u.startsWith('https://')) {
+        if (seenCandidates.add(u)) candidateUrls.add(u);
+      }
+    }
+
+    for (final m in fullUrlRe.allMatches(text)) {
+      addCandidate(m.group(0)!);
+    }
+    for (final u in knownUrls) {
+      addCandidate(u);
+    }
+    if (candidateUrls.isEmpty) return text;
+
+    String? resolveStub(String rawToken) {
+      final token = rawToken.trim();
+      String prefix;
+      if (token.endsWith('...')) {
+        prefix = token.substring(0, token.length - 3);
+      } else if (token.endsWith('…')) {
+        prefix = token.substring(0, token.length - 1);
+      } else {
+        return null;
+      }
+      if (prefix.length < 10 || !prefix.contains('.') || !prefix.contains('/')) {
+        return null;
+      }
+      final prefixNoScheme = prefix
+          .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
+          .replaceFirst(RegExp(r'^www\.', caseSensitive: false), '')
+          .toLowerCase();
+      if (prefixNoScheme.length < 8) return null;
+
+      for (final full in candidateUrls) {
+        final fullNoScheme = full
+            .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
+            .replaceFirst(RegExp(r'^www\.', caseSensitive: false), '')
+            .toLowerCase();
+        if (fullNoScheme.startsWith(prefixNoScheme) &&
+            fullNoScheme.length > prefixNoScheme.length) {
+          return full;
+        }
+      }
+      return null;
+    }
+
+    final stubTokenRe = RegExp(
+      r'(?:https?://)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/[^\s<>()]*?(?:\.{3}|…)',
+    );
+
+    final lines = text.split('\n');
+    final restoredUrls = <String>{};
+    final outLines = <String>[];
+    bool changed = false;
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+
+      // Case 1: Standalone truncated URL line (e.g. `github.com/Raroun/rarounic/com...`)
+      final standaloneMatch = resolveStub(trimmed);
+      if (standaloneMatch != null && !trimmed.contains(' ')) {
+        changed = true;
+        if (restoredUrls.add(standaloneMatch)) {
+          outLines.add(standaloneMatch);
+        }
+        // Else drop duplicate truncated stub line
+        continue;
+      }
+
+      // Case 2: Standalone full URL line that was already restored from an earlier stub
+      // (Friendica's `Post\Media::addHTMLLinkToBody()` appends it at the bottom)
+      if (!trimmed.contains(' ') && restoredUrls.contains(trimmed)) {
+        changed = true;
+        continue;
+      }
+
+      // Case 3: Inline truncated URL token inside a sentence/paragraph
+      var replacedLine = line;
+      if (trimmed.contains('...') || trimmed.contains('…')) {
+        replacedLine = line.replaceAllMapped(stubTokenRe, (m) {
+          final raw = m.group(0)!;
+          final resolved = resolveStub(raw);
+          if (resolved != null) {
+            changed = true;
+            restoredUrls.add(resolved);
+            return resolved;
+          }
+          return raw;
+        });
+      }
+      outLines.add(replacedLine);
+    }
+
+    if (!changed) return text;
+
+    // Collapse runs of 3+ blank lines created by removing duplicate standalone link lines
+    final collapsed = outLines
+        .join('\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trimRight();
+    return collapsed;
+  }
+
   Future<FriendicaStatus> editStatus({
     required String statusId,
     required String body,

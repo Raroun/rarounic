@@ -3143,6 +3143,45 @@ void main() {
       expect(UnifiedPushService.accountIdFromInstance('default'), isNull);
     });
   });
+
+  group('FriendicaApiClient.cleanStatusSourceText (edit link deduplication)', () {
+    test('deduplicates repeated truncated Friendica URL stubs and keeps full URL once', () {
+      const friendicaSource =
+          '@jakob@soc.schuerz.at\n\n'
+          'Danke für den Hinweis und ebenfalls frohe Weihnachten! 🎄\n\n'
+          'github.com/Raroun/rarounic/com...\n\n'
+          'github.com/Raroun/rarounic/com...\n\n'
+          'https://github.com/Raroun/rarounic/commit/31881d4';
+
+      final cleaned = FriendicaApiClient.cleanStatusSourceText(friendicaSource);
+      expect(
+        cleaned,
+        '@jakob@soc.schuerz.at\n\n'
+        'Danke für den Hinweis und ebenfalls frohe Weihnachten! 🎄\n\n'
+        'https://github.com/Raroun/rarounic/commit/31881d4',
+      );
+    });
+
+    test('restores inline truncated link using HTML hrefs and leaves normal prose untouched', () {
+      const html =
+          '<p>Siehe <a href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">'
+          'github.com/Raroun/rarounic/rel...</a> für Details...</p>';
+      final urls = FriendicaApiClient.extractHtmlLinkUrls(html);
+      expect(urls, ['https://github.com/Raroun/rarounic/releases/tag/v0.9.8']);
+
+      const src =
+          'Siehe github.com/Raroun/rarounic/rel... für Details...\n\n'
+          'https://github.com/Raroun/rarounic/releases/tag/v0.9.8';
+      expect(
+        FriendicaApiClient.cleanStatusSourceText(src, knownUrls: urls),
+        'Siehe https://github.com/Raroun/rarounic/releases/tag/v0.9.8 für Details...',
+      );
+
+      // Clean Mastodon source without truncated stubs stays byte-for-byte identical
+      const clean = 'Hallo Welt...\n\nhttps://rarounic.app/';
+      expect(FriendicaApiClient.cleanStatusSourceText(clean), clean);
+    });
+  });
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {
