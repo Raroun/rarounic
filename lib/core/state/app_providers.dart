@@ -822,6 +822,9 @@ final appendCameraExifProvider =
 /// Persisted global UI text scale multiplier (0.85 .. 1.30, default 1.0).
 class TextScaleNotifier extends Notifier<double> {
   static const _prefKey = 'text_scale_v1';
+  static const double minScale = 0.85;
+  static const double maxScale = 1.50;
+  static const double step = 0.05;
   bool _dirty = false;
 
   @override
@@ -835,16 +838,21 @@ class TextScaleNotifier extends Notifier<double> {
     if (_dirty || raw == null || raw.isEmpty) return;
     final parsed = double.tryParse(raw);
     if (parsed != null) {
-      state = parsed.clamp(0.85, 1.30);
+      state = parsed.clamp(minScale, maxScale);
     }
   }
 
-  Future<void> setScale(double scale) async {
+  Future<double> setScale(double scale) async {
     _dirty = true;
-    final clamped = (scale.clamp(0.85, 1.30) * 20).round() / 20.0;
+    final clamped = (scale.clamp(minScale, maxScale) * 20).round() / 20.0;
     state = clamped;
     await ref.read(localDatabaseProvider).setPref(_prefKey, clamped.toStringAsFixed(2));
+    return clamped;
   }
+
+  Future<double> stepBy(double delta) => setScale(state + delta);
+
+  Future<double> reset() => setScale(1.0);
 }
 
 final textScaleProvider =

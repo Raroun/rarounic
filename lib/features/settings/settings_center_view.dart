@@ -1635,7 +1635,12 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                context.tr('Schriftgröße', 'Font size'),
+                                !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+                                    ? context.tr(
+                                        'Schriftgröße (${Platform.isMacOS ? '⌘' : 'Strg'} + / − / 0)',
+                                        'Font size (${Platform.isMacOS ? '⌘' : 'Ctrl'} + / − / 0)',
+                                      )
+                                    : context.tr('Schriftgröße', 'Font size'),
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleSmall
@@ -1676,9 +1681,9 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                             Expanded(
                               child: Slider(
                                 value: textScale,
-                                min: 0.85,
-                                max: 1.30,
-                                divisions: 9,
+                                min: TextScaleNotifier.minScale,
+                                max: TextScaleNotifier.maxScale,
+                                divisions: 13,
                                 label: '$textScalePct %',
                                 onChanged: (v) =>
                                     ref.read(textScaleProvider.notifier).setScale(v),

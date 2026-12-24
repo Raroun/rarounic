@@ -74,6 +74,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   final ScrollController _deckScrollCtrl = ScrollController();
   bool _deckCanScrollLeft = false;
   bool _deckCanScrollRight = false;
+  DateTime? _lastWheelZoomAt;
 
   @override
   void initState() {
@@ -665,6 +666,47 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       }
     }
 
+    Future<void> adjustFontScale(double delta) async {
+      final next = await ref.read(textScaleProvider.notifier).stepBy(delta);
+      if (!context.mounted) return;
+      final pct = (next * 100).round();
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(milliseconds: 1100),
+            behavior: SnackBarBehavior.floating,
+            width: 240,
+            content: Text(
+              context.tr('Schriftgröße: $pct %', 'Font size: $pct%'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        );
+    }
+
+    Future<void> resetFontScale() async {
+      await ref.read(textScaleProvider.notifier).reset();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(milliseconds: 1100),
+            behavior: SnackBarBehavior.floating,
+            width: 240,
+            content: Text(
+              context.tr('Schriftgröße: 100 %', 'Font size: 100%'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        );
+    }
+
+    void zoomIn() => adjustFontScale(TextScaleNotifier.step);
+    void zoomOut() => adjustFontScale(-TextScaleNotifier.step);
+    void zoomReset() => resetFontScale();
+
     return CallbackShortcuts(
       bindings: {
         // Windows / Linux (Ctrl)
@@ -681,6 +723,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
           setState(() => _section = _Section.settings);
         },
+        const SingleActivator(LogicalKeyboardKey.add, control: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.add, control: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, control: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, control: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.minus, control: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.digit0, control: true): zoomReset,
+        const SingleActivator(LogicalKeyboardKey.numpad0, control: true): zoomReset,
         // macOS (Cmd / Meta)
         const SingleActivator(LogicalKeyboardKey.keyN, meta: true): _openComposer,
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
@@ -695,10 +746,39 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         const SingleActivator(LogicalKeyboardKey.comma, meta: true): () {
           setState(() => _section = _Section.settings);
         },
+        const SingleActivator(LogicalKeyboardKey.add, meta: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.add, meta: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, meta: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, meta: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.numpadAdd, meta: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.minus, meta: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.numpadSubtract, meta: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.digit0, meta: true): zoomReset,
+        const SingleActivator(LogicalKeyboardKey.numpad0, meta: true): zoomReset,
       },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
+      child: Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent &&
+              (HardwareKeyboard.instance.isControlPressed ||
+                  HardwareKeyboard.instance.isMetaPressed)) {
+            final dy = event.scrollDelta.dy;
+            if (dy == 0) return;
+            final now = DateTime.now();
+            if (_lastWheelZoomAt != null &&
+                now.difference(_lastWheelZoomAt!).inMilliseconds < 90) {
+              return;
+            }
+            _lastWheelZoomAt = now;
+            if (dy < 0) {
+              zoomIn();
+            } else {
+              zoomOut();
+            }
+          }
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
           appBar: isDesktop
               ? null
               : AppBar(
@@ -953,6 +1033,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -965,7 +1046,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       children: [
         Listener(
           onPointerSignal: (event) {
-            if (event is PointerScrollEvent) {
+            if (event is PointerScrollEvent &&
+                !HardwareKeyboard.instance.isControlPressed &&
+                !HardwareKeyboard.instance.isMetaPressed) {
               final delta = event.scrollDelta.dx != 0
                   ? event.scrollDelta.dx
                   : event.scrollDelta.dy;
