@@ -167,6 +167,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  Future<void> _copyPendingAuthUri(Uri uri) async {
+    await Clipboard.setData(ClipboardData(text: uri.toString()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(
+            context.tr(
+              'OAuth-Link kopiert — einfach in deinen bereits angemeldeten Browser-Tab (z. B. Container) einfügen.',
+              'OAuth link copied — paste it directly into your already signed-in browser tab (e.g. container).',
+            ),
+          ),
+        ),
+      );
+  }
+
   Future<void> _startOobOAuth() async {
     setState(() {
       _loading = true;
@@ -449,6 +467,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                               ),
                                             ),
                                             OutlinedButton.icon(
+                                              onPressed: () => _copyPendingAuthUri(
+                                                _pendingDesktopAuthUri!,
+                                              ),
+                                              icon: const Icon(Icons.copy_rounded, size: 17),
+                                              label: Text(
+                                                context.tr('Link kopieren', 'Copy link'),
+                                              ),
+                                            ),
+                                            OutlinedButton.icon(
                                               onPressed: _cancelDesktopOAuth,
                                               icon: const Icon(Icons.close_rounded, size: 17),
                                               label: Text(
@@ -543,19 +570,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                         ),
                                       ),
                                       const SizedBox(height: 6),
-                                      TextButton.icon(
-                                        onPressed: _loading
-                                            ? null
-                                            : () => _reopenPendingBrowserUri(
-                                                  _oobPending!.authorizeUri,
-                                                ),
-                                        icon: const Icon(Icons.open_in_browser_rounded, size: 16),
-                                        label: Text(
-                                          context.tr(
-                                            'Freigabe-Link erneut im Browser öffnen (z. B. nach 2FA)',
-                                            'Re-open authorize link in browser (e.g. after 2FA)',
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        alignment: WrapAlignment.center,
+                                        children: [
+                                          TextButton.icon(
+                                            onPressed: _loading
+                                                ? null
+                                                : () => _reopenPendingBrowserUri(
+                                                      _oobPending!.authorizeUri,
+                                                    ),
+                                            icon: const Icon(
+                                              Icons.open_in_browser_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              context.tr(
+                                                'Erneut öffnen',
+                                                'Re-open link',
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          TextButton.icon(
+                                            onPressed: _loading
+                                                ? null
+                                                : () => _copyPendingAuthUri(
+                                                      _oobPending!.authorizeUri,
+                                                    ),
+                                            icon: const Icon(Icons.copy_rounded, size: 16),
+                                            label: Text(
+                                              context.tr('Link kopieren', 'Copy link'),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
