@@ -963,6 +963,28 @@ void main() {
         ),
         1,
       );
+
+      // Two distinct replies from the same author 30 seconds apart with different
+      // concrete post IDs MUST NOT be collapsed into one!
+      final nativeSecondDistinct = [
+        ...nativePayload,
+        {
+          'id': 9103,
+          'iid': 5002,
+          'seen': 0,
+          'name': 'diritschka',
+          'url': 'https://squeet.me/profile/diritschka',
+          'msg_plain': 'diritschka hat einen zweiten Kommentar geschrieben',
+          'created': '2026-12-24 08:41:40',
+          'otype': 'item',
+        },
+      ];
+      final mergedDistinct = FriendicaApiClient.mergeAndDeduplicateNotifications(
+        allV1: [v1Reply],
+        unseenV1: [v1Reply],
+        unseenNative: FriendicaApiClient.parseUnseenNativeNotifications(nativeSecondDistinct),
+      );
+      expect(mergedDistinct.length, 2);
     });
 
     test('countUnseenDirectMessages only counts unseen incoming DMs', () {

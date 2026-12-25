@@ -1815,24 +1815,27 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                                     (Platform.isWindows ||
                                         Platform.isLinux ||
                                         Platform.isMacOS);
+                                final gripIcon = MouseRegion(
+                                  cursor: SystemMouseCursors.grab,
+                                  child: Icon(
+                                    Icons.drag_indicator_rounded,
+                                    size: 16,
+                                    color: selected
+                                        ? cs.onSecondaryContainer
+                                        : cs.onSurfaceVariant,
+                                  ),
+                                );
                                 final chip = Padding(
                                   padding: const EdgeInsets.only(right: 8),
                                   child: Center(
                                     child: FilterChip(
                                       showCheckmark: false,
-                                      avatar: ReorderableDragStartListener(
-                                        index: index,
-                                        child: MouseRegion(
-                                          cursor: SystemMouseCursors.grab,
-                                          child: Icon(
-                                            Icons.drag_indicator_rounded,
-                                            size: 16,
-                                            color: selected
-                                                ? cs.onSecondaryContainer
-                                                : cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
+                                      avatar: isDesktop
+                                          ? gripIcon
+                                          : ReorderableDragStartListener(
+                                              index: index,
+                                              child: gripIcon,
+                                            ),
                                       label: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [

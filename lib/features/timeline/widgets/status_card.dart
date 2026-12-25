@@ -822,13 +822,11 @@ class _StatusCardState extends ConsumerState<StatusCard> {
               // Own Post Live Federation Delivery Tracker (`friendica.delivery_data`)
               // Only show while federation is actively in progress; auto-hide once
               // complete or stale (e.g. stuck on 169/170 due to an offline server).
-              if (StatusCard.shouldShowDeliveryTracker(s)) ...[
-                const SizedBox(height: 10),
+              if (StatusCard.shouldShowDeliveryTracker(s))
                 _DeliveryTracker(
                   statusId: s.id,
                   initialData: ext!.deliveryData!,
                 ),
-              ],
 
               const SizedBox(height: 8),
               // Native Friendica Action Bar (with Dislike!)
@@ -2183,41 +2181,44 @@ class _DeliveryTrackerState extends ConsumerState<_DeliveryTracker> {
     if (_hidden) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     final complete = _data.isComplete;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            complete ? Icons.cloud_done_outlined : Icons.cloud_sync_outlined,
-            size: 15,
-            color: complete ? const Color(0xFF22C55E) : cs.primary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr(
-                    'Föderation: ${_data.queueDone}/${_data.queueCount} Server${_data.queueFailed > 0 ? " (${_data.queueFailed} fehlgeschlagen)" : ""}',
-                    'Federation: ${_data.queueDone}/${_data.queueCount} servers${_data.queueFailed > 0 ? " (${_data.queueFailed} failed)" : ""}',
-                  ),
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-                const SizedBox(height: 3),
-                LinearProgressIndicator(
-                  value: _data.progress,
-                  minHeight: 3,
-                  color: complete ? const Color(0xFF22C55E) : null,
-                ),
-              ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              complete ? Icons.cloud_done_outlined : Icons.cloud_sync_outlined,
+              size: 15,
+              color: complete ? const Color(0xFF22C55E) : cs.primary,
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr(
+                      'Föderation: ${_data.queueDone}/${_data.queueCount} Server${_data.queueFailed > 0 ? " (${_data.queueFailed} fehlgeschlagen)" : ""}',
+                      'Federation: ${_data.queueDone}/${_data.queueCount} servers${_data.queueFailed > 0 ? " (${_data.queueFailed} failed)" : ""}',
+                    ),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                  const SizedBox(height: 3),
+                  LinearProgressIndicator(
+                    value: _data.progress,
+                    minHeight: 3,
+                    color: complete ? const Color(0xFF22C55E) : null,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

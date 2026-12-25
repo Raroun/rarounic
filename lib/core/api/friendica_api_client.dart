@@ -2095,28 +2095,29 @@ class FriendicaApiClient {
       return false;
     }
 
-    // 1. Same concrete post ID
+    // 1. Same or provably different concrete post ID
     final exStatusId = existing.status?.id ?? '';
     final inStatusId = incoming.status?.id ?? '';
-    if (exStatusId.isNotEmpty &&
-        inStatusId.isNotEmpty &&
-        !exStatusId.startsWith('native:') &&
-        !inStatusId.startsWith('native:') &&
-        exStatusId == inStatusId) {
-      return true;
+    final exConcreteId = exStatusId.isNotEmpty && !exStatusId.startsWith('native:');
+    final inConcreteId = inStatusId.isNotEmpty && !inStatusId.startsWith('native:');
+    if (exConcreteId && inConcreteId) {
+      return exStatusId == inStatusId;
     }
 
-    // 2. Same post URL or Friendica `/display/<guid>`
+    // 2. Same or provably different post URL / Friendica `/display/<guid>`
     final exUrl = _normalizeUrlKey(existing.status?.url ?? '');
     final inUrl = _normalizeUrlKey(incoming.status?.url ?? '');
     if (exUrl.isNotEmpty && inUrl.isNotEmpty) {
       if (exUrl == inUrl) return true;
       final g1 = _extractDisplayGuid(exUrl);
       final g2 = _extractDisplayGuid(inUrl);
-      if (g1 != null && g2 != null && g1 == g2) return true;
+      if (g1 != null && g2 != null) {
+        return g1 == g2;
+      }
     }
 
-    // 3. Same author + compatible type + timestamp within ±2 minutes
+    // 3. Fallback when native notification lacks a concrete status ID/GUID:
+    //    same author + compatible type + timestamp within ±2 minutes.
     if (_accountsMatch(existing.account, incoming.account)) {
       final diff = existing.createdAt.difference(incoming.createdAt).abs();
       if (diff <= const Duration(minutes: 2)) {
