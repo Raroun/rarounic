@@ -160,7 +160,7 @@ class NativeVideoPlayerCard extends StatefulWidget {
 }
 
 class _NativeVideoPlayerCardState extends State<NativeVideoPlayerCard> {
-  static const _userAgent = 'Rarounic/0.9.8 (+https://rarounic.app)';
+  static const _userAgent = 'Rarounic/0.9.9 (+https://rarounic.app)';
 
   // Mobile / macOS backend (`video_player`)
   VideoPlayerController? _vpController;
