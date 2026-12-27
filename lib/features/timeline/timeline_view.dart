@@ -158,6 +158,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   bool _readMarkerDismissed = false;
   Timer? _readPosSaveTimer;
   String? _focusedStatusId;
+
+  // Auto-hide stream sub-bar while scrolling down on mobile / compact layouts
+  bool _subBarHiddenByScroll = false;
+  double _lastScrollPixels = 0.0;
+  double _scrollDirAccum = 0.0;
+  DateTime _subBarScrollCooldownUntil = DateTime.fromMillisecondsSinceEpoch(0);
   final Map<String, GlobalKey> _statusCardKeys = {};
   List<FriendicaStatus> _lastRenderedAll = const [];
 
@@ -211,6 +217,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _readMarkerDismissed = false;
       _focusedStatusId = null;
       _statusCardKeys.clear();
+      _subBarHiddenByScroll = false;
+      _lastScrollPixels = 0.0;
+      _scrollDirAccum = 0.0;
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -386,7 +395,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void _toggleStreamSearch() {
     setState(() {
       _searchOpen = !_searchOpen;
-      if (!_searchOpen) {
+      if (_searchOpen) {
+        _subBarHiddenByScroll = false;
+        _scrollDirAccum = 0.0;
+      } else {
         _streamSearchCtrl.clear();
         _streamSearchQuery = '';
         _serverSearchResults = const [];
@@ -545,6 +557,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void _onScroll() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
+    _updateSubBarScrollVisibility(pos);
     if (_unseenNewIds.isNotEmpty) {
       if (pos.pixels <= pos.minScrollExtent + 24) {
         _clearAllUnseenAndSaveMarker();
@@ -563,6 +576,72 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       _loadMore();
     }
     _captureTopVisibleReadingPosition();
+  }
+
+  void _updateSubBarScrollVisibility(ScrollPosition pos) {
+    if (widget.isDeckColumn) return;
+    if (!isMobilePlatform && (!mounted || MediaQuery.sizeOf(context).width >= 960)) {
+      return;
+    }
+
+    final pixels = pos.pixels;
+    final delta = pixels - _lastScrollPixels;
+    _lastScrollPixels = pixels;
+
+    if (_searchOpen) {
+      _scrollDirAccum = 0.0;
+      if (_subBarHiddenByScroll) {
+        setState(() => _subBarHiddenByScroll = false);
+      }
+      return;
+    }
+
+    // Always reveal near the very top (e.g. pull-to-refresh or jump-to-top)
+    if (pixels <= pos.minScrollExtent + 16) {
+      _scrollDirAccum = 0.0;
+      if (_subBarHiddenByScroll) {
+        _subBarScrollCooldownUntil =
+            DateTime.now().add(const Duration(milliseconds: 220));
+        setState(() => _subBarHiddenByScroll = false);
+      }
+      return;
+    }
+
+    // Avoid collapsing on very short lists where hiding the bar could oscillate
+    if (pos.maxScrollExtent - pos.minScrollExtent < 180) {
+      if (_subBarHiddenByScroll) {
+        setState(() => _subBarHiddenByScroll = false);
+      }
+      return;
+    }
+
+    // Ignore overscroll bounce at the bottom
+    if (pixels >= pos.maxScrollExtent - 16) return;
+
+    // Ignore viewport-height adjustment right after a hide/show transition
+    if (DateTime.now().isBefore(_subBarScrollCooldownUntil)) return;
+
+    if (delta == 0) return;
+    if ((delta > 0 && _scrollDirAccum < 0) ||
+        (delta < 0 && _scrollDirAccum > 0)) {
+      _scrollDirAccum = delta;
+    } else {
+      _scrollDirAccum += delta;
+    }
+
+    if (!_subBarHiddenByScroll &&
+        _scrollDirAccum > 28 &&
+        pixels > pos.minScrollExtent + 48) {
+      _scrollDirAccum = 0.0;
+      _subBarScrollCooldownUntil =
+          DateTime.now().add(const Duration(milliseconds: 240));
+      setState(() => _subBarHiddenByScroll = true);
+    } else if (_subBarHiddenByScroll && _scrollDirAccum < -18) {
+      _scrollDirAccum = 0.0;
+      _subBarScrollCooldownUntil =
+          DateTime.now().add(const Duration(milliseconds: 240));
+      setState(() => _subBarHiddenByScroll = false);
+    }
   }
 
   Future<void> _loadInitial() async {
@@ -1104,6 +1183,15 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       }
     });
 
+    ref.listen<StreamSubBarConfig>(streamSubBarConfigProvider, (prev, next) {
+      if (prev?.visible != next.visible && _subBarHiddenByScroll) {
+        setState(() {
+          _subBarHiddenByScroll = false;
+          _scrollDirAccum = 0.0;
+        });
+      }
+    });
+
     final cs = Theme.of(context).colorScheme;
     final order = ref.watch(timelineOrderProvider);
     final filters = ref.watch(localFiltersProvider);
@@ -1239,9 +1327,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
             (subBarConfig.showSortTabs ||
                 subBarConfig.showMediaFilter ||
                 subBarConfig.showThreadsFilter)) ||
-        hasActiveExtraFilter ||
-        !showTitleBar;
+        hasActiveExtraFilter;
     final showTabsSubBar = subBarApplicable && subBarConfig.visible && hasAnySubBarContent;
+    final autoHideSubBarOnScroll = isMobilePlatform || isCompactMobile;
+    final subBarExpanded =
+        showTabsSubBar && !(autoHideSubBarOnScroll && _subBarHiddenByScroll);
 
     return Column(
       children: [
@@ -1494,17 +1584,30 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
         // Secondary Stream & Filter Pill Bar directly below the unified top header line
         if (showTabsSubBar)
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.symmetric(
-              horizontal: isCompactMobile ? 10 : 18,
-              vertical: 7,
-            ),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
-              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
-            ),
-            child: Row(
+          ClipRect(
+            child: AnimatedAlign(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              heightFactor: subBarExpanded ? 1.0 : 0.0,
+              child: IgnorePointer(
+                ignoring: !subBarExpanded,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 140),
+                  opacity: subBarExpanded ? 1.0 : 0.0,
+                  child: Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isCompactMobile ? 10 : 18,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).cardTheme.color?.withValues(alpha: 0.65),
+                      border: Border(
+                        bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+                      ),
+                    ),
+                    child: Row(
               children: [
                 Expanded(
                   child: SingleChildScrollView(
@@ -1703,6 +1806,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   ),
                 ],
               ],
+            ),
+                  ),
+                ),
+              ),
             ),
           ),
         if (_searchOpen)
