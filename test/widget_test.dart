@@ -17,6 +17,7 @@ import 'package:rarounic/core/auth/secure_token_store.dart';
 import 'package:rarounic/core/l10n/app_l10n.dart';
 import 'package:rarounic/core/media/exif_utils.dart';
 import 'package:rarounic/core/models/friendica_models.dart';
+import 'package:rarounic/core/push/unified_push_service.dart';
 import 'package:rarounic/core/spellcheck/rarounic_spell_check.dart';
 import 'package:rarounic/core/state/app_providers.dart';
 import 'package:rarounic/core/storage/linux_renderer_pref.dart';
@@ -911,6 +912,79 @@ void main() {
         ),
         3,
       );
+
+      // Friendica v1 reply (`84210`, real text) + native notify row (`9102`, summary text)
+      // with different IDs for the same author & timestamp -> deduplicated to 1 keeping rich text!
+      const diritschka = FriendicaAccount(
+        id: '55',
+        username: 'diritschka',
+        acct: 'diritschka@squeet.me',
+        displayName: 'diritschka',
+        url: 'https://squeet.me/profile/diritschka',
+      );
+      final v1Reply = FriendicaNotification(
+        id: '84210',
+        type: 'mention',
+        createdAt: DateTime.utc(2026, 12, 24, 8, 41, 10),
+        account: diritschka,
+        status: FriendicaStatus(
+          id: '5001',
+          createdAt: DateTime.utc(2026, 12, 24, 8, 41, 10),
+          account: diritschka,
+          content: '<p>Danke, hat geholfen.</p>',
+          url: 'https://friendica.opensocial.space/display/abc123',
+        ),
+        dismissed: false,
+      );
+      final nativePayload = [
+        {
+          'id': 9102,
+          'seen': 0,
+          'name': 'diritschka',
+          'url': 'https://squeet.me/profile/diritschka',
+          'msg_plain': 'diritschka hat deinen Kommentar "@diritschka" kommentiert',
+          'created': '2026-12-24 08:41:12',
+          'otype': 'item',
+        },
+      ];
+      final merged = FriendicaApiClient.mergeAndDeduplicateNotifications(
+        allV1: [v1Reply],
+        unseenV1: [v1Reply],
+        unseenNative: FriendicaApiClient.parseUnseenNativeNotifications(nativePayload),
+      );
+      expect(merged.length, 1);
+      expect(merged.first.id, '84210');
+      expect(merged.first.status?.plainText, 'Danke, hat geholfen.');
+      expect(merged.first.companionIds, ['9102']);
+      expect(
+        FriendicaApiClient.countCombinedUnreadNotifications(
+          v1Undismissed: [v1Reply],
+          nativeNotificationPayload: nativePayload,
+        ),
+        1,
+      );
+
+      // Two distinct replies from the same author 30 seconds apart with different
+      // concrete post IDs MUST NOT be collapsed into one!
+      final nativeSecondDistinct = [
+        ...nativePayload,
+        {
+          'id': 9103,
+          'iid': 5002,
+          'seen': 0,
+          'name': 'diritschka',
+          'url': 'https://squeet.me/profile/diritschka',
+          'msg_plain': 'diritschka hat einen zweiten Kommentar geschrieben',
+          'created': '2026-12-24 08:41:40',
+          'otype': 'item',
+        },
+      ];
+      final mergedDistinct = FriendicaApiClient.mergeAndDeduplicateNotifications(
+        allV1: [v1Reply],
+        unseenV1: [v1Reply],
+        unseenNative: FriendicaApiClient.parseUnseenNativeNotifications(nativeSecondDistinct),
+      );
+      expect(mergedDistinct.length, 2);
     });
 
     test('countUnseenDirectMessages only counts unseen incoming DMs', () {
@@ -2397,17 +2471,28 @@ void main() {
     });
   });
 
-  group('StreamSubBarConfig (visibility & customization)', () {
-    test('defaults, copyWith, hasAnyItems, and JSON round-trip work cleanly', () {
+  group('StreamSubBarConfig (visibility, order & customization)', () {
+    test('defaults, copyWith, reorderItem, hasAnyItems, and JSON round-trip work cleanly', () {
       const defaults = StreamSubBarConfig();
       expect(defaults.visible, isTrue);
       expect(defaults.hasAnyItems, isTrue);
+      expect(defaults.isDefaultOrder, isTrue);
+      expect(defaults.itemOrder, StreamSubBarConfig.defaultOrder);
 
-      final custom = defaults.copyWith(
-        visible: false,
-        showPersonalTab: false,
-        showThreadsFilter: false,
-      );
+      final reordered = defaults.reorderItem(4, 0); // move `threads` to front
+      expect(reordered.isDefaultOrder, isFalse);
+      expect(reordered.itemOrder, const [
+        StreamSubBarItem.threads,
+        StreamSubBarItem.sort,
+        StreamSubBarItem.personal,
+        StreamSubBarItem.bookmarks,
+        StreamSubBarItem.media,
+      ]);
+
+      final custom = reordered
+          .copyWith(visible: false)
+          .withItemVisible(StreamSubBarItem.personal, false)
+          .withItemVisible(StreamSubBarItem.threads, false);
       final restored = StreamSubBarConfig.fromJson(custom.toJson());
       expect(restored.visible, isFalse);
       expect(restored.showSortTabs, isTrue);
@@ -2415,7 +2500,21 @@ void main() {
       expect(restored.showBookmarksTab, isTrue);
       expect(restored.showMediaFilter, isTrue);
       expect(restored.showThreadsFilter, isFalse);
+      expect(restored.itemOrder, reordered.itemOrder);
       expect(restored.hasAnyItems, isTrue);
+
+      // Legacy JSON without `itemOrder` or with partial/unknown entries merges missing defaults
+      final partial = StreamSubBarConfig.fromJson({
+        'visible': true,
+        'itemOrder': ['media', 'unknown_key', 'media'],
+      });
+      expect(partial.itemOrder, const [
+        StreamSubBarItem.media,
+        StreamSubBarItem.sort,
+        StreamSubBarItem.personal,
+        StreamSubBarItem.bookmarks,
+        StreamSubBarItem.threads,
+      ]);
 
       final empty = const StreamSubBarConfig(
         showSortTabs: false,
@@ -2856,6 +2955,253 @@ void main() {
 
       final scrolledTabTop = tester.getTopLeft(find.byType(TabBar)).dy;
       expect(scrolledTabTop, lessThan(40));
+    });
+  });
+
+  group('Multi-Deck column reordering (Desktop & Mobile)', () {
+    test('DeckColumnsNotifier.moveList moves columns left/right and guards bounds', () {
+      const cols = [
+        TimelineSpec(kind: 'home', title: 'Netzwerk'),
+        TimelineSpec(kind: 'local', title: 'Lokale Community'),
+        TimelineSpec(kind: 'personal', title: 'Persönlich'),
+      ];
+
+      // Move first column to last index (onReorderItem provides adjusted 0..len-1 index)
+      final movedRight = DeckColumnsNotifier.moveList(cols, 0, 2);
+      expect(movedRight.map((c) => c.kind).toList(), ['local', 'personal', 'home']);
+
+      // Move last column back to index 0
+      final movedLeft = DeckColumnsNotifier.moveList(movedRight, 2, 0);
+      expect(movedLeft.map((c) => c.kind).toList(), ['home', 'local', 'personal']);
+
+      // Swap adjacent middle -> left
+      final swapped = DeckColumnsNotifier.moveList(cols, 1, 0);
+      expect(swapped.map((c) => c.kind).toList(), ['local', 'home', 'personal']);
+
+      // Out-of-bounds or no-op returns unchanged list
+      expect(DeckColumnsNotifier.moveList(cols, -1, 1), cols);
+      expect(DeckColumnsNotifier.moveList(cols, 1, 1), cols);
+      expect(DeckColumnsNotifier.moveList(cols, 1, 3), cols);
+    });
+  });
+
+  group('NativeVideoPlayerCard GIF detection & URL normalization', () {
+    test('separates raster .gif images from video GIFVs and normalizes non-ASCII URLs', () {
+      expect(
+        NativeVideoPlayerCard.isRasterGifUrl('https://friendica.example/photo/abc.gif?v=1'),
+        isTrue,
+      );
+      expect(
+        NativeVideoPlayerCard.isRasterGifUrl('https://friendica.example/media/clip.mp4'),
+        isFalse,
+      );
+      expect(
+        NativeVideoPlayerCard.looksLikeGifVideo(
+          'https://media.tenor.com/abc/christmas.mp4',
+          type: 'video',
+        ),
+        isTrue,
+      );
+      expect(
+        NativeVideoPlayerCard.looksLikeGifVideo(
+          'https://friendica.smartunity.space/cloud/thofied/Schöne_Weihnachten.mp4',
+          type: 'video',
+        ),
+        isFalse,
+      );
+      expect(
+        NativeVideoPlayerCard.normalizeMediaUrl(
+          'https://friendica.smartunity.space/cloud/thofied/Schöne_Weihnachten.mp4',
+        ),
+        'https://friendica.smartunity.space/cloud/thofied/Sch%C3%B6ne_Weihnachten.mp4',
+      );
+    });
+  });
+
+  group('UnifiedPush & WebPush API (opt-in defaults, payload parsing, Friendica compat)', () {
+    test('UnifiedPushConfig defaults strictly to disabled (opt-in) and round-trips JSON', () {
+      const defaults = UnifiedPushConfig();
+      expect(defaults.enabled, isFalse);
+      expect(defaults.distributorId, isNull);
+      expect(defaults.registeredEndpoint, isNull);
+      expect(defaults.alerts.mention, isTrue);
+      expect(defaults.alerts.favourite, isTrue);
+      expect(defaults.alerts.reblog, isTrue);
+      expect(defaults.alerts.follow, isTrue);
+      expect(defaults.alerts.followRequest, isTrue);
+      expect(defaults.alerts.poll, isTrue);
+      expect(defaults.alerts.status, isFalse);
+
+      final custom = defaults.copyWith(
+        enabled: true,
+        distributorId: 'io.heckel.ntfy',
+        registeredEndpoint: 'https://ntfy.sh/up1234567890abcdef',
+        registeredAccountId: 'acc_42',
+        alerts: defaults.alerts.copyWith(favourite: false, status: true),
+      );
+      final restored = UnifiedPushConfig.fromJson(custom.toJson());
+      expect(restored.enabled, isTrue);
+      expect(restored.distributorId, 'io.heckel.ntfy');
+      expect(restored.registeredEndpoint, 'https://ntfy.sh/up1234567890abcdef');
+      expect(restored.registeredAccountId, 'acc_42');
+      expect(restored.alerts.favourite, isFalse);
+      expect(restored.alerts.status, isTrue);
+      expect(restored.alerts.mention, isTrue);
+    });
+
+    test('builds Friendica/Mastodon WebPush payload and parses normal + duplicated JSON responses', () {
+      final alerts = const PushAlertsConfig(
+        mention: true,
+        favourite: false,
+        reblog: true,
+        follow: true,
+        followRequest: true,
+        poll: false,
+        status: true,
+      );
+      final payload = FriendicaApiClient.buildPushSubscriptionPayload(
+        endpoint: 'https://ntfy.sh/up_test_token',
+        p256dh: 'BOr_test_p256dh',
+        auth: 'test_auth_secret',
+        alerts: alerts,
+      );
+      expect(payload['subscription'], {
+        'endpoint': 'https://ntfy.sh/up_test_token',
+        'keys': {
+          'p256dh': 'BOr_test_p256dh',
+          'auth': 'test_auth_secret',
+        },
+      });
+      expect(payload['data'], {
+        'alerts': {
+          'mention': true,
+          'favourite': false,
+          'reblog': true,
+          'follow': true,
+          'follow_request': true,
+          'poll': false,
+          'status': true,
+        },
+        'policy': 'all',
+      });
+
+      // Standard Map response
+      final parsedMap = FriendicaApiClient.parsePushSubscriptionResponse({
+        'id': 17,
+        'endpoint': 'https://ntfy.sh/up_test_token',
+        'server_key': 'VAPID_KEY_123',
+        'alerts': {'mention': true, 'favourite': false},
+      });
+      expect(parsedMap.id, '17');
+      expect(parsedMap.endpoint, 'https://ntfy.sh/up_test_token');
+      expect(parsedMap.serverKey, 'VAPID_KEY_123');
+      expect(parsedMap.alerts.mention, isTrue);
+      expect(parsedMap.alerts.favourite, isFalse);
+
+      // Legacy Friendica duplicated JSON body (`{...}{...}`)
+      const dupJson =
+          '{"id":42,"endpoint":"https://ntfy.sh/up_dup","server_key":"KEY1","alerts":{"reblog":false}}'
+          '{"id":42,"endpoint":"https://ntfy.sh/up_dup","server_key":"KEY1","alerts":{"reblog":false}}';
+      final parsedDup = FriendicaApiClient.parsePushSubscriptionResponse(dupJson);
+      expect(parsedDup.id, '42');
+      expect(parsedDup.endpoint, 'https://ntfy.sh/up_dup');
+      expect(parsedDup.alerts.reblog, isFalse);
+    });
+
+    test('parses decrypted aes128gcm JSON payloads and signals wake-up fetch for undecrypted aesgcm', () {
+      final rawJson = Uint8List.fromList(utf8.encode(jsonEncode({
+        'notification_id': '9981',
+        'notification_type': 'mention',
+        'title': 'Anna hat dich erwähnt',
+        'body': 'Hallo aus dem Fediverse!',
+      })));
+
+      // Decrypted Mastodon / RFC 8291 payload -> direct local notification
+      final direct = UnifiedPushService.tryParsePayload(rawJson, decrypted: true);
+      expect(direct, isNotNull);
+      expect(direct!.title, 'Anna hat dich erwähnt');
+      expect(direct.body, 'Hallo aus dem Fediverse!');
+      expect(direct.notificationId, '9981');
+      expect(direct.notificationType, 'mention');
+
+      // Undecrypted Friendica aesgcm payload -> null (triggers direct instance wake-up fetch)
+      expect(
+        UnifiedPushService.tryParsePayload(rawJson, decrypted: false),
+        isNull,
+      );
+
+      // Non-JSON / empty payload -> null (triggers direct instance wake-up fetch)
+      expect(
+        UnifiedPushService.tryParsePayload(
+          Uint8List.fromList([0xde, 0xad, 0xbe, 0xef]),
+          decrypted: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('maps friendly distributor names, masks endpoints, and round-trips account instance IDs', () {
+      expect(UnifiedPushService.friendlyDistributorName('io.heckel.ntfy'), 'ntfy');
+      expect(
+        UnifiedPushService.friendlyDistributorName('org.unifiedpush.distributor.sunup'),
+        'Sunup',
+      );
+      expect(
+        UnifiedPushService.friendlyDistributorName('org.unifiedpush.distributor.nextpush'),
+        'NextPush',
+      );
+      expect(
+        UnifiedPushService.friendlyDistributorName('com.example.custompush'),
+        'Custompush',
+      );
+
+      expect(
+        UnifiedPushService.shortenEndpoint('https://ntfy.sh/up_supersecret_token_99ab'),
+        'https://ntfy.sh/up_su••••99ab',
+      );
+
+      final inst = UnifiedPushService.instanceIdForAccount('session_123');
+      expect(UnifiedPushService.accountIdFromInstance(inst), 'session_123');
+      expect(UnifiedPushService.accountIdFromInstance('default'), isNull);
+    });
+  });
+
+  group('FriendicaApiClient.cleanStatusSourceText (edit link deduplication)', () {
+    test('deduplicates repeated truncated Friendica URL stubs and keeps full URL once', () {
+      const friendicaSource =
+          '@jakob@soc.schuerz.at\n\n'
+          'Danke für den Hinweis und ebenfalls frohe Weihnachten! 🎄\n\n'
+          'github.com/Raroun/rarounic/com...\n\n'
+          'github.com/Raroun/rarounic/com...\n\n'
+          'https://github.com/Raroun/rarounic/commit/31881d4';
+
+      final cleaned = FriendicaApiClient.cleanStatusSourceText(friendicaSource);
+      expect(
+        cleaned,
+        '@jakob@soc.schuerz.at\n\n'
+        'Danke für den Hinweis und ebenfalls frohe Weihnachten! 🎄\n\n'
+        'https://github.com/Raroun/rarounic/commit/31881d4',
+      );
+    });
+
+    test('restores inline truncated link using HTML hrefs and leaves normal prose untouched', () {
+      const html =
+          '<p>Siehe <a href="https://github.com/Raroun/rarounic/releases/tag/v0.9.8">'
+          'github.com/Raroun/rarounic/rel...</a> für Details...</p>';
+      final urls = FriendicaApiClient.extractHtmlLinkUrls(html);
+      expect(urls, ['https://github.com/Raroun/rarounic/releases/tag/v0.9.8']);
+
+      const src =
+          'Siehe github.com/Raroun/rarounic/rel... für Details...\n\n'
+          'https://github.com/Raroun/rarounic/releases/tag/v0.9.8';
+      expect(
+        FriendicaApiClient.cleanStatusSourceText(src, knownUrls: urls),
+        'Siehe https://github.com/Raroun/rarounic/releases/tag/v0.9.8 für Details...',
+      );
+
+      // Clean Mastodon source without truncated stubs stays byte-for-byte identical
+      const clean = 'Hallo Welt...\n\nhttps://rarounic.app/';
+      expect(FriendicaApiClient.cleanStatusSourceText(clean), clean);
     });
   });
 }

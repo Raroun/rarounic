@@ -1,0 +1,6 @@
+New in v0.9.9:
+• Optional Android push notifications via UnifiedPush (off by default, zero Google FCM)
+• Drag & drop reordering for Multi-Deck columns and Stream sub-bar
+• Stream sub-bar automatically hides while scrolling down for more reading space
+• Cleaner App Settings & full post actions in search results and profiles
+• Deduplicated notifications, live federation bar & GIF/video playback fixes

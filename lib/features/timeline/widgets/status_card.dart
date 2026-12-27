@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -820,10 +822,11 @@ class _StatusCardState extends ConsumerState<StatusCard> {
               // Own Post Live Federation Delivery Tracker (`friendica.delivery_data`)
               // Only show while federation is actively in progress; auto-hide once
               // complete or stale (e.g. stuck on 169/170 due to an offline server).
-              if (StatusCard.shouldShowDeliveryTracker(s)) ...[
-                const SizedBox(height: 10),
-                _DeliveryTracker(data: ext!.deliveryData!),
-              ],
+              if (StatusCard.shouldShowDeliveryTracker(s))
+                _DeliveryTracker(
+                  statusId: s.id,
+                  initialData: ext!.deliveryData!,
+                ),
 
               const SizedBox(height: 8),
               // Native Friendica Action Bar (with Dislike!)
@@ -1290,15 +1293,23 @@ class _StatusCardState extends ConsumerState<StatusCard> {
       );
     }
 
-    bool isVideoAttachment(MediaAttachment m) =>
-        m.type == 'video' ||
-        m.type == 'gifv' ||
-        NativeVideoPlayerCard.isHlsUrl(m.url) ||
-        (m.remoteUrl != null && NativeVideoPlayerCard.isHlsUrl(m.remoteUrl!));
+    bool isRasterGifAttachment(MediaAttachment m) =>
+        NativeVideoPlayerCard.isRasterGifUrl(m.url, remoteUrl: m.remoteUrl);
 
-    final images = attachments.where((m) => m.type == 'image').toList();
-    final videos = attachments.where((m) => m.type != 'image' && isVideoAttachment(m)).toList();
-    final others = attachments.where((m) => m.type != 'image' && !isVideoAttachment(m)).toList();
+    bool isImageAttachment(MediaAttachment m) =>
+        m.type == 'image' || (m.type == 'gifv' && isRasterGifAttachment(m));
+
+    bool isVideoAttachment(MediaAttachment m) =>
+        !isImageAttachment(m) &&
+        (m.type == 'video' ||
+            m.type == 'gifv' ||
+            NativeVideoPlayerCard.isHlsUrl(m.url) ||
+            (m.remoteUrl != null && NativeVideoPlayerCard.isHlsUrl(m.remoteUrl!)));
+
+    final images = attachments.where(isImageAttachment).toList();
+    final videos = attachments.where(isVideoAttachment).toList();
+    final others =
+        attachments.where((m) => !isImageAttachment(m) && !isVideoAttachment(m)).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1310,9 +1321,9 @@ class _StatusCardState extends ConsumerState<StatusCard> {
             children: images.asMap().entries.map((entry) {
               final imgIdx = entry.key;
               final img = entry.value;
-              final isGif = img.url.toLowerCase().endsWith('.gif');
+              final isGif = isRasterGifAttachment(img) || img.type == 'gifv';
               final url = isGif
-                  ? img.url
+                  ? (img.url.isNotEmpty ? img.url : (img.remoteUrl ?? ''))
                   : (img.previewUrl?.isNotEmpty == true ? img.previewUrl! : img.url);
               return GestureDetector(
                 onTap: () => _showImagesLightbox(context, images, imgIdx),
@@ -1346,6 +1357,26 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                           ),
                         ),
                       ),
+                      if (isGif)
+                        Positioned(
+                          top: 6,
+                          left: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.black87,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: const Text(
+                              'GIF',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (img.description != null && img.description!.trim().isNotEmpty)
                         Positioned(
                           left: 6,
@@ -1396,7 +1427,11 @@ class _StatusCardState extends ConsumerState<StatusCard> {
                   url: playableUrl,
                   posterUrl: posterUrl,
                   description: video.description,
-                  isGifv: video.type == 'gifv',
+                  isGifv: NativeVideoPlayerCard.looksLikeGifVideo(
+                    playableUrl,
+                    remoteUrl: video.remoteUrl,
+                    type: video.type,
+                  ),
                   aspectRatio: ratio,
                   httpHeaders: headersForUrl?.call(playableUrl),
                   posterHeaders: posterUrl != null ? headersForUrl?.call(posterUrl) : null,
@@ -2022,44 +2057,168 @@ class _PollDisplayState extends ConsumerState<_PollDisplay> {
   }
 }
 
-class _DeliveryTracker extends StatelessWidget {
-  const _DeliveryTracker({required this.data});
-  final FriendicaDeliveryData data;
+class _DeliveryTracker extends ConsumerStatefulWidget {
+  const _DeliveryTracker({
+    required this.statusId,
+    required this.initialData,
+  });
+
+  final String statusId;
+  final FriendicaDeliveryData initialData;
+
+  @override
+  ConsumerState<_DeliveryTracker> createState() => _DeliveryTrackerState();
+}
+
+class _DeliveryTrackerState extends ConsumerState<_DeliveryTracker> {
+  static const _maxPolls = 20;
+  static const _maxConsecutiveErrors = 3;
+
+  late FriendicaDeliveryData _data;
+  Timer? _pollTimer;
+  Timer? _hideTimer;
+  bool _inFlight = false;
+  bool _hidden = false;
+  int _pollCount = 0;
+  int _errorCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _data = widget.initialData;
+    _scheduleNextPoll(const Duration(seconds: 3));
+  }
+
+  @override
+  void didUpdateWidget(covariant _DeliveryTracker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.statusId != widget.statusId) {
+      _pollTimer?.cancel();
+      _hideTimer?.cancel();
+      _data = widget.initialData;
+      _hidden = false;
+      _pollCount = 0;
+      _errorCount = 0;
+      _scheduleNextPoll(const Duration(seconds: 3));
+    } else if (widget.initialData.queueDone >= _data.queueDone &&
+        widget.initialData.queueCount == _data.queueCount) {
+      _data = widget.initialData;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleNextPoll(Duration delay) {
+    if (_hidden || _data.isComplete || _pollCount >= _maxPolls) return;
+    // Do not start background timers when no API client is available (e.g. offline/tests).
+    if (ref.read(apiClientProvider) == null) return;
+    _pollTimer?.cancel();
+    _pollTimer = Timer(delay, _pollOnce);
+  }
+
+  Future<void> _pollOnce() async {
+    if (!mounted || _hidden || _inFlight || _data.isComplete) return;
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    _inFlight = true;
+    _pollCount++;
+    try {
+      final fresh = await client.getStatus(widget.statusId);
+      if (!mounted) return;
+      _errorCount = 0;
+      final nextData = fresh.friendica?.deliveryData;
+      final stillVisible = StatusCard.shouldShowDeliveryTracker(fresh);
+
+      final changed = nextData == null ||
+          nextData.queueDone != _data.queueDone ||
+          nextData.queueCount != _data.queueCount ||
+          nextData.queueFailed != _data.queueFailed;
+
+      if (changed) {
+        ref.read(statusSyncProvider.notifier).notifyUpdated(fresh);
+      }
+
+      if (nextData == null || !stillVisible || nextData.isComplete) {
+        setState(() {
+          if (nextData != null) {
+            _data = nextData;
+          } else {
+            _data = FriendicaDeliveryData(
+              queueCount: _data.queueCount,
+              queueDone: _data.queueCount,
+              queueFailed: _data.queueFailed,
+            );
+          }
+        });
+        _hideTimer?.cancel();
+        _hideTimer = Timer(const Duration(milliseconds: 1400), () {
+          if (mounted) setState(() => _hidden = true);
+        });
+        return;
+      }
+
+      if (changed) {
+        setState(() => _data = nextData);
+      }
+      _scheduleNextPoll(const Duration(seconds: 5));
+    } catch (_) {
+      _errorCount++;
+      if (_errorCount < _maxConsecutiveErrors && mounted) {
+        _scheduleNextPoll(const Duration(seconds: 8));
+      }
+    } finally {
+      _inFlight = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (_hidden) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            data.isComplete ? Icons.cloud_done_outlined : Icons.cloud_sync_outlined,
-            size: 15,
-            color: cs.primary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr(
-                    'Föderation: ${data.queueDone}/${data.queueCount} Server${data.queueFailed > 0 ? " (${data.queueFailed} fehlgeschlagen)" : ""}',
-                    'Federation: ${data.queueDone}/${data.queueCount} servers${data.queueFailed > 0 ? " (${data.queueFailed} failed)" : ""}',
-                  ),
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-                const SizedBox(height: 3),
-                LinearProgressIndicator(value: data.progress, minHeight: 3),
-              ],
+    final complete = _data.isComplete;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              complete ? Icons.cloud_done_outlined : Icons.cloud_sync_outlined,
+              size: 15,
+              color: complete ? const Color(0xFF22C55E) : cs.primary,
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr(
+                      'Föderation: ${_data.queueDone}/${_data.queueCount} Server${_data.queueFailed > 0 ? " (${_data.queueFailed} fehlgeschlagen)" : ""}',
+                      'Federation: ${_data.queueDone}/${_data.queueCount} servers${_data.queueFailed > 0 ? " (${_data.queueFailed} failed)" : ""}',
+                    ),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                  const SizedBox(height: 3),
+                  LinearProgressIndicator(
+                    value: _data.progress,
+                    minHeight: 3,
+                    color: complete ? const Color(0xFF22C55E) : null,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

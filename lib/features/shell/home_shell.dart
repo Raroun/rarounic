@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
+import '../../core/push/unified_push_service.dart';
 import '../../core/state/app_providers.dart';
 import '../../core/xmpp/xmpp_models.dart';
 import '../../core/xmpp/xmpp_provider.dart';
@@ -68,15 +69,35 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   _Section? _lastSavedSection;
   String? _lastSavedStreamJson;
   Timer? _badgePollTimer;
+  StreamSubscription<String>? _pushTapSub;
+  StreamSubscription<void>? _pushMsgSub;
   final ScrollController _deckScrollCtrl = ScrollController();
   bool _deckCanScrollLeft = false;
   bool _deckCanScrollRight = false;
+  DateTime? _lastWheelZoomAt;
 
   @override
   void initState() {
     super.initState();
     _deckScrollCtrl.addListener(_syncDeckScrollButtons);
     Future.microtask(_restoreWorkspace);
+    if (UnifiedPushService.isSupportedPlatform) {
+      // Triggers UnifiedPushNotifier only to check persisted opt-in preference
+      // (remains completely idle when push is disabled — the default).
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(unifiedPushProvider);
+      });
+      _pushTapSub = UnifiedPushService.instance.notificationTaps.listen((_) {
+        if (!mounted) return;
+        setState(() => _section = _Section.notifications);
+        ref.invalidate(unreadNotificationCountProvider);
+      });
+      _pushMsgSub = UnifiedPushService.instance.incomingMessages.listen((_) {
+        if (!mounted) return;
+        ref.invalidate(unreadNotificationCountProvider);
+      });
+    }
     _badgePollTimer = Timer.periodic(const Duration(minutes: 2), (_) {
       if (!mounted) return;
       ref.invalidate(unreadNotificationCountProvider);
@@ -86,6 +107,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   void dispose() {
+    _pushTapSub?.cancel();
+    _pushMsgSub?.cancel();
     _badgePollTimer?.cancel();
     _deckScrollCtrl.removeListener(_syncDeckScrollButtons);
     _deckScrollCtrl.dispose();
@@ -150,6 +173,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         (s) => s.name == savedSec,
         orElse: () => _Section.timeline,
       );
+    }
+
+    // If the app was cold-launched by tapping a local UnifiedPush notification,
+    // open Notifications directly instead of restoring the previous section.
+    if (UnifiedPushService.isSupportedPlatform) {
+      final pushCfg = await UnifiedPushService.instance.loadConfig(db);
+      if (pushCfg.enabled &&
+          await UnifiedPushService.instance.launchedFromNotification()) {
+        nextSec = _Section.notifications;
+      }
     }
 
     TimelineSpec nextStream = _activeStream;
@@ -633,6 +666,47 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       }
     }
 
+    Future<void> adjustFontScale(double delta) async {
+      final next = await ref.read(textScaleProvider.notifier).stepBy(delta);
+      if (!context.mounted) return;
+      final pct = (next * 100).round();
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(milliseconds: 1100),
+            behavior: SnackBarBehavior.floating,
+            width: 240,
+            content: Text(
+              context.tr('Schriftgröße: $pct %', 'Font size: $pct%'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        );
+    }
+
+    Future<void> resetFontScale() async {
+      await ref.read(textScaleProvider.notifier).reset();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(milliseconds: 1100),
+            behavior: SnackBarBehavior.floating,
+            width: 240,
+            content: Text(
+              context.tr('Schriftgröße: 100 %', 'Font size: 100%'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        );
+    }
+
+    void zoomIn() => adjustFontScale(TextScaleNotifier.step);
+    void zoomOut() => adjustFontScale(-TextScaleNotifier.step);
+    void zoomReset() => resetFontScale();
+
     return CallbackShortcuts(
       bindings: {
         // Windows / Linux (Ctrl)
@@ -649,6 +723,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
           setState(() => _section = _Section.settings);
         },
+        const SingleActivator(LogicalKeyboardKey.add, control: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.add, control: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, control: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, control: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.minus, control: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.digit0, control: true): zoomReset,
+        const SingleActivator(LogicalKeyboardKey.numpad0, control: true): zoomReset,
         // macOS (Cmd / Meta)
         const SingleActivator(LogicalKeyboardKey.keyN, meta: true): _openComposer,
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
@@ -663,10 +746,39 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         const SingleActivator(LogicalKeyboardKey.comma, meta: true): () {
           setState(() => _section = _Section.settings);
         },
+        const SingleActivator(LogicalKeyboardKey.add, meta: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.add, meta: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, meta: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.equal, meta: true, shift: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.numpadAdd, meta: true): zoomIn,
+        const SingleActivator(LogicalKeyboardKey.minus, meta: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.numpadSubtract, meta: true): zoomOut,
+        const SingleActivator(LogicalKeyboardKey.digit0, meta: true): zoomReset,
+        const SingleActivator(LogicalKeyboardKey.numpad0, meta: true): zoomReset,
       },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
+      child: Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent &&
+              (HardwareKeyboard.instance.isControlPressed ||
+                  HardwareKeyboard.instance.isMetaPressed)) {
+            final dy = event.scrollDelta.dy;
+            if (dy == 0) return;
+            final now = DateTime.now();
+            if (_lastWheelZoomAt != null &&
+                now.difference(_lastWheelZoomAt!).inMilliseconds < 90) {
+              return;
+            }
+            _lastWheelZoomAt = now;
+            if (dy < 0) {
+              zoomIn();
+            } else {
+              zoomOut();
+            }
+          }
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
           appBar: isDesktop
               ? null
               : AppBar(
@@ -921,6 +1033,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -933,7 +1046,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       children: [
         Listener(
           onPointerSignal: (event) {
-            if (event is PointerScrollEvent) {
+            if (event is PointerScrollEvent &&
+                !HardwareKeyboard.instance.isControlPressed &&
+                !HardwareKeyboard.instance.isMetaPressed) {
               final delta = event.scrollDelta.dx != 0
                   ? event.scrollDelta.dx
                   : event.scrollDelta.dy;
@@ -1017,32 +1132,54 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 WidgetsBinding.instance.addPostFrameCallback((_) => _syncDeckScrollButtons());
                 return false;
               },
-              child: ListView.separated(
-                controller: _deckScrollCtrl,
+              child: ReorderableListView.builder(
+                scrollController: _deckScrollCtrl,
                 scrollDirection: Axis.horizontal,
+                buildDefaultDragHandles: false,
                 padding: const EdgeInsets.fromLTRB(10, 10, 10, 18),
                 itemCount: columns.length,
-                separatorBuilder: (_, _) => const SizedBox(width: _deckColumnGap),
+                onReorderItem: (oldIndex, newIndex) {
+                  ref.read(deckColumnsProvider.notifier).moveTo(oldIndex, newIndex);
+                },
+                proxyDecorator: (child, index, animation) {
+                  return AnimatedBuilder(
+                    animation: animation,
+                    builder: (context, c) => Material(
+                      color: Colors.transparent,
+                      elevation: 10,
+                      borderRadius: BorderRadius.circular(14),
+                      shadowColor: Colors.black.withValues(alpha: 0.45),
+                      child: c,
+                    ),
+                    child: child,
+                  );
+                },
                 itemBuilder: (context, idx) {
                   final spec = columns[idx];
-                  return Container(
+                  final isLast = idx == columns.length - 1;
+                  return Padding(
                     key: ValueKey('deck_${spec.cacheKey}'),
-                    width: _deckColumnWidth,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).scaffoldBackgroundColor,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
-                    ),
-                    child: TimelineView(
-                      spec: spec,
-                      isDeckColumn: true,
-                      selectedStatusId: selectedThread?.id,
-                      onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
-                      onOpenHashtag: _openHashtag,
-                      onRemoveDeckColumn: columns.length > 1
-                          ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
-                          : null,
+                    padding: EdgeInsets.only(right: isLast ? 0 : _deckColumnGap),
+                    child: Container(
+                      width: _deckColumnWidth,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                      ),
+                      child: TimelineView(
+                        spec: spec,
+                        isDeckColumn: true,
+                        deckColumnIndex: idx,
+                        deckColumnCount: columns.length,
+                        selectedStatusId: selectedThread?.id,
+                        onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
+                        onOpenHashtag: _openHashtag,
+                        onRemoveDeckColumn: columns.length > 1
+                            ? () => ref.read(deckColumnsProvider.notifier).removeAt(idx)
+                            : null,
+                      ),
                     ),
                   );
                 },

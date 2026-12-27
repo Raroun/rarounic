@@ -11,6 +11,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 
 import 'app/theme.dart';
 import 'core/l10n/app_l10n.dart';
+import 'core/push/unified_push_service.dart';
 import 'core/state/app_providers.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/master_password_gate.dart';
@@ -21,7 +22,7 @@ import 'shared/native_video_player.dart';
 /// (including `CachedNetworkImage`), preventing remote Fediverse servers / WAFs
 /// from blocking Flutter's default `Dart/3.x (dart:io)` agent with HTTP 403.
 class _RarounicHttpOverrides extends HttpOverrides {
-  static const String userAgent = 'Rarounic/0.9.8 (+https://rarounic.app)';
+  static const String userAgent = 'Rarounic/0.9.9 (+https://rarounic.app)';
 
   @override
   HttpClient createHttpClient(SecurityContext? context) {
@@ -29,9 +30,17 @@ class _RarounicHttpOverrides extends HttpOverrides {
   }
 }
 
-void main() {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = _RarounicHttpOverrides();
+
+  // Headless background wake-up invoked by Android RarounicUnifiedPushService
+  // or Linux D-Bus activation when UnifiedPush delivers a message while the UI is closed.
+  if (args.contains('--unifiedpush-bg')) {
+    await UnifiedPushService.instance.initializeBackground();
+    return;
+  }
+
   // Initialize libmpv via media_kit on Windows & Linux only (Android/iOS/macOS
   // use Flutter's official native video_player with ExoPlayer / AVPlayer).
   // Wrapped in try/catch so Linux systems without libmpv2 still launch cleanly

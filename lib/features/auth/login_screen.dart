@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pasteboard/pasteboard.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/auth/auth_service.dart';
 import '../../core/l10n/app_l10n.dart';
@@ -34,6 +36,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
   String? _error;
   FriendicaInstance? _probedInstance;
   OAuthPendingSession? _oobPending;
+  Uri? _pendingDesktopAuthUri;
+  Completer<void>? _desktopOAuthCancel;
 
   @override
   void initState() {
@@ -43,6 +47,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
 
   @override
   void dispose() {
+    if (_desktopOAuthCancel != null && !_desktopOAuthCancel!.isCompleted) {
+      _desktopOAuthCancel!.complete();
+    }
     _tabController.dispose();
     _instanceController.dispose();
     _usernameController.dispose();
@@ -117,20 +124,65 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
   }
 
   Future<void> _loginDesktopOAuth() async {
+    final cancel = Completer<void>();
     setState(() {
       _loading = true;
       _error = null;
+      _pendingDesktopAuthUri = null;
+      _desktopOAuthCancel = cancel;
     });
     try {
-      final result =
-          await ref.read(authServiceProvider).loginWithDesktopOAuth(_instanceController.text);
+      final result = await ref.read(authServiceProvider).loginWithDesktopOAuth(
+            _instanceController.text,
+            onAuthorizeUri: (uri) {
+              if (mounted) setState(() => _pendingDesktopAuthUri = uri);
+            },
+            cancelSignal: cancel.future,
+          );
       await ref.read(accountsProvider.notifier).addSession(result);
       if (mounted && widget.isModal) Navigator.of(context).pop(true);
+    } on OAuthCancelledException {
+      // User cancelled cleanly — return immediately without showing an error banner.
     } catch (e) {
       if (mounted) setState(() => _error = 'OAuth-Anmeldung fehlgeschlagen: $e');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _pendingDesktopAuthUri = null;
+          _desktopOAuthCancel = null;
+        });
+      }
     }
+  }
+
+  void _cancelDesktopOAuth() {
+    final cancel = _desktopOAuthCancel;
+    if (cancel != null && !cancel.isCompleted) {
+      cancel.complete();
+    }
+  }
+
+  Future<void> _reopenPendingBrowserUri(Uri uri) async {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _copyPendingAuthUri(Uri uri) async {
+    await Clipboard.setData(ClipboardData(text: uri.toString()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(
+            context.tr(
+              'OAuth-Link kopiert — einfach in deinen bereits angemeldeten Browser-Tab (z. B. Container) einfügen.',
+              'OAuth link copied — paste it directly into your already signed-in browser tab (e.g. container).',
+            ),
+          ),
+        ),
+      );
   }
 
   Future<void> _startOobOAuth() async {
@@ -368,6 +420,74 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                     ),
                                   ),
                                 ),
+                                if (_pendingDesktopAuthUri != null) ...[
+                                  const SizedBox(height: 14),
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: cs.primaryContainer.withValues(alpha: 0.25),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: cs.primary.withValues(alpha: 0.4),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text(
+                                          context.tr(
+                                            'Warte auf Bestätigung im Browser…\n'
+                                                'Tipp (bei 2FA): Falls dein Browser nach dem 2FA-Code auf der Startseite deiner Instanz landet statt auf der Freigabe-Seite, klicke einfach auf „Erneut öffnen“ — deine Anmeldung ist dort jetzt aktiv.',
+                                            'Waiting for browser confirmation…\n'
+                                                'Tip (2FA): If your browser lands on your instance home page after 2FA instead of the authorize screen, just click “Re-open in browser” — your session is now active.',
+                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(height: 1.4),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          children: [
+                                            FilledButton.tonalIcon(
+                                              onPressed: () => _reopenPendingBrowserUri(
+                                                _pendingDesktopAuthUri!,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.open_in_browser_rounded,
+                                                size: 17,
+                                              ),
+                                              label: Text(
+                                                context.tr(
+                                                  'Erneut öffnen',
+                                                  'Re-open in browser',
+                                                ),
+                                              ),
+                                            ),
+                                            OutlinedButton.icon(
+                                              onPressed: () => _copyPendingAuthUri(
+                                                _pendingDesktopAuthUri!,
+                                              ),
+                                              icon: const Icon(Icons.copy_rounded, size: 17),
+                                              label: Text(
+                                                context.tr('Link kopieren', 'Copy link'),
+                                              ),
+                                            ),
+                                            OutlinedButton.icon(
+                                              onPressed: _cancelDesktopOAuth,
+                                              icon: const Icon(Icons.close_rounded, size: 17),
+                                              label: Text(
+                                                context.tr('Abbrechen', 'Cancel'),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ] else
                                 FilledButton.icon(
                                   onPressed: _loading ? null : _startOobOAuth,
@@ -448,6 +568,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                             'Confirm code & sign in',
                                           ),
                                         ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        alignment: WrapAlignment.center,
+                                        children: [
+                                          TextButton.icon(
+                                            onPressed: _loading
+                                                ? null
+                                                : () => _reopenPendingBrowserUri(
+                                                      _oobPending!.authorizeUri,
+                                                    ),
+                                            icon: const Icon(
+                                              Icons.open_in_browser_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              context.tr(
+                                                'Erneut öffnen',
+                                                'Re-open link',
+                                              ),
+                                            ),
+                                          ),
+                                          TextButton.icon(
+                                            onPressed: _loading
+                                                ? null
+                                                : () => _copyPendingAuthUri(
+                                                      _oobPending!.authorizeUri,
+                                                    ),
+                                            icon: const Icon(Icons.copy_rounded, size: 16),
+                                            label: Text(
+                                              context.tr('Link kopieren', 'Copy link'),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),

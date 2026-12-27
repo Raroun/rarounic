@@ -1,0 +1,6 @@
+Neu in v0.9.9:
+• Optionale Android Push-Benachrichtigungen per UnifiedPush (standardmäßig aus, ohne Google FCM)
+• Multi-Deck-Spalten & Stream-Leiste per Drag & Drop sortieren
+• Stream-Submenüleiste blendet sich beim Scrollen automatisch aus
+• Aufgeräumte App-Einstellungen & volle Beitragsaktionen in Suche & Profilen
+• Keine doppelten Benachrichtigungen, Live-Föderationsbalken & GIF-/Video-Fixes

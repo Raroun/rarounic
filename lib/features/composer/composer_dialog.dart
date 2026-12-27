@@ -263,9 +263,18 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     _cwCtrl = TextEditingController(
       text: widget.editStatus?.effectiveContentWarning ?? widget.draft?.spoilerText ?? '',
     );
-    _bodyCtrl = TextEditingController(
-      text: widget.editStatus?.plainText ?? widget.draft?.body ?? widget.initialText,
-    );
+    String initialBodyText = widget.draft?.body ?? widget.initialText;
+    if (widget.editStatus != null) {
+      final edit = widget.editStatus!;
+      initialBodyText = FriendicaApiClient.cleanStatusSourceText(
+        edit.plainText,
+        knownUrls: [
+          if (edit.card?.url.isNotEmpty ?? false) edit.card!.url,
+          ...FriendicaApiClient.extractHtmlLinkUrls(edit.richHtml),
+        ],
+      );
+    }
+    _bodyCtrl = TextEditingController(text: initialBodyText);
     _initialTitle = _titleCtrl.text;
     _initialBody = _bodyCtrl.text;
     _bodyFocusNode = FocusNode(onKeyEvent: _handleBodyKeyEvent);
@@ -1018,9 +1027,17 @@ class _ComposerSheetState extends ConsumerState<ComposerSheet> {
     try {
       final src = await client.getStatusSource(edit.id);
       if (mounted && src.text.isNotEmpty) {
+        final knownUrls = <String>[
+          if (edit.card?.url.isNotEmpty ?? false) edit.card!.url,
+          ...FriendicaApiClient.extractHtmlLinkUrls(edit.richHtml),
+        ];
+        final cleaned = FriendicaApiClient.cleanStatusSourceText(
+          src.text,
+          knownUrls: knownUrls,
+        );
         setState(() {
-          _bodyCtrl.text = src.text;
-          _initialBody = src.text;
+          _bodyCtrl.text = cleaned;
+          _initialBody = cleaned;
         });
       }
     } catch (_) {}

@@ -9,7 +9,9 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/models/friendica_models.dart';
 import '../../core/state/app_providers.dart';
 import '../../shared/responsive_dialog.dart';
+import '../../shared/status_reactions_popup.dart';
 import '../composer/composer_dialog.dart';
+import '../profile/account_profile_dialog.dart';
 import '../timeline/widgets/status_card.dart';
 
 /// Combines Rarounic's key advantages over Friendica Web:
@@ -99,6 +101,215 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
     } finally {
       if (mounted) setState(() => _searching = false);
     }
+  }
+
+  List<FriendicaStatus> _replaceInList(
+    List<FriendicaStatus> list,
+    FriendicaStatus updated,
+  ) =>
+      list.map((s) {
+        if (s.id == updated.id) return updated;
+        if (s.reblog?.id == updated.id) return s.copyWith(reblog: updated);
+        return s;
+      }).toList();
+
+  void _applyStatusUpdateLocally(FriendicaStatus updated) {
+    if (!mounted) return;
+    setState(() {
+      _offlineResults = _replaceInList(_offlineResults, updated);
+      _serverStatuses = _replaceInList(_serverStatuses, updated);
+    });
+  }
+
+  void _applyStatusDeleteLocally(String statusId) {
+    if (!mounted) return;
+    setState(() {
+      _offlineResults = _offlineResults
+          .where((s) => s.id != statusId && s.displayStatus.id != statusId)
+          .toList();
+      _serverStatuses = _serverStatuses
+          .where((s) => s.id != statusId && s.displayStatus.id != statusId)
+          .toList();
+    });
+  }
+
+  void _replaceStatusInLists(FriendicaStatus updated) {
+    _applyStatusUpdateLocally(updated);
+    ref.read(statusSyncProvider.notifier).notifyUpdated(updated);
+  }
+
+  void _showErr(Object e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${context.tr('Fehler', 'Error')}: $e')),
+    );
+  }
+
+  Future<void> _toggleFavourite(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleFavourite(target.id, favourite: !target.favourited);
+      _replaceStatusInLists(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleDislike(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    final currentlyDisliked = target.friendica?.disliked ?? false;
+    try {
+      final updated = await client.toggleDislike(target.id, dislike: !currentlyDisliked);
+      _replaceStatusInLists(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleReblog(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleReblog(target.id, reblog: !target.reblogged);
+      _replaceStatusInLists(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleBookmark(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleBookmark(target.id, bookmark: !target.bookmarked);
+      _replaceStatusInLists(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _togglePin(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.togglePin(target.id, pin: !target.pinned);
+      _replaceStatusInLists(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _toggleMute(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleMuteConversation(target.id, mute: !target.muted);
+      _replaceStatusInLists(updated);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  Future<void> _showReactionsDialog(FriendicaStatus target) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    await showStatusReactionsDialog(
+      context: context,
+      client: client,
+      status: target,
+      showDislikes: ref.read(serverCapabilitiesProvider).supportsDislikes,
+      onAccountTap: _openAccountProfile,
+    );
+  }
+
+  Future<void> _deleteStatus(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('Beitrag löschen?', 'Delete post?')),
+        content: Text(
+          ctx.tr(
+            'Dieser Beitrag wird dauerhaft auf dem Server gelöscht.',
+            'This post will be permanently deleted on the server.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(ctx.tr('Abbrechen', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Löschen', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await client.deleteStatus(outer.displayStatus.id);
+      _applyStatusDeleteLocally(outer.displayStatus.id);
+      ref.read(statusSyncProvider.notifier).notifyDeleted(outer.displayStatus.id);
+    } catch (e) {
+      _showErr(e);
+    }
+  }
+
+  void _openAccountProfile(FriendicaAccount account) {
+    showAccountProfile(
+      context,
+      account,
+      onSelectStatus: widget.onSelectStatus,
+      onOpenHashtag: widget.onOpenHashtag,
+    );
+  }
+
+  Widget _buildSearchStatusCard(
+    FriendicaStatus status, {
+    required AccountSession? activeAcc,
+    required ServerCapabilities caps,
+  }) {
+    final display = status.displayStatus;
+    final isOwn = activeAcc != null &&
+        display.isAuthoredBy(accountId: activeAcc.accountId, acct: activeAcc.acct);
+    return StatusCard(
+      status: status,
+      isCompact: true,
+      showDislike: caps.supportsDislikes,
+      onTap: () => widget.onSelectStatus(display),
+      onReply: () async {
+        await showComposerDialog(context, replyTo: display);
+      },
+      onQuote: () async {
+        await showComposerDialog(context, quoteStatus: display);
+      },
+      onToggleFavourite: () => _toggleFavourite(status),
+      onToggleDislike: () => _toggleDislike(status),
+      onToggleReblog: () => _toggleReblog(status),
+      onToggleBookmark: () => _toggleBookmark(status),
+      onTogglePin: isOwn ? () => _togglePin(status) : null,
+      onToggleMute: () => _toggleMute(status),
+      onShowReactions: () => _showReactionsDialog(display),
+      onEdit: isOwn
+          ? () async {
+              final edited = await showComposerDialog(context, editStatus: display);
+              if (edited != null) _replaceStatusInLists(edited);
+            }
+          : null,
+      onDelete: isOwn ? () => _deleteStatus(status) : null,
+      onHashtagTap: widget.onOpenHashtag,
+      onAccountTap: _openAccountProfile,
+    );
   }
 
   Future<void> _addFilterDialog() async {
@@ -216,9 +427,20 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<StatusSyncEvent?>(statusSyncProvider, (_, event) {
+      if (event == null || !mounted) return;
+      if (event.updatedStatus != null) {
+        _applyStatusUpdateLocally(event.updatedStatus!);
+      } else if (event.deletedStatusId != null) {
+        _applyStatusDeleteLocally(event.deletedStatusId!);
+      }
+    });
+
     final cs = Theme.of(context).colorScheme;
     final filters = ref.watch(localFiltersProvider);
     final drafts = ref.watch(draftsProvider);
+    final activeAcc = ref.watch(accountsProvider).activeAccount;
+    final caps = ref.watch(serverCapabilitiesProvider);
     final isDesktop = MediaQuery.sizeOf(context).width >= 960;
 
     return Column(
@@ -340,10 +562,10 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     for (final s in _offlineResults)
-                      StatusCard(
-                        status: s,
-                        isCompact: true,
-                        onTap: () => widget.onSelectStatus(s),
+                      _buildSearchStatusCard(
+                        s,
+                        activeAcc: activeAcc,
+                        caps: caps,
                       ),
                   ],
                   if (_serverAccounts.isNotEmpty) ...[
@@ -357,6 +579,7 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                         title: Text(a.effectiveName),
                         subtitle: Text('@${a.acct}'),
                         trailing: const Icon(Icons.person_outline),
+                        onTap: () => _openAccountProfile(a),
                       ),
                   ],
                   if (_serverStatuses.isNotEmpty) ...[
@@ -369,10 +592,10 @@ class _SearchFiltersViewState extends ConsumerState<SearchFiltersView>
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     for (final s in _serverStatuses)
-                      StatusCard(
-                        status: s,
-                        isCompact: true,
-                        onTap: () => widget.onSelectStatus(s),
+                      _buildSearchStatusCard(
+                        s,
+                        activeAcc: activeAcc,
+                        caps: caps,
                       ),
                   ],
                   if (_localTrends.isNotEmpty) ...[

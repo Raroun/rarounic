@@ -10,6 +10,10 @@ import '../api/friendica_api_client.dart';
 import '../models/friendica_models.dart';
 import 'secure_token_store.dart';
 
+class OAuthCancelledException implements Exception {
+  const OAuthCancelledException();
+}
+
 class AuthResult {
   const AuthResult({
     required this.session,
@@ -78,8 +82,16 @@ class AuthService {
     return client.getInstanceV2();
   }
 
-  /// Desktop (Windows/Linux) automatic OAuth2 login using local loopback callback.
-  Future<AuthResult> loginWithDesktopOAuth(String rawInstanceUrl) async {
+  /// Desktop (Windows/Linux/macOS) automatic OAuth2 login using local loopback callback.
+  ///
+  /// Deliberately omits `force_login=true` so users who had to complete a 2FA
+  /// TOTP challenge in the browser (which can drop Friendica's `return_authorize`
+  /// redirect) can simply re-open [authorizeUri] into their active session.
+  Future<AuthResult> loginWithDesktopOAuth(
+    String rawInstanceUrl, {
+    void Function(Uri authorizeUri)? onAuthorizeUri,
+    Future<void>? cancelSignal,
+  }) async {
     final instanceUrl = FriendicaApiClient.normalizeInstanceUrl(rawInstanceUrl);
     final anonClient = FriendicaApiClient(instanceUrl: instanceUrl);
     final instance = await anonClient.getInstanceV2();
@@ -108,9 +120,10 @@ class AuthService {
           'redirect_uri': redirectUri,
           'scope': _oauthScopes,
           'state': state,
-          'force_login': 'true',
         },
       );
+
+      onAuthorizeUri?.call(authUri);
 
       final launched = await launchUrl(authUri, mode: LaunchMode.externalApplication);
       if (!launched) {
@@ -118,6 +131,12 @@ class AuthService {
       }
 
       final codeCompleter = Completer<String>();
+      cancelSignal?.then((_) {
+        if (!codeCompleter.isCompleted) {
+          codeCompleter.completeError(const OAuthCancelledException());
+        }
+      });
+
       final sub = server.listen((HttpRequest request) async {
         if (request.uri.path == '/callback') {
           final code = request.uri.queryParameters['code'];
@@ -156,11 +175,16 @@ class AuthService {
         }
       });
 
-      final code = await codeCompleter.future.timeout(
-        const Duration(minutes: 4),
-        onTimeout: () => throw const FriendicaApiException('OAuth-Anmeldung abgelaufen (Timeout).'),
-      );
-      await sub.cancel();
+      late final String code;
+      try {
+        code = await codeCompleter.future.timeout(
+          const Duration(minutes: 4),
+          onTimeout: () =>
+              throw const FriendicaApiException('OAuth-Anmeldung abgelaufen (Timeout).'),
+        );
+      } finally {
+        await sub.cancel();
+      }
 
       final accessToken = await anonClient.exchangeOAuthCode(
         clientId: app['client_id']!,

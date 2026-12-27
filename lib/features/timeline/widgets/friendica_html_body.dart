@@ -204,7 +204,8 @@ class _FriendicaHtmlBodyState extends State<FriendicaHtmlBody> {
                     (posterRaw.startsWith('http://') || posterRaw.startsWith('https://')))
                 ? posterRaw
                 : null;
-            final isLoop = element.attributes.containsKey('loop');
+            final isLoop = element.attributes.containsKey('loop') ||
+                NativeVideoPlayerCard.looksLikeGifVideo(bestSrc);
             final title =
                 (element.attributes['title'] ?? element.attributes['aria-label'] ?? '').trim();
             return Padding(

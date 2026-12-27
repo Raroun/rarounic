@@ -13,6 +13,8 @@ import '../../shared/album_photo_picker.dart';
 import '../../shared/emoji_picker_sheet.dart';
 import '../../shared/photo_lightbox.dart';
 import '../../shared/responsive_dialog.dart';
+import '../../shared/status_reactions_popup.dart';
+import '../composer/composer_dialog.dart';
 import '../timeline/widgets/friendica_html_body.dart';
 import '../timeline/widgets/status_card.dart';
 import 'profile_view.dart';
@@ -409,8 +411,108 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
     }
   }
 
+  void _applyStatusUpdateLocally(FriendicaStatus updated) {
+    if (!mounted) return;
+    setState(() {
+      _statuses = _statuses.map((s) {
+        if (s.id == updated.id) return updated;
+        if (s.reblog?.id == updated.id) return s.copyWith(reblog: updated);
+        return s;
+      }).toList();
+    });
+  }
+
+  void _applyStatusDeleteLocally(String statusId) {
+    if (!mounted) return;
+    setState(() {
+      _statuses = _statuses
+          .where((s) => s.id != statusId && s.displayStatus.id != statusId)
+          .toList();
+    });
+  }
+
+  void _replaceStatusInList(FriendicaStatus updated) {
+    _applyStatusUpdateLocally(updated);
+    ref.read(statusSyncProvider.notifier).notifyUpdated(updated);
+  }
+
+  Future<void> _toggleFavourite(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleFavourite(target.id, favourite: !target.favourited);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _toast('${AppL10n.tr('Fehler', 'Error')}: $e');
+    }
+  }
+
+  Future<void> _toggleDislike(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    final currentlyDisliked = target.friendica?.disliked ?? false;
+    try {
+      final updated = await client.toggleDislike(target.id, dislike: !currentlyDisliked);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _toast('${AppL10n.tr('Fehler', 'Error')}: $e');
+    }
+  }
+
+  Future<void> _toggleReblog(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleReblog(target.id, reblog: !target.reblogged);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _toast('${AppL10n.tr('Fehler', 'Error')}: $e');
+    }
+  }
+
+  Future<void> _toggleBookmark(FriendicaStatus outer) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    final target = outer.displayStatus;
+    try {
+      final updated = await client.toggleBookmark(target.id, bookmark: !target.bookmarked);
+      _replaceStatusInList(updated);
+    } catch (e) {
+      _toast('${AppL10n.tr('Fehler', 'Error')}: $e');
+    }
+  }
+
+  Future<void> _showReactionsDialog(FriendicaStatus target) async {
+    final client = ref.read(apiClientProvider);
+    if (client == null) return;
+    await showStatusReactionsDialog(
+      context: context,
+      client: client,
+      status: target,
+      showDislikes: ref.read(serverCapabilitiesProvider).supportsDislikes,
+      onAccountTap: (acc) => showAccountProfile(
+        context,
+        acc,
+        onSelectStatus: widget.onSelectStatus,
+        onOpenHashtag: widget.onOpenHashtag,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<StatusSyncEvent?>(statusSyncProvider, (_, event) {
+      if (event == null || !mounted) return;
+      if (event.updatedStatus != null) {
+        _applyStatusUpdateLocally(event.updatedStatus!);
+      } else if (event.deletedStatusId != null) {
+        _applyStatusDeleteLocally(event.deletedStatusId!);
+      }
+    });
+
     final cs = Theme.of(context).colorScheme;
     final caps = ref.watch(serverCapabilitiesProvider);
     final activeAcc = ref.watch(accountsProvider).activeAccount;
@@ -804,10 +906,37 @@ class _AccountProfileViewState extends ConsumerState<AccountProfileView> {
                                   StatusCard(
                                     status: s,
                                     isCompact: true,
+                                    showDislike: caps.supportsDislikes,
                                     onTap: () {
                                       Navigator.of(context).pop();
-                                      widget.onSelectStatus?.call(s);
+                                      widget.onSelectStatus?.call(s.displayStatus);
                                     },
+                                    onReply: () async {
+                                      await showComposerDialog(context, replyTo: s.displayStatus);
+                                    },
+                                    onQuote: () async {
+                                      await showComposerDialog(
+                                        context,
+                                        quoteStatus: s.displayStatus,
+                                      );
+                                    },
+                                    onToggleFavourite: () => _toggleFavourite(s),
+                                    onToggleDislike: () => _toggleDislike(s),
+                                    onToggleReblog: () => _toggleReblog(s),
+                                    onToggleBookmark: () => _toggleBookmark(s),
+                                    onShowReactions: () => _showReactionsDialog(s.displayStatus),
+                                    onHashtagTap: widget.onOpenHashtag == null
+                                        ? null
+                                        : (tag) {
+                                            Navigator.of(context).pop();
+                                            widget.onOpenHashtag!(tag);
+                                          },
+                                    onAccountTap: (acc) => showAccountProfile(
+                                      context,
+                                      acc,
+                                      onSelectStatus: widget.onSelectStatus,
+                                      onOpenHashtag: widget.onOpenHashtag,
+                                    ),
                                   ),
                               if (_statusesNextMaxId != null) ...[
                                 const SizedBox(height: 10),
