@@ -61,6 +61,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   static const _deckColumnStep = _deckColumnWidth + _deckColumnGap;
 
   _Section _section = _Section.timeline;
+  int _settingsInitialTab = SettingsCenterView.tabApp;
+  int _settingsTabRequestSeq = 0;
   TimelineSpec _activeStream = const TimelineSpec(kind: 'home', title: 'Netzwerk');
   Map<String, bool> _expandedSections = {'circles': true};
   bool _workspaceRestored = false;
@@ -446,16 +448,28 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       ),
       PaletteAction(
         title: context.tr(
-          'Einstellungen (Server, Addons & App)',
-          'Settings (Server, Addons & App)',
+          'App-Einstellungen & Design',
+          'App Settings & Appearance',
         ),
         subtitle: context.tr(
-          'Alle Friendica-Einstellungen (WebView), 2FA, Addons, Blockliste & Design',
-          'All Friendica settings (WebView), 2FA, addons, blocklist & theme',
+          'Darkmode, Schriftgröße, Streams, Push, XMPP & Cache (ohne Server-Abruf)',
+          'Dark mode, font size, streams, push, XMPP & cache (local only)',
         ),
-        icon: Icons.tune_rounded,
+        icon: Icons.palette_outlined,
         badge: isMobilePlatform ? null : context.tr('Strg+,', 'Ctrl+,'),
-        onRun: () => setState(() => _section = _Section.settings),
+        onRun: () => _openSettings(tab: SettingsCenterView.tabApp),
+      ),
+      PaletteAction(
+        title: context.tr(
+          'Server-Einstellungen & Addons (WebView)',
+          'Server Settings & Addons (WebView)',
+        ),
+        subtitle: context.tr(
+          'Friendica-/Mastodon-Konto, 2FA, Addons & Konnektoren auf dem Server',
+          'Friendica/Mastodon account, 2FA, addons & connectors on your server',
+        ),
+        icon: Icons.public_rounded,
+        onRun: () => _openSettings(tab: SettingsCenterView.tabServer),
       ),
       for (final l in lists)
         PaletteAction(
@@ -721,7 +735,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           }
         },
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () {
-          setState(() => _section = _Section.settings);
+          _openSettings(tab: SettingsCenterView.tabApp);
         },
         const SingleActivator(LogicalKeyboardKey.add, control: true): zoomIn,
         const SingleActivator(LogicalKeyboardKey.add, control: true, shift: true): zoomIn,
@@ -744,7 +758,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           }
         },
         const SingleActivator(LogicalKeyboardKey.comma, meta: true): () {
-          setState(() => _section = _Section.settings);
+          _openSettings(tab: SettingsCenterView.tabApp);
         },
         const SingleActivator(LogicalKeyboardKey.add, meta: true): zoomIn,
         const SingleActivator(LogicalKeyboardKey.add, meta: true, shift: true): zoomIn,
@@ -1263,8 +1277,19 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       _Section.profile => ProfileView(
           onSelectStatus: (s) => _selectStatus(s, hasSplitPane),
         ),
-      _Section.settings => const SettingsCenterView(),
+      _Section.settings => SettingsCenterView(
+          initialTab: _settingsInitialTab,
+          tabRequestSeq: _settingsTabRequestSeq,
+        ),
     };
+  }
+
+  void _openSettings({int tab = SettingsCenterView.tabApp}) {
+    setState(() {
+      _section = _Section.settings;
+      _settingsInitialTab = tab;
+      _settingsTabRequestSeq++;
+    });
   }
 
   Widget _buildSidebar(
@@ -1431,7 +1456,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                             setState(() => _section = _Section.profile);
                             maybeClose();
                           } else if (val == 'settings') {
-                            setState(() => _section = _Section.settings);
+                            _openSettings(tab: SettingsCenterView.tabApp);
                             maybeClose();
                           } else if (val == 'add') {
                             Navigator.of(context).push(
@@ -1457,7 +1482,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                           PopupMenuItem(
                             value: 'settings',
                             child: Text(
-                              context.tr('Einstellungen (Server & App)', 'Settings (Server & App)'),
+                              context.tr('Einstellungen (App & Server)', 'Settings (App & Server)'),
                             ),
                           ),
                           for (final a in accState.accounts)
@@ -1933,7 +1958,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           'events' => (icon: Icons.calendar_month_outlined, label: context.tr('Kalender & Events', 'Calendar & Events')),
           'contacts' => (icon: Icons.groups_rounded, label: context.tr('Kreise, Kontakte & Geplant', 'Circles, Contacts & Scheduled')),
           'search' => (icon: Icons.search_rounded, label: context.tr('Suche, Filter & Entwürfe', 'Search, Filters & Drafts')),
-          'settings' => (icon: Icons.tune_rounded, label: context.tr('Einstellungen (Server & App)', 'Settings (Server & App)')),
+          'settings' => (icon: Icons.tune_rounded, label: context.tr('Einstellungen (App & Server)', 'Settings (App & Server)')),
           'protocols' => (icon: Icons.hub_outlined, label: context.tr('Protokolle', 'Protocols')),
           'account_types' => (icon: Icons.category_outlined, label: context.tr('Kontenarten', 'Account types')),
           _ => (icon: Icons.circle_outlined, label: itemId),
@@ -2239,11 +2264,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         case 'settings':
           return _DarkNavTile(
             icon: Icons.tune_rounded,
-            label: context.tr('Einstellungen (Server & App)', 'Settings (Server & App)'),
+            label: context.tr('Einstellungen (App & Server)', 'Settings (App & Server)'),
             accent: accent.primary,
             selected: _section == _Section.settings,
             onTap: () {
-              setState(() => _section = _Section.settings);
+              _openSettings(tab: SettingsCenterView.tabApp);
               maybeClose();
             },
           );

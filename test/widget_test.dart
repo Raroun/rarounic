@@ -32,6 +32,8 @@ import 'package:rarounic/features/composer/bbcode_preview.dart';
 import 'package:rarounic/features/modules/events_view.dart';
 import 'package:rarounic/features/profile/account_profile_dialog.dart';
 import 'package:rarounic/features/profile/profile_view.dart';
+import 'package:rarounic/features/settings/embedded_settings_webview.dart';
+import 'package:rarounic/features/settings/settings_center_view.dart';
 import 'package:rarounic/features/thread/thread_view.dart';
 import 'package:rarounic/features/timeline/timeline_view.dart';
 import 'package:rarounic/features/timeline/widgets/status_card.dart';
@@ -3204,6 +3206,86 @@ void main() {
       expect(FriendicaApiClient.cleanStatusSourceText(clean), clean);
     });
   });
+
+  group('SettingsCenterView (lazy server loading & App tab default)', () {
+    testWidgets(
+      'opens directly on App & Design with zero API calls and zero WebView',
+      (tester) async {
+        final fakeApi = _CountingSettingsApiClient();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              apiClientProvider.overrideWithValue(fakeApi),
+              accountsProvider.overrideWith(_StaticAccountsNotifier.new),
+            ],
+            child: const MaterialApp(
+              locale: Locale('en'),
+              home: Scaffold(body: SettingsCenterView()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tab 0 is App & Appearance — no EmbeddedSettingsWebView, no server requests
+        expect(SettingsCenterView.tabApp, 0);
+        expect(find.byType(EmbeddedSettingsWebView), findsNothing);
+        expect(fakeApi.verifyCalls, 0);
+        expect(fakeApi.moderationCalls, 0);
+
+        // Switching to Account & Privacy lazily triggers account API only
+        final accountTab = find.text('Account & Privacy').evaluate().isNotEmpty
+            ? find.text('Account & Privacy')
+            : find.text('Konto & Privatsphäre');
+        await tester.tap(accountTab);
+        await tester.pumpAndSettle();
+        expect(fakeApi.verifyCalls, 1);
+        expect(fakeApi.moderationCalls, 0);
+        expect(find.byType(EmbeddedSettingsWebView), findsNothing);
+      },
+    );
+  });
+}
+
+class _CountingSettingsApiClient extends FriendicaApiClient {
+  _CountingSettingsApiClient()
+      : super(instanceUrl: 'https://example.org', authorizationHeader: 'Bearer test');
+
+  int verifyCalls = 0;
+  int moderationCalls = 0;
+
+  @override
+  Future<FriendicaAccount> verifyCredentials() async {
+    verifyCalls++;
+    return const FriendicaAccount(
+      id: '1',
+      username: 'tester',
+      acct: 'tester@example.org',
+      displayName: 'Tester',
+      avatar: '',
+      header: '',
+      note: '',
+      url: 'https://example.org/profile/tester',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> getServerPreferences() async => const {};
+
+  @override
+  Future<List<FriendicaAccount>> getFollowRequests() async => const [];
+
+  @override
+  Future<List<FriendicaAccount>> getBlockedAccounts({int limit = 80}) async {
+    moderationCalls++;
+    return const [];
+  }
+
+  @override
+  Future<List<FriendicaAccount>> getMutedAccounts({int limit = 80}) async {
+    moderationCalls++;
+    return const [];
+  }
 }
 
 class _FlakyKeepAliveAdapter implements HttpClientAdapter {

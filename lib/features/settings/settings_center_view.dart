@@ -340,14 +340,24 @@ const _mastodonServerSections = <_FriendicaSettingsSection>[
 ];
 
 /// Unified Settings Center combining:
-/// 1. All 100+ native Friendica server & addon settings directly inside an embedded WebView
-/// 2. Native API account privacy toggles, server preferences & follow requests
-/// 3. Moderation lists (blocked & muted accounts)
-/// 4. Local Rarounic app design, timeline defaults, XMPP & SQLite cache
+/// 1. Local Rarounic app design, timeline defaults, Push, XMPP & SQLite cache (default, 0 network traffic)
+/// 2. Native API account privacy toggles, server preferences & follow requests (lazy-loaded)
+/// 3. Moderation lists: blocked & muted accounts (lazy-loaded)
+/// 4. All 100+ native Friendica server & addon settings via embedded WebView (lazy-loaded)
 class SettingsCenterView extends ConsumerStatefulWidget {
-  const SettingsCenterView({super.key, this.initialTab = 0});
+  const SettingsCenterView({
+    super.key,
+    this.initialTab = tabApp,
+    this.tabRequestSeq = 0,
+  });
+
+  static const int tabApp = 0;
+  static const int tabAccount = 1;
+  static const int tabModeration = 2;
+  static const int tabServer = 3;
 
   final int initialTab;
+  final int tabRequestSeq;
 
   @override
   ConsumerState<SettingsCenterView> createState() => _SettingsCenterViewState();
@@ -357,54 +367,112 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
-  // Tab 0 (Server WebView) state
-  _FriendicaSettingsSection _selectedSection = _friendicaServerSections.first;
-  final _sectionSearchCtrl = TextEditingController();
-  bool _showLoginHint = true;
+  // Tab 0 (App Settings) quick-category filter (`all` | `appearance` | `streams` | `comms` | `data`)
+  String _appCategory = 'all';
+  ({int cachedPosts, int drafts, int filters, int presets})? _cacheStats;
 
-  // Tab 1 (Native Account & Privacy) state
-  bool _loadingNative = true;
+  // Tab 1 (Native Account & Privacy) state — lazy-loaded on first visit
+  bool _nativeLoaded = false;
+  bool _loadingNative = false;
   bool _savingFlag = false;
   FriendicaAccount? _me;
   Map<String, dynamic> _serverPrefs = const {};
   List<FriendicaAccount> _followRequests = const [];
   String? _nativeError;
 
-  // Tab 2 (Moderation) state
-  bool _loadingMod = true;
+  // Tab 2 (Moderation) state — lazy-loaded on first visit
+  bool _modLoaded = false;
+  bool _loadingMod = false;
   List<FriendicaAccount> _blocked = const [];
-
-  // Tab 3 (App Settings) quick-category filter (`all` | `appearance` | `streams` | `comms` | `data`)
-  String _appCategory = 'all';
   List<FriendicaAccount> _muted = const [];
   String? _modError;
 
-  // Tab 3 (Cache stats)
-  ({int cachedPosts, int drafts, int filters, int presets})? _cacheStats;
+  // Tab 3 (Server WebView) state — mounted only once explicitly visited
+  bool _serverWebViewActivated = false;
+  _FriendicaSettingsSection _selectedSection = _friendicaServerSections.first;
+  final _sectionSearchCtrl = TextEditingController();
+  bool _showLoginHint = true;
 
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialTab.clamp(0, 3);
     _tabController = TabController(
       length: 4,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 3),
+      initialIndex: initial,
     );
-    _loadNativeAccountData();
-    _loadModerationLists();
+    _tabController.addListener(_onTabChanged);
     _loadCacheStats();
+    _activateTab(initial, canSetState: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsCenterView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab ||
+        oldWidget.tabRequestSeq != widget.tabRequestSeq) {
+      final target = widget.initialTab.clamp(0, 3);
+      if (_tabController.index != target) {
+        _tabController.animateTo(target);
+      }
+      _activateTab(target, canSetState: false);
+    }
+  }
+
+  void _onTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    _activateTab(_tabController.index, canSetState: true);
+  }
+
+  void _activateTab(int index, {required bool canSetState}) {
+    switch (index) {
+      case SettingsCenterView.tabAccount:
+        if (!_nativeLoaded) {
+          _nativeLoaded = true;
+          _loadingNative = true;
+          if (canSetState) {
+            _loadNativeAccountData();
+          } else {
+            Future.microtask(_loadNativeAccountData);
+          }
+        }
+      case SettingsCenterView.tabModeration:
+        if (!_modLoaded) {
+          _modLoaded = true;
+          _loadingMod = true;
+          if (canSetState) {
+            _loadModerationLists();
+          } else {
+            Future.microtask(_loadModerationLists);
+          }
+        }
+      case SettingsCenterView.tabServer:
+        if (!_serverWebViewActivated) {
+          if (canSetState) {
+            setState(() => _serverWebViewActivated = true);
+          } else {
+            _serverWebViewActivated = true;
+          }
+        }
+    }
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     _sectionSearchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _loadNativeAccountData() async {
+    if (!mounted) return;
     final client = ref.read(apiClientProvider);
-    if (client == null) return;
+    if (client == null) {
+      setState(() => _loadingNative = false);
+      return;
+    }
     setState(() {
       _loadingNative = true;
       _nativeError = null;
@@ -433,8 +501,12 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
   }
 
   Future<void> _loadModerationLists() async {
+    if (!mounted) return;
     final client = ref.read(apiClientProvider);
-    if (client == null) return;
+    if (client == null) {
+      setState(() => _loadingMod = false);
+      return;
+    }
     setState(() {
       _loadingMod = true;
       _modError = null;
@@ -538,8 +610,11 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
       (s) => s.id == sectionId,
       orElse: () => _friendicaServerSections.first,
     );
-    setState(() => _selectedSection = target);
-    _tabController.animateTo(0);
+    setState(() {
+      _selectedSection = target;
+      _serverWebViewActivated = true;
+    });
+    _tabController.animateTo(SettingsCenterView.tabServer);
   }
 
   @override
@@ -602,9 +677,16 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
                 IconButton(
                   tooltip: context.tr('Neu laden', 'Reload'),
                   onPressed: () {
-                    _loadNativeAccountData();
-                    _loadModerationLists();
-                    _loadCacheStats();
+                    switch (_tabController.index) {
+                      case SettingsCenterView.tabAccount:
+                        _nativeLoaded = true;
+                        _loadNativeAccountData();
+                      case SettingsCenterView.tabModeration:
+                        _modLoaded = true;
+                        _loadModerationLists();
+                      default:
+                        _loadCacheStats();
+                    }
                   },
                   icon: const Icon(Icons.refresh_rounded, size: 20),
                 ),
@@ -625,39 +707,41 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             tabs: [
-                  Tab(
-                    icon: isDesktop ? const Icon(Icons.public_rounded, size: 18) : null,
-                    text: isDesktop
-                        ? context.tr('Friendica-Server & Addons', 'Friendica Server & Addons')
-                        : context.tr('Server & Addons', 'Server & Addons'),
-                  ),
-                  Tab(
-                    icon: isDesktop
-                        ? Badge(
-                            isLabelVisible: _followRequests.isNotEmpty,
-                            label: Text('${_followRequests.length}'),
-                            child: const Icon(Icons.shield_outlined, size: 18),
-                          )
-                        : null,
-                    text: _followRequests.isNotEmpty && !isDesktop
-                        ? context.tr(
-                            'Privatsphäre (${_followRequests.length})',
-                            'Privacy (${_followRequests.length})',
-                          )
-                        : context.tr('Konto & Privatsphäre', 'Account & Privacy'),
-                  ),
-                  Tab(
-                    icon: isDesktop ? const Icon(Icons.block_rounded, size: 18) : null,
-                    text: context.tr(
-                      'Blockiert & Stumm (${_blocked.length + _muted.length})',
-                      'Blocked & Muted (${_blocked.length + _muted.length})',
-                    ),
-                  ),
-                  Tab(
-                    icon: isDesktop ? const Icon(Icons.palette_outlined, size: 18) : null,
-                    text: context.tr('App & Design', 'App & Appearance'),
-                  ),
-                ],
+              Tab(
+                icon: isDesktop ? const Icon(Icons.palette_outlined, size: 18) : null,
+                text: context.tr('App & Design', 'App & Appearance'),
+              ),
+              Tab(
+                icon: isDesktop
+                    ? Badge(
+                        isLabelVisible: _followRequests.isNotEmpty,
+                        label: Text('${_followRequests.length}'),
+                        child: const Icon(Icons.shield_outlined, size: 18),
+                      )
+                    : null,
+                text: _followRequests.isNotEmpty && !isDesktop
+                    ? context.tr(
+                        'Privatsphäre (${_followRequests.length})',
+                        'Privacy (${_followRequests.length})',
+                      )
+                    : context.tr('Konto & Privatsphäre', 'Account & Privacy'),
+              ),
+              Tab(
+                icon: isDesktop ? const Icon(Icons.block_rounded, size: 18) : null,
+                text: _modLoaded
+                    ? context.tr(
+                        'Blockiert & Stumm (${_blocked.length + _muted.length})',
+                        'Blocked & Muted (${_blocked.length + _muted.length})',
+                      )
+                    : context.tr('Blockiert & Stumm', 'Blocked & Muted'),
+              ),
+              Tab(
+                icon: isDesktop ? const Icon(Icons.public_rounded, size: 18) : null,
+                text: isDesktop
+                    ? context.tr('Friendica-Server & Addons', 'Friendica Server & Addons')
+                    : context.tr('Server & Addons', 'Server & Addons'),
+              ),
+            ],
           ),
         ),
 
@@ -666,10 +750,10 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
             controller: _tabController,
             physics: const NeverScrollableScrollPhysics(),
             children: [
-              _buildServerWebViewTab(context, baseUrl),
+              _buildAppDesignTab(context),
               _buildNativeAccountTab(context),
               _buildModerationTab(context),
-              _buildAppDesignTab(context),
+              _buildServerWebViewTab(context, baseUrl),
             ],
           ),
         ),
@@ -678,10 +762,13 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
   }
 
   // ---------------------------------------------------------------------------
-  // Tab 0: All 100+ Friendica Server & Addon Settings via Embedded WebView
+  // Tab 3: All 100+ Friendica Server & Addon Settings via Embedded WebView
   // ---------------------------------------------------------------------------
 
   Widget _buildServerWebViewTab(BuildContext context, String baseUrl) {
+    if (!_serverWebViewActivated) {
+      return const SizedBox.shrink();
+    }
     final cs = Theme.of(context).colorScheme;
     final accState = ref.watch(accountsProvider);
     final caps = ref.watch(serverCapabilitiesProvider);
