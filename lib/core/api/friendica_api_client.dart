@@ -2376,6 +2376,73 @@ class FriendicaApiClient {
     await _postJson('/api/v1/follow_requests/$requestId/$action');
   }
 
+  /// Returns true when [n] is an unread `follow_request` (or paired native
+  /// Friendica `intro`) notification belonging to [account].
+  static bool isFollowRequestNotificationForAccount(
+    FriendicaNotification n,
+    FriendicaAccount account,
+  ) {
+    if (n.dismissed) return false;
+    final t = n.type.toLowerCase();
+    final isFollowReqType = t == 'follow_request' ||
+        (t == 'follow' &&
+            ((n.status?.id.startsWith('native:') ?? false) ||
+                n.companionIds.isNotEmpty));
+    if (!isFollowReqType) return false;
+    if (n.account.id.isNotEmpty &&
+        account.id.isNotEmpty &&
+        n.account.id == account.id) {
+      return true;
+    }
+    return _accountsMatch(n.account, account);
+  }
+
+  /// Dismisses unread `follow_request` (and paired native Friendica `intro`)
+  /// notifications belonging to [account] after accepting/ignoring/rejecting
+  /// their contact request. Returns all dismissed notification IDs.
+  Future<Set<String>> dismissFollowRequestNotificationsFor(
+    FriendicaAccount account, {
+    Iterable<FriendicaNotification>? knownNotifications,
+    bool includeNative = true,
+  }) async {
+    final candidates = <FriendicaNotification>[];
+    if (knownNotifications != null) {
+      candidates.addAll(
+        knownNotifications.where((n) => isFollowRequestNotificationForAccount(n, account)),
+      );
+    }
+    if (candidates.isEmpty) {
+      try {
+        final results = await Future.wait([
+          getNotifications(includeAll: false, limit: 40)
+              .catchError((_) => const <FriendicaNotification>[]),
+          if (includeNative)
+            getUnseenNativeNotifications()
+          else
+            Future.value(const <FriendicaNotification>[]),
+        ]);
+        final merged = mergeAndDeduplicateNotifications(
+          allV1: const [],
+          unseenV1: results[0],
+          unseenNative: results[1],
+        );
+        candidates.addAll(
+          merged.where((n) => isFollowRequestNotificationForAccount(n, account)),
+        );
+      } catch (_) {}
+    }
+
+    final dismissedIds = <String>{};
+    for (final n in candidates) {
+      try {
+        await dismissNotification(n.id, companionIds: n.companionIds);
+        dismissedIds.add(n.id);
+        dismissedIds.addAll(n.companionIds);
+      } catch (_) {}
+    }
+    return dismissedIds;
+  }
+
   // ---------------------------------------------------------------------------
   // WebPush Subscriptions (UnifiedPush — Mastodon & Friendica `/api/v1/push/subscription`)
   // ---------------------------------------------------------------------------

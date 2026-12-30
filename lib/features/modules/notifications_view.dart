@@ -91,10 +91,28 @@ class _NotificationsViewState extends ConsumerState<NotificationsView> {
   Future<void> _handleFollowRequest(FriendicaAccount req, String action) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
+    final caps = ref.read(serverCapabilitiesProvider);
     try {
       await client.handleFollowRequest(req.id, action);
-      setState(() => _followRequests.removeWhere((a) => a.id == req.id));
-      ref.invalidate(unreadNotificationCountProvider);
+      final dismissedIds = await client.dismissFollowRequestNotificationsFor(
+        req,
+        knownNotifications: _notifications,
+        includeNative: caps.isFriendica,
+      );
+      if (mounted) {
+        setState(() {
+          _followRequests.removeWhere((a) => a.id == req.id);
+          _notifications = [
+            for (final n in _notifications)
+              if (dismissedIds.contains(n.id) ||
+                  FriendicaApiClient.isFollowRequestNotificationForAccount(n, req))
+                n.copyWith(dismissed: true)
+              else
+                n,
+          ];
+        });
+        ref.invalidate(unreadNotificationCountProvider);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

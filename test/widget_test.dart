@@ -3245,6 +3245,119 @@ void main() {
       },
     );
   });
+
+  group('Follow request notification auto-dismiss', () {
+    test('matches unread follow_request & native intro notifications for the same account', () {
+      const requester = FriendicaAccount(
+        id: '42',
+        username: 'zeitverschreib',
+        acct: 'zeitverschreib@example.org',
+        displayName: 'zeitverschreib',
+        url: 'https://example.org/profile/zeitverschreib',
+      );
+      const otherAccount = FriendicaAccount(
+        id: '99',
+        username: 'other',
+        acct: 'other@example.org',
+        displayName: 'Other User',
+        url: 'https://example.org/profile/other',
+      );
+
+      final v1FollowReq = FriendicaNotification(
+        id: '1001',
+        type: 'follow_request',
+        createdAt: DateTime.utc(2026, 12, 30, 21, 38),
+        account: requester,
+        companionIds: const ['5001'],
+        dismissed: false,
+      );
+      final alreadyRead = v1FollowReq.copyWith(dismissed: true);
+      final nativeIntro = FriendicaNotification(
+        id: '5001',
+        type: 'follow',
+        createdAt: DateTime.utc(2026, 12, 30, 21, 38),
+        account: const FriendicaAccount(
+          id: 'different_native_uid',
+          username: 'zeitverschreib',
+          acct: 'zeitverschreib',
+          displayName: 'zeitverschreib',
+          url: 'https://example.org/profile/zeitverschreib/',
+        ),
+        status: FriendicaStatus(
+          id: 'native:5001',
+          createdAt: DateTime.utc(2026, 12, 30, 21, 38),
+          account: requester,
+          content: '<p>zeitverschreib möchte dir folgen</p>',
+        ),
+        dismissed: false,
+      );
+      final mentionFromSame = FriendicaNotification(
+        id: '1002',
+        type: 'mention',
+        createdAt: DateTime.utc(2026, 12, 30, 21, 39),
+        account: requester,
+        dismissed: false,
+      );
+      final otherFollowReq = FriendicaNotification(
+        id: '1003',
+        type: 'follow_request',
+        createdAt: DateTime.utc(2026, 12, 30, 21, 40),
+        account: otherAccount,
+        dismissed: false,
+      );
+
+      expect(FriendicaApiClient.isFollowRequestNotificationForAccount(v1FollowReq, requester), isTrue);
+      expect(FriendicaApiClient.isFollowRequestNotificationForAccount(nativeIntro, requester), isTrue);
+      expect(FriendicaApiClient.isFollowRequestNotificationForAccount(alreadyRead, requester), isFalse);
+      expect(FriendicaApiClient.isFollowRequestNotificationForAccount(mentionFromSame, requester), isFalse);
+      expect(FriendicaApiClient.isFollowRequestNotificationForAccount(otherFollowReq, requester), isFalse);
+    });
+
+    test('dismissFollowRequestNotificationsFor dismisses primary and companion IDs', () async {
+      const requester = FriendicaAccount(
+        id: '42',
+        username: 'zeitverschreib',
+        acct: 'zeitverschreib@example.org',
+        displayName: 'zeitverschreib',
+        url: 'https://example.org/profile/zeitverschreib',
+      );
+      final fakeClient = _RecordingDismissApiClient();
+      final known = [
+        FriendicaNotification(
+          id: '1001',
+          type: 'follow_request',
+          createdAt: DateTime.utc(2026, 12, 30, 21, 38),
+          account: requester,
+          companionIds: const ['5001'],
+          dismissed: false,
+        ),
+      ];
+
+      final dismissed = await fakeClient.dismissFollowRequestNotificationsFor(
+        requester,
+        knownNotifications: known,
+      );
+      expect(dismissed, {'1001', '5001'});
+      expect(fakeClient.dismissedCalls.length, 1);
+      expect(fakeClient.dismissedCalls.first.$1, '1001');
+      expect(fakeClient.dismissedCalls.first.$2, ['5001']);
+    });
+  });
+}
+
+class _RecordingDismissApiClient extends FriendicaApiClient {
+  _RecordingDismissApiClient()
+      : super(instanceUrl: 'https://example.org', authorizationHeader: 'Bearer test');
+
+  final List<(String, List<String>)> dismissedCalls = [];
+
+  @override
+  Future<void> dismissNotification(
+    String id, {
+    Iterable<String> companionIds = const [],
+  }) async {
+    dismissedCalls.add((id, companionIds.toList()));
+  }
 }
 
 class _CountingSettingsApiClient extends FriendicaApiClient {

@@ -574,28 +574,33 @@ class _SettingsCenterViewState extends ConsumerState<SettingsCenterView>
   Future<void> _handleFollowRequest(FriendicaAccount req, String action) async {
     final client = ref.read(apiClientProvider);
     if (client == null) return;
+    final caps = ref.read(serverCapabilitiesProvider);
     try {
       await client.handleFollowRequest(req.id, action);
+      await client.dismissFollowRequestNotificationsFor(
+        req,
+        includeNative: caps.isFriendica,
+      );
+      if (!mounted) return;
       setState(() {
         _followRequests = _followRequests.where((a) => a.id != req.id).toList();
       });
-      if (mounted) {
-        final label = switch (action) {
-          'authorize' => context.tr('angenommen', 'accepted'),
-          'ignore' => context.tr('ignoriert', 'ignored'),
-          _ => context.tr('abgelehnt', 'rejected'),
-        };
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.tr(
-                'Anfrage von ${req.effectiveName} $label.',
-                'Request from ${req.effectiveName} $label.',
-              ),
+      ref.invalidate(unreadNotificationCountProvider);
+      final label = switch (action) {
+        'authorize' => context.tr('angenommen', 'accepted'),
+        'ignore' => context.tr('ignoriert', 'ignored'),
+        _ => context.tr('abgelehnt', 'rejected'),
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Anfrage von ${req.effectiveName} $label.',
+              'Request from ${req.effectiveName} $label.',
             ),
           ),
-        );
-      }
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
